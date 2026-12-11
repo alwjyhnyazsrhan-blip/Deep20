@@ -1090,6 +1090,8 @@ export default function App() {
   const [visitedBuildingModal, setVisitedBuildingModal] = useState<{ type: 'fish' | 'shipTower'; title: string; level: number; details: string; capacity?: number; image: string } | null>(null);
   const [activeInteractionType, setActiveInteractionType] = useState<'details' | 'steal' | 'repair' | 'background' | null>(null);
   const [selectedOwnShipId, setSelectedOwnShipId] = useState<string>('s1');
+  const [selectedOwnShipIds, setSelectedOwnShipIds] = useState<string[]>(['s1']);
+  const [enteredStealRaidIds, setEnteredStealRaidIds] = useState<Record<string, boolean>>({});
   const STEAL_MISSION_DURATION_MS = 15000;
   const hasShipPendingSteal = (ship: ShipState | null | undefined): boolean =>
     Boolean(ship && ship.exists && (ship.isStealing || (typeof ship.stealEndTime === 'number' && ship.stealEndTime > 0)));
@@ -1642,6 +1644,83 @@ export default function App() {
     }
 
     return { allowed: true, message: '' };
+  };
+
+  const hasActiveThiefCrew = (candidateShips: ShipState[] = ships): boolean =>
+    Boolean(
+      crewServicesRef.current?.thief ||
+      crewServices.thief ||
+      candidateShips.some((s) => s.exists && (s.assignedCrew || []).includes('thief'))
+    );
+
+  const doesTargetHaveCopGuard = (targetPlayer: any): boolean =>
+    Boolean(
+      targetPlayer?.crewServices?.cop ||
+      targetPlayer?.crewServices?.police ||
+      (Array.isArray(targetPlayer?.ships) &&
+        targetPlayer.ships.some(
+          (ts: any) =>
+            ts &&
+            ts.exists !== false &&
+            ((ts.assignedCrew || []).includes('cop') || (ts.assignedCrew || []).includes('police'))
+        ))
+    );
+
+  const computeStealRaidMetrics = (
+    chosenShips: ShipState[],
+    targetPlayer: any,
+    thiefActive: boolean
+  ): {
+    shipCount: number;
+    totalPower: number;
+    totalCargo: number;
+    estimatedLoot: number;
+    targetHasCop: boolean;
+  } => {
+    const safeShips = chosenShips.slice(0, 3);
+    const targetHasCop = doesTargetHaveCopGuard(targetPlayer);
+    if (safeShips.length === 0) {
+      return {
+        shipCount: 0,
+        totalPower: 0,
+        totalCargo: 0,
+        estimatedLoot: 0,
+        targetHasCop,
+      };
+    }
+
+    let totalPower = 0;
+    let totalCargo = 0;
+    let fleetContribution = 0;
+
+    safeShips.forEach((ship) => {
+      const lvl = getShipEffectiveLevel(ship);
+      const spec = SHOP_SHIPS.find((sp: any) => sp.level === lvl) || SHOP_SHIPS[0];
+      const shipPower = (ship.power || spec.power || 10) + ((ship.speedLevel || 1) - 1) * 5 + (ship.crewPower || 0);
+      const shipCargo = ship.cargo || spec.cargo || getShipCapacity(lvl) || 500;
+      totalPower += shipPower;
+      totalCargo += shipCargo;
+      fleetContribution += Math.max(550, Math.min(45000, Math.round(shipCargo * 0.35 + lvl * 200 + shipPower * 8)));
+    });
+
+    const targetGold = Math.max(0, Number(targetPlayer?.gold) || 0);
+    const baseTargetShare = Math.max(1200, Math.min(150000, Math.floor(targetGold * 0.12)));
+    const multiShipMultiplier = safeShips.length === 3 ? 1.2 : safeShips.length === 2 ? 1.1 : 1;
+    const thiefMultiplier = thiefActive ? 1.4 : 1;
+    const copMultiplier = targetHasCop ? 0.6 : 1;
+
+    const estimatedLoot = Math.max(
+      500 * safeShips.length,
+      Math.round((baseTargetShare + fleetContribution) * multiShipMultiplier * thiefMultiplier * copMultiplier)
+    );
+
+    return {
+      shipCount: safeShips.length,
+      totalPower,
+      totalCargo,
+      estimatedLoot,
+      targetHasCop,
+    };
   };
 
   const applyWeaponDamageToPlayerState = (
@@ -9772,6 +9851,8 @@ export default function App() {
         reward: number;
         targetUid: string;
         targetName: string;
+        raidId: string;
+        targetPos?: { l: string; t: string };
       }> = [];
 
       const nextShips = shipsRef.current.map((s) => {
@@ -9781,6 +9862,8 @@ export default function App() {
         const reward = Math.max(500, Math.round(Number(s.stealRewardAmount) || 1500));
         const targetUid = String(s.stealTargetUid || '');
         const targetName = String(s.stealTargetName || 'قبطان');
+        const raidId = String(s.stealRaidId || `${targetUid}_${targetName}_${s.stealEndTime || 0}`);
+        const targetPos = s.stealTargetPos;
 
         totalRewardToAdd += reward;
         completedEntries.push({
@@ -9789,6 +9872,8 @@ export default function App() {
           reward,
           targetUid,
           targetName,
+          raidId,
+          targetPos,
         });
 
         const {
@@ -9799,6 +9884,9 @@ export default function App() {
           stealTargetUid: _stu,
           stealTargetName: _stn,
           stealRewardAmount: _sra,
+          stealTargetShipId: _stsi,
+          stealTargetPos: _stp,
+          stealRaidId: _sri,
           ...cleanShip
         } = s;
         return cleanShip;
@@ -9820,18 +9908,76 @@ export default function App() {
         };
       }
 
+      const raidGroupsMap = new Map<
+        string,
+        {
+          raidId: string;
+          targetUid: string;
+          targetName: string;
+          totalReward: number;
+          shipNames: string[];
+          targetPos?: { l: string; t: string };
+        }
+      >();
+
       const dockLayout = getHarborThemeLayout(bgThemeRef.current, portDestroyedRef.current);
       completedEntries.forEach((entry) => {
         const dockPos = dockLayout.docks[entry.shipId] || { l: '27%', t: '41%' };
         const sx = parseFloat(dockPos.l) || 27;
         const sy = parseFloat(dockPos.t) || 41;
         window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
-          detail: { x: sx, y: sy, type: 'gold-gain', count: 16 }
+          detail: { x: sx, y: sy, type: 'gold-gain', count: 14 }
         }));
-        showToast(
-          `🎉 اكتملت السرقة! عادت [${entry.shipName}] بـ 🪙 +${entry.reward.toLocaleString()} ذهبة من أسطول @${entry.targetName} وعادت لحالة "تصطاد"!`,
-          'success'
-        );
+
+        if (entry.targetPos) {
+          const tx = parseFloat(entry.targetPos.l) || 48;
+          const ty = parseFloat(entry.targetPos.t) || 44;
+          window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
+            detail: { x: tx, y: ty, type: 'gold-gain', count: 14 }
+          }));
+        }
+
+        const existing = raidGroupsMap.get(entry.raidId);
+        if (existing) {
+          existing.totalReward += entry.reward;
+          existing.shipNames.push(entry.shipName);
+        } else {
+          raidGroupsMap.set(entry.raidId, {
+            raidId: entry.raidId,
+            targetUid: entry.targetUid,
+            targetName: entry.targetName,
+            totalReward: entry.reward,
+            shipNames: [entry.shipName],
+            targetPos: entry.targetPos,
+          });
+        }
+      });
+
+      const raidGroups = Array.from(raidGroupsMap.values());
+      raidGroups.forEach((group) => {
+        if (group.shipNames.length > 1) {
+          showToast(
+            `🎉 اكتملت غارة السرقة الكبرى (${group.shipNames.length} سفن)! تم كسب 🪙 +${group.totalReward.toLocaleString()} ذهبة من أسطول @${group.targetName} وعادت السفن متاحة!`,
+            'success'
+          );
+        } else {
+          showToast(
+            `🎉 اكتملت السرقة! عادت [${group.shipNames[0]}] بـ 🪙 +${group.totalReward.toLocaleString()} ذهبة من أسطول @${group.targetName} وعادت لحالة "تصطاد"!`,
+            'success'
+          );
+        }
+      });
+
+      setEnteredStealRaidIds((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        raidGroups.forEach((g) => {
+          if (next[g.raidId]) {
+            delete next[g.raidId];
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
       });
 
       void (async () => {
@@ -9859,28 +10005,29 @@ export default function App() {
             }
           }
 
-          for (const entry of completedEntries) {
+          for (const group of raidGroups) {
             if (
-              entry.targetUid &&
-              !entry.targetUid.startsWith('rival_') &&
-              entry.targetUid !== auth.currentUser?.uid &&
+              group.targetUid &&
+              !group.targetUid.startsWith('rival_') &&
+              group.targetUid !== auth.currentUser?.uid &&
               isNetworkOnline()
             ) {
               const targetPlayerObj = realPlayersRef.current.find(
-                (p) => getTargetDefenderId(p) === entry.targetUid || p.id === entry.targetUid || p.userId === entry.targetUid
+                (p) => getTargetDefenderId(p) === group.targetUid || p.id === group.targetUid || p.userId === group.targetUid
               );
               if (targetPlayerObj) {
-                awardTribeAttackPoints(targetPlayerObj, entry.targetUid, 1500, 'غارة التسلل والسرقة');
+                awardTribeAttackPoints(targetPlayerObj, group.targetUid, 1500 * group.shipNames.length, 'غارة التسلل والسرقة الكبرى');
               }
-              await createHarborEvent(entry.targetUid, 'STEAL', {
-                amount: entry.reward,
-                targetName: entry.targetName,
+              await createHarborEvent(group.targetUid, 'STEAL', {
+                amount: group.totalReward,
+                targetName: group.targetName,
+                shipCount: group.shipNames.length,
               }).catch(() => false);
 
               sendSecureChatMessage(
                 'السارق 🏴‍☠️',
                 '🥷',
-                `🏴‍☠️ نجحت عملية السرقة! استولى القبطان @${getEffectiveUsername()} على 🪙 ${entry.reward.toLocaleString()} ذهبة من أسطول القبطان @${entry.targetName}!`
+                `🏴‍☠️ نجحت عملية التسلل والسرقة (${group.shipNames.length} ${group.shipNames.length > 1 ? 'سفن' : 'سفينة'})! استولى القبطان @${getEffectiveUsername()} على 🪙 ${group.totalReward.toLocaleString()} ذهبة من أسطول القبطان @${group.targetName}!`
               );
             }
           }
@@ -10417,6 +10564,9 @@ export default function App() {
           stealTargetUid: _stu,
           stealTargetName: _stn,
           stealRewardAmount: _sra,
+          stealTargetShipId: _stsi,
+          stealTargetPos: _stp,
+          stealRaidId: _sri,
           ...cleanShip
         } = s;
         return {
@@ -17629,6 +17779,53 @@ export default function App() {
 
             {/* Quick Harbor Stat Badges */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {(() => {
+                const visitedTargetUid = getTargetDefenderId(inspectedPlayer);
+                const raidingHere = ships.filter(
+                  (s) =>
+                    isShipStealing(s, timerNow) &&
+                    ((s.stealTargetUid && s.stealTargetUid === visitedTargetUid) ||
+                      (s.stealTargetName && s.stealTargetName === inspectedPlayer?.username))
+                );
+                const maxRemainMs = raidingHere.reduce(
+                  (max, s) => Math.max(max, Math.max(0, (s.stealEndTime || 0) - timerNow)),
+                  0
+                );
+                return (
+                  <>
+                    <div
+                      title="رصيدك الحالي من الذهب"
+                      style={{
+                        background: 'linear-gradient(135deg, rgba(120, 53, 15, 0.85), rgba(30, 20, 10, 0.92))',
+                        border: '1.5px solid #facc15',
+                        borderRadius: '8px',
+                        padding: '4px 10px',
+                        fontSize: '11px',
+                        color: '#fef08a',
+                        fontWeight: 'bold',
+                      }}
+                    >
+                      رصيدك: 🪙 <strong style={{ color: '#fde047' }}>{gold.toLocaleString()}</strong>
+                    </div>
+                    {raidingHere.length > 0 && (
+                      <div
+                        style={{
+                          background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.92), rgba(154, 52, 18, 0.95))',
+                          border: '1.5px solid #fde68a',
+                          borderRadius: '8px',
+                          padding: '4px 10px',
+                          fontSize: '11px',
+                          color: '#ffffff',
+                          fontWeight: '900',
+                          boxShadow: '0 0 12px rgba(245, 158, 11, 0.55)',
+                        }}
+                      >
+                        🏴‍☠️ غارة أسطولك ({raidingHere.length} {raidingHere.length > 1 ? 'سفن' : 'سفينة'}) • ⏱️ {formatFishingCountdown(maxRemainMs)}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #ca8a04', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#fef08a' }}>
                 🏰 بيت السفن: <strong style={{ color: '#fb923c' }}>م.{inspectedPlayer.shipTowerLevel || 1}</strong>
               </div>
@@ -18004,12 +18201,20 @@ export default function App() {
                 const firstShip = baseShips[0] || { name: 'سفينة الأسطول', level: 1, power: 10, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true };
                 const shipSpec = SHOP_SHIPS.find(s => s.level === firstShip.level) || SHOP_SHIPS[0];
                 const firstLevel = firstShip.level ?? shipSpec.level ?? 1;
+                const visitedLayout = getHarborThemeLayout(inspectedPlayer.bgTheme, Boolean(inspectedPlayer.portDestroyed));
+                const firstDockKey = `s${firstShip.id || 1}`;
+                const firstFallback = visitedLayout.docks[firstShip.id] || visitedLayout.docks[firstDockKey] || visitedLayout.docks.s1 || { l: '27%', t: '35%' };
+                const firstFish = visitedLayout.fishSpots[firstShip.id] || visitedLayout.fishSpots[firstDockKey] || visitedLayout.fishSpots.s1 || { l: '57%', t: '35%' };
+                const firstLeft = firstShip.status === 'fishing' ? firstFish.l : firstFallback.l;
+                const firstTop = firstShip.status === 'fishing' ? firstFish.t : firstFallback.t;
                 const normalizedFirst = normalizeShipEnergyToCargo({
                   ...firstShip,
                   name: firstShip.name || shipSpec.name,
                   level: firstLevel,
                   cargo: shipSpec.cargo || getShipCapacity(firstLevel),
-                  power: firstShip.power || shipSpec.power || 10
+                  power: firstShip.power || shipSpec.power || 10,
+                  renderLeft: firstLeft,
+                  renderTop: firstTop
                 }, false);
                 setSelectedVisitedShip(normalizedFirst);
                 setActiveInteractionType('details');
@@ -18362,7 +18567,9 @@ export default function App() {
                         name: ship.name || shipSpec.name,
                         level: shipLevel,
                         cargo: shipCapacity,
-                        power: ship.power || shipSpec.power
+                        power: ship.power || shipSpec.power,
+                        renderLeft: shipLeft,
+                        renderTop: shipTop
                       }, false));
                       setActiveInteractionType('details');
                     }}
@@ -18480,6 +18687,146 @@ export default function App() {
                 );
               })
             )}
+
+            {/* ----------------- PLAYER'S ARRIVING & RAIDING SHIPS IN TARGET HARBOR ----------------- */}
+            {(() => {
+              const visitedTargetUid = getTargetDefenderId(inspectedPlayer);
+              const activeRaidShipsHere = ships
+                .filter(
+                  (s) =>
+                    isShipStealing(s, timerNow) &&
+                    ((s.stealTargetUid && s.stealTargetUid === visitedTargetUid) ||
+                      (s.stealTargetName && s.stealTargetName === inspectedPlayer?.username))
+                )
+                .slice(0, 3);
+
+              if (activeRaidShipsHere.length === 0) return null;
+
+              return activeRaidShipsHere.map((raidShip, raidIdx) => {
+                const raidKey = String(raidShip.stealRaidId || `${raidShip.id}_${raidShip.stealStartTime || 0}`);
+                const hasEntered = Boolean(
+                  enteredStealRaidIds[raidKey] ||
+                  (typeof raidShip.stealStartTime === 'number' && timerNow - raidShip.stealStartTime > 450)
+                );
+                const targetL = Math.max(12, Math.min(82, parseFloat(raidShip.stealTargetPos?.l || '45') || 45));
+                const targetT = Math.max(24, Math.min(72, parseFloat(raidShip.stealTargetPos?.t || '42') || 42));
+                const approachFromRight = targetL < 55;
+                const dir = approachFromRight ? 1 : -1;
+                const shipScaleX = approachFromRight ? -1 : 1;
+
+                const slotOffsets = [
+                  { dx: 11 * dir, dy: -6 },
+                  { dx: 17 * dir, dy: 7 },
+                  { dx: 7 * dir, dy: 12 },
+                ];
+                const offset = slotOffsets[raidIdx] || slotOffsets[0];
+                const destL = Math.max(6, Math.min(86, targetL + offset.dx));
+                const destT = Math.max(20, Math.min(76, targetT + offset.dy));
+                const entryL = approachFromRight ? 104 + raidIdx * 6 : -14 - raidIdx * 6;
+                const entryT = Math.max(22, Math.min(74, targetT + (raidIdx - 1) * 10));
+
+                const currentLeft = `${hasEntered ? destL : entryL}%`;
+                const currentTop = `${hasEntered ? destT : entryT}%`;
+                const remainingMs = Math.max(0, (raidShip.stealEndTime || 0) - timerNow);
+                const elapsedMs = Math.max(0, timerNow - (raidShip.stealStartTime || timerNow));
+                const isSailingIn = elapsedMs < 3200;
+                const raidShipLevel = typeof raidShip.level === 'number' ? raidShip.level : 1;
+
+                return (
+                  <div
+                    key={`raid-attacker-${raidShip.id}-${raidKey}`}
+                    className={`ship ${isSailingIn ? 'moving' : ''}`}
+                    style={{
+                      position: 'absolute',
+                      left: currentLeft,
+                      top: currentTop,
+                      transform: `scaleX(${shipScaleX}) scale(0.92) translateZ(0)`,
+                      zIndex: 18 + raidIdx,
+                      pointerEvents: 'none',
+                      filter: 'drop-shadow(0 0 14px rgba(245, 158, 11, 0.92)) drop-shadow(0 10px 14px rgba(0,0,0,0.75))',
+                      transition:
+                        'left 2.8s cubic-bezier(0.22, 1, 0.36, 1), top 2.8s cubic-bezier(0.22, 1, 0.36, 1), transform 0.5s ease-in-out',
+                      willChange: 'left, top, transform',
+                    }}
+                  >
+                    {isSailingIn && <div className="ship-wake" />}
+
+                    <div
+                      style={{
+                        position: 'absolute',
+                        bottom: '-6px',
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        width: '132px',
+                        height: '28px',
+                        background:
+                          'radial-gradient(ellipse at center, rgba(245, 158, 11, 0.52) 0%, rgba(239, 68, 68, 0.24) 55%, rgba(0,0,0,0) 75%)',
+                        borderRadius: '50%',
+                        zIndex: -1,
+                      }}
+                    />
+
+                    <div
+                      className="relative ship-inner"
+                      style={{
+                        width: 'var(--ship-render-width)',
+                        height: 'calc(var(--ship-render-width) * 0.95)',
+                        margin: '0 auto',
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: 'absolute',
+                          bottom: 'calc(100% - 54px)',
+                          left: '50%',
+                          transform: `translateX(-50%) scaleX(${shipScaleX < 0 ? -1 : 1})`,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '4px',
+                          zIndex: 40,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <div
+                          style={{
+                            background: 'linear-gradient(135deg, rgba(180, 83, 9, 0.96), rgba(124, 45, 18, 0.96))',
+                            border: '1.5px solid #fde68a',
+                            borderRadius: '999px',
+                            padding: '2px 10px',
+                            fontSize: '11px',
+                            fontWeight: '900',
+                            color: '#fef08a',
+                            boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
+                          }}
+                        >
+                          🏴‍☠️ سفينتك المهاجمة • {raidShip.name}
+                        </div>
+                        <div
+                          className="animate-pulse"
+                          style={{
+                            background: 'linear-gradient(90deg, #f59e0b, #ea580c)',
+                            border: '1.5px solid #fffbeb',
+                            borderRadius: '999px',
+                            padding: '2px 10px',
+                            fontSize: '11px',
+                            fontWeight: '900',
+                            color: '#ffffff',
+                            boxShadow: '0 0 12px rgba(245, 158, 11, 0.75)',
+                          }}
+                        >
+                          {isSailingIn ? '⛵ تقتحم الميناء' : '🥷 تسرق الغنائم'} • {formatFishingCountdown(remainingMs)}
+                        </div>
+                      </div>
+
+                      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+                        <ShipImage level={raidShipLevel} width={280} plain={true} fill={true} />
+                      </div>
+                    </div>
+                  </div>
+                );
+              });
+            })()}
 
             {/* Red Swirling Portal Back Button (Bottom Left) */}
             <div 
@@ -18934,7 +19281,15 @@ export default function App() {
                       {/* 1. سرقة */}
                       <button
                         type="button"
-                        onClick={() => setActiveInteractionType('steal')}
+                        onClick={() => {
+                          const now = Date.now();
+                          const availableIds = shipsRef.current
+                            .filter((shipItem) => shipItem.exists && !isShipStealing(shipItem, now))
+                            .slice(0, 3)
+                            .map((shipItem) => shipItem.id);
+                          setSelectedOwnShipIds(availableIds);
+                          setActiveInteractionType('steal');
+                        }}
                         style={{
                           background: 'linear-gradient(to bottom, #f59e0b, #d97706)',
                           border: '2.5px solid #fde68a',
@@ -19059,229 +19414,405 @@ export default function App() {
                   </>
                 )}
 
-                {activeInteractionType === 'steal' && (
-                  <>
-                    <div>
-                      <h3 style={{ fontSize: '44px', fontWeight: '900', color: '#facc15', margin: '0 0 8px 0', textShadow: '0 2px 8px rgba(0,0,0,0.8)' }}>
-                        اختر سفينتك للسرقة
-                      </h3>
-                      <div style={{ fontSize: '28px', color: '#cbd5e1', fontWeight: 'bold' }}>
-                        الهدف: أسطول القبطان @{inspectedPlayer.username}
-                      </div>
-                    </div>
+                {activeInteractionType === 'steal' && (() => {
+                  const activeFleet = ships.filter((s) => s.exists);
+                  const availableSet = new Set(
+                    activeFleet.filter((s) => !isShipStealing(s, timerNow)).map((s) => s.id)
+                  );
+                  const chosenShips = activeFleet
+                    .filter((s) => selectedOwnShipIds.includes(s.id) && availableSet.has(s.id))
+                    .slice(0, 3);
+                  const thiefActive = hasActiveThiefCrew(activeFleet);
+                  const raidMetrics = computeStealRaidMetrics(chosenShips, inspectedPlayer, thiefActive);
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'right' }}>
-                      {ships.filter(s => s.exists).length === 0 ? (
-                        <div style={{
-                          background: 'rgba(0,0,0,0.5)',
-                          border: '2px solid #57534e',
-                          borderRadius: '18px',
-                          padding: '26px',
-                          textAlign: 'center',
-                          fontSize: '30px',
-                          color: '#cbd5e1',
-                          fontWeight: 'bold'
-                        }}>
-                          لا توجد لديك أي سفن نشطة حالياً!
+                  const toggleShipForRaid = (shipObj: ShipState) => {
+                    const stealingNow = isShipStealing(shipObj, timerNow);
+                    if (stealingNow) {
+                      const remSec = Math.max(1, Math.ceil(((shipObj.stealEndTime || 0) - timerNow) / 1000));
+                      showToast(`⏳ السفينة [${shipObj.name}] مشغولة حالياً في سرقة أخرى (${remSec}ث متبقية)!`, 'warning');
+                      return;
+                    }
+                    setSelectedOwnShipIds((prev) => {
+                      const cleanPrev = prev.filter((id) => availableSet.has(id));
+                      if (cleanPrev.includes(shipObj.id)) {
+                        return cleanPrev.filter((id) => id !== shipObj.id);
+                      }
+                      if (cleanPrev.length >= 3) {
+                        showToast('⚠️ الحد الأقصى للمشاركة في عملية السرقة الواحدة هو 3 سفن!', 'warning');
+                        return cleanPrev;
+                      }
+                      return [...cleanPrev, shipObj.id];
+                    });
+                  };
+
+                  const launchMultiShipSteal = () => {
+                    if (chosenShips.length === 0) {
+                      showToast('⚠️ اختر سفينة متاحة واحدة على الأقل (حتى 3 سفن) لإطلاق الغارة!', 'error');
+                      return;
+                    }
+
+                    const now = Date.now();
+                    const endTime = now + STEAL_MISSION_DURATION_MS;
+                    const targetUid = getTargetDefenderId(inspectedPlayer);
+                    const targetName = inspectedPlayer?.username || 'قبطان';
+                    const raidId = `raid_${now}_${Math.floor(Math.random() * 1000)}`;
+                    const targetPos = {
+                      l: String(selectedVisitedShip?.renderLeft || '45%'),
+                      t: String(selectedVisitedShip?.renderTop || '42%'),
+                    };
+
+                    const latestMetrics = computeStealRaidMetrics(chosenShips, inspectedPlayer, thiefActive);
+                    const totalLoot = latestMetrics.estimatedLoot;
+                    const perShipBase = Math.floor(totalLoot / chosenShips.length);
+                    const remainder = totalLoot - perShipBase * chosenShips.length;
+                    const rewardById = new Map<string, number>();
+                    chosenShips.forEach((cs, idx) => {
+                      rewardById.set(cs.id, perShipBase + (idx === 0 ? remainder : 0));
+                    });
+
+                    const nextShips = shipsRef.current.map((item) => {
+                      const assignedReward = rewardById.get(item.id);
+                      if (typeof assignedReward !== 'number') return item;
+                      return {
+                        ...item,
+                        moving: false,
+                        isStealing: true,
+                        stealStartTime: now,
+                        stealEndTime: endTime,
+                        stealDurationMs: STEAL_MISSION_DURATION_MS,
+                        stealTargetUid: targetUid,
+                        stealTargetName: targetName,
+                        stealRewardAmount: assignedReward,
+                        stealTargetShipId: String(selectedVisitedShip?.id || ''),
+                        stealTargetPos: targetPos,
+                        stealRaidId: raidId,
+                      };
+                    });
+
+                    shipsRef.current = nextShips;
+                    setShips(nextShips);
+                    setTimerNow(now);
+
+                    if (lastDbData.current) {
+                      lastDbData.current = {
+                        ...lastDbData.current,
+                        ships: nextShips.map((item) => ({ ...item, moving: false })),
+                      };
+                    }
+
+                    // إغلاق النافذة فقط والبقاء في ميناء الهدف لمشاهدة قدوم السفن
+                    setSelectedVisitedShip(null);
+                    setActiveInteractionType(null);
+                    setTimeout(() => {
+                      setEnteredStealRaidIds((prev) => ({ ...prev, [raidId]: true }));
+                    }, 60);
+
+                    showToast(
+                      `🏴‍☠️ انطلقت ${chosenShips.length} ${chosenShips.length > 1 ? 'سفن' : 'سفينة'} نحو ميناء @${targetName} لتنفيذ السرقة الكبرى!`,
+                      'success'
+                    );
+
+                    const activeUser = auth.currentUser;
+                    if (activeUser && !isDeletingAccount.current && !isSessionTerminated.current) {
+                      const uid = activeUser.uid;
+                      void runSerializedUserDocOp(uid, () =>
+                        upsertUserDoc(
+                          uid,
+                          {
+                            ships: nextShips.map((item) => ({ ...item, moving: false })),
+                            updatedAt: new Date().toISOString(),
+                          },
+                          { mustExist: true }
+                        )
+                      ).catch((err) => {
+                        console.warn('[Supabase Steal Start Sync Warning]:', err);
+                      });
+                    }
+                  };
+
+                  return (
+                    <>
+                      <div>
+                        <h3 style={{ fontSize: '42px', fontWeight: '900', color: '#facc15', margin: '0 0 8px 0', textShadow: '0 2px 8px rgba(0,0,0,0.8)' }}>
+                          عملية التسلل والسرقة الكبرى
+                        </h3>
+                        <div style={{ fontSize: '28px', color: '#cbd5e1', fontWeight: 'bold' }}>
+                          مستهدفاً أسطول القبطان: <span style={{ color: '#fbbf24' }}>@{inspectedPlayer.username}</span>
                         </div>
-                      ) : (
-                        ships.filter(s => s.exists).map((s) => {
-                          const stealingNow = hasShipPendingSteal(s) && typeof s.stealEndTime === 'number' && s.stealEndTime > timerNow;
-                          const remainingSec = stealingNow
-                            ? Math.max(1, Math.ceil(((s.stealEndTime || 0) - timerNow) / 1000))
-                            : 0;
+                      </div>
 
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              aria-disabled={stealingNow}
-                              onClick={() => {
-                                if (stealingNow) {
-                                  showToast(`⏳ السفينة [${s.name}] مشغولة حالياً في حالة "تسرق" (${remainingSec} ثانية متبقية)! انتظر انتهاء مهمتها.`, 'warning');
-                                  return;
-                                }
+                      {/* 1. اختيار حتى 3 سفن */}
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
+                          <div style={{ fontSize: '30px', fontWeight: '900', color: '#fbbf24' }}>
+                            1. اختر سفينتك المنفذة للغزو:
+                          </div>
+                          <span style={{
+                            background: chosenShips.length > 0 ? 'rgba(245, 158, 11, 0.25)' : 'rgba(100, 116, 139, 0.25)',
+                            border: '2px solid #f59e0b',
+                            borderRadius: '14px',
+                            padding: '6px 16px',
+                            fontSize: '26px',
+                            fontWeight: '900',
+                            color: '#fde68a'
+                          }}>
+                            المختارة: {chosenShips.length} / 3
+                          </span>
+                        </div>
 
-                                const now = Date.now();
-                                const endTime = now + STEAL_MISSION_DURATION_MS;
-                                const targetUid = getTargetDefenderId(inspectedPlayer);
-                                const targetName = inspectedPlayer?.username || 'قبطان';
-                                const targetGold = Number(inspectedPlayer?.gold) || 0;
-                                const shipLvl = getShipEffectiveLevel(s);
-                                const hasThief = Boolean(crewServicesRef.current?.thief || s.assignedCrew?.includes('thief'));
-                                const baseReward = Math.max(1200, Math.min(120000, Math.floor(targetGold * 0.12)));
-                                const levelBonus = Math.max(0, shipLvl * 150);
-                                const plannedAmount = Math.max(
-                                  500,
-                                  Math.round((baseReward + levelBonus + Math.floor(Math.random() * 600)) * (hasThief ? 1.25 : 1))
-                                );
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                          {activeFleet.length === 0 ? (
+                            <div style={{
+                              background: 'rgba(0,0,0,0.5)',
+                              border: '2px solid #57534e',
+                              borderRadius: '18px',
+                              padding: '26px',
+                              textAlign: 'center',
+                              fontSize: '28px',
+                              color: '#cbd5e1',
+                              fontWeight: 'bold'
+                            }}>
+                              لا توجد لديك أي سفن نشطة حالياً!
+                            </div>
+                          ) : (
+                            activeFleet.map((s) => {
+                              const stealingNow = isShipStealing(s, timerNow);
+                              const remainingSec = stealingNow
+                                ? Math.max(1, Math.ceil(((s.stealEndTime || 0) - timerNow) / 1000))
+                                : 0;
+                              const isSelected = !stealingNow && selectedOwnShipIds.includes(s.id);
+                              const lvl = getShipEffectiveLevel(s);
+                              const spec = SHOP_SHIPS.find((sp: any) => sp.level === lvl) || SHOP_SHIPS[0];
+                              const shipPower = (s.power || spec.power || 10) + ((s.speedLevel || 1) - 1) * 5 + (s.crewPower || 0);
+                              const shipCargo = s.cargo || spec.cargo || getShipCapacity(lvl) || 500;
 
-                                const nextShips = shipsRef.current.map((item) =>
-                                  item.id === s.id
-                                    ? {
-                                        ...item,
-                                        moving: false,
-                                        isStealing: true,
-                                        stealStartTime: now,
-                                        stealEndTime: endTime,
-                                        stealDurationMs: STEAL_MISSION_DURATION_MS,
-                                        stealTargetUid: targetUid,
-                                        stealTargetName: targetName,
-                                        stealRewardAmount: plannedAmount,
-                                      }
-                                    : item
-                                );
-
-                                shipsRef.current = nextShips;
-                                setShips(nextShips);
-                                setTimerNow(now);
-
-                                if (lastDbData.current) {
-                                  lastDbData.current = {
-                                    ...lastDbData.current,
-                                    ships: nextShips.map((item) => ({ ...item, moving: false })),
-                                  };
-                                }
-
-                                // العودة فوراً إلى المشهد الرئيسي للميناء
-                                setSelectedVisitedShip(null);
-                                setActiveInteractionType(null);
-                                setVisitedTribeDropdownOpen(false);
-                                setVisitedTribeDetailsTarget(null);
-                                setInspectedPlayerShipVisit(false);
-                                setInspectedPlayer(null);
-                                setActiveTab('harbor');
-
-                                showToast(
-                                  `🏴‍☠️ تحولت حالة [${s.name}] إلى "تسرق" وانطلقت لسرقة أسطول @${targetName}!`,
-                                  'success'
-                                );
-
-                                const activeUser = auth.currentUser;
-                                if (activeUser && !isDeletingAccount.current && !isSessionTerminated.current) {
-                                  const uid = activeUser.uid;
-                                  void runSerializedUserDocOp(uid, () =>
-                                    upsertUserDoc(
-                                      uid,
-                                      {
-                                        ships: nextShips.map((item) => ({ ...item, moving: false })),
-                                        updatedAt: new Date().toISOString(),
-                                      },
-                                      { mustExist: true }
-                                    )
-                                  ).catch((err) => {
-                                    console.warn('[Supabase Steal Start Sync Warning]:', err);
-                                  });
-                                }
-                              }}
-                              style={{
-                                width: '100%',
-                                background: stealingNow
-                                  ? 'linear-gradient(135deg, rgba(120, 53, 15, 0.35), rgba(20, 12, 6, 0.9))'
-                                  : 'linear-gradient(135deg, rgba(20, 83, 45, 0.35), rgba(15, 23, 42, 0.9))',
-                                border: stealingNow ? '2.5px solid #f59e0b' : '2.5px solid #22c55e',
-                                borderRadius: '20px',
-                                padding: '18px 22px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: '18px',
-                                cursor: stealingNow ? 'not-allowed' : 'pointer',
-                                opacity: stealingNow ? 0.78 : 1,
-                                boxShadow: stealingNow
-                                  ? '0 4px 16px rgba(245, 158, 11, 0.25)'
-                                  : '0 4px 16px rgba(34, 197, 94, 0.22)',
-                                transition: 'transform 0.15s ease, opacity 0.15s ease'
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '18px', minWidth: 0, flex: 1 }}>
-                                <div style={{
-                                  width: '92px',
-                                  height: '78px',
-                                  borderRadius: '16px',
-                                  background: 'rgba(0,0,0,0.45)',
-                                  border: '2px solid rgba(250, 204, 21, 0.4)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  flexShrink: 0,
-                                  overflow: 'hidden'
-                                }}>
-                                  <ShipImage level={typeof s.level === 'number' ? s.level : 1} width={84} plain={true} />
-                                </div>
-                                <div style={{ textAlign: 'right', minWidth: 0, flex: 1 }}>
-                                  <div style={{
-                                    fontSize: '34px',
-                                    fontWeight: '900',
-                                    color: '#ffffff',
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis'
-                                  }}>
-                                    {s.name}
-                                  </div>
-                                  <div style={{ fontSize: '24px', color: '#cbd5e1', marginTop: '4px' }}>
-                                    مستوى {getShipEffectiveLevel(s)}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }}>
-                                <span style={{
-                                  background: stealingNow
-                                    ? 'linear-gradient(180deg, #f59e0b, #d97706)'
-                                    : 'linear-gradient(180deg, #22c55e, #15803d)',
-                                  color: stealingNow ? '#111827' : '#ffffff',
-                                  border: stealingNow ? '2px solid #fde68a' : '2px solid #86efac',
-                                  borderRadius: '14px',
-                                  padding: '8px 20px',
-                                  fontSize: '28px',
-                                  fontWeight: '900',
-                                  whiteSpace: 'nowrap',
-                                  boxShadow: stealingNow
-                                    ? '0 0 14px rgba(245, 158, 11, 0.45)'
-                                    : '0 0 14px rgba(34, 197, 94, 0.4)'
-                                }}>
-                                  {stealingNow ? `تسرق (${remainingSec}ث)` : 'تصطاد'}
-                                </span>
-
-                                <span
-                                  aria-hidden="true"
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  aria-disabled={stealingNow}
+                                  onClick={() => toggleShipForRaid(s)}
                                   style={{
-                                    fontSize: '38px',
-                                    fontWeight: '900',
-                                    color: stealingNow ? '#fbbf24' : '#fde047',
-                                    lineHeight: 1
+                                    width: '100%',
+                                    background: stealingNow
+                                      ? 'linear-gradient(135deg, rgba(120, 53, 15, 0.35), rgba(20, 12, 6, 0.92))'
+                                      : isSelected
+                                        ? 'linear-gradient(135deg, rgba(217, 119, 6, 0.36), rgba(15, 23, 42, 0.95))'
+                                        : 'linear-gradient(135deg, rgba(20, 83, 45, 0.25), rgba(15, 23, 42, 0.9))',
+                                    border: stealingNow
+                                      ? '2.5px solid #f59e0b'
+                                      : isSelected
+                                        ? '3px solid #facc15'
+                                        : '2px solid #22c55e',
+                                    borderRadius: '18px',
+                                    padding: '16px 20px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: '16px',
+                                    cursor: stealingNow ? 'not-allowed' : 'pointer',
+                                    opacity: stealingNow ? 0.76 : 1,
+                                    boxShadow: isSelected
+                                      ? '0 0 20px rgba(250, 204, 21, 0.35)'
+                                      : '0 4px 14px rgba(0, 0, 0, 0.35)',
+                                    transition: 'all 0.15s ease'
                                   }}
                                 >
-                                  &gt;
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0, flex: 1 }}>
+                                    <div style={{
+                                      width: '88px',
+                                      height: '74px',
+                                      borderRadius: '14px',
+                                      background: 'rgba(0,0,0,0.45)',
+                                      border: isSelected ? '2.5px solid #facc15' : '2px solid rgba(250, 204, 21, 0.35)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      flexShrink: 0,
+                                      overflow: 'hidden'
+                                    }}>
+                                      <ShipImage level={typeof s.level === 'number' ? s.level : 1} width={80} plain={true} />
+                                    </div>
+                                    <div style={{ textAlign: 'right', minWidth: 0, flex: 1 }}>
+                                      <div style={{
+                                        fontSize: '32px',
+                                        fontWeight: '900',
+                                        color: isSelected ? '#fde047' : '#ffffff',
+                                        whiteSpace: 'nowrap',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis'
+                                      }}>
+                                        {s.name}
+                                      </div>
+                                      <div style={{ fontSize: '23px', color: '#cbd5e1', marginTop: '4px' }}>
+                                        مستوى {lvl} • ⚔️ {shipPower.toLocaleString()} • 📦 {shipCargo.toLocaleString()}
+                                      </div>
+                                    </div>
+                                  </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setActiveInteractionType('details')}
-                      style={{
-                        background: '#292524',
-                        border: '2.5px solid #57534e',
-                        color: '#f1f5f9',
-                        borderRadius: '20px',
-                        padding: '20px 26px',
-                        fontWeight: '900',
-                        fontSize: '34px',
-                        cursor: 'pointer',
-                        marginTop: '6px'
-                      }}
-                    >
-                      عودة
-                    </button>
-                  </>
-                )}
+                                  <span style={{
+                                    background: stealingNow
+                                      ? 'linear-gradient(180deg, #f59e0b, #d97706)'
+                                      : isSelected
+                                        ? 'linear-gradient(180deg, #facc15, #ca8a04)'
+                                        : 'linear-gradient(180deg, #22c55e, #15803d)',
+                                    color: stealingNow || isSelected ? '#111827' : '#ffffff',
+                                    border: stealingNow
+                                      ? '2px solid #fde68a'
+                                      : isSelected
+                                        ? '2px solid #fef9c3'
+                                        : '2px solid #86efac',
+                                    borderRadius: '14px',
+                                    padding: '8px 18px',
+                                    fontSize: '25px',
+                                    fontWeight: '900',
+                                    whiteSpace: 'nowrap',
+                                    flexShrink: 0
+                                  }}>
+                                    {stealingNow
+                                      ? `🔒 تسرق (${remainingSec}ث)`
+                                      : isSelected
+                                        ? '✓ مختارة'
+                                        : 'تصطاد'}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+
+                      {/* ملخص قوة وغنائم السفن المشاركة */}
+                      <div style={{
+                        background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.95))',
+                        border: '2px solid #ca8a04',
+                        borderRadius: '18px',
+                        padding: '16px 22px',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                        gap: '12px',
+                        textAlign: 'center'
+                      }}>
+                        <div>
+                          <div style={{ fontSize: '22px', color: '#94a3b8', fontWeight: 'bold' }}>إجمالي القوة</div>
+                          <div style={{ fontSize: '28px', color: '#f87171', fontWeight: '900' }}>⚔️ {raidMetrics.totalPower.toLocaleString()}</div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '22px', color: '#94a3b8', fontWeight: 'bold' }}>سعة السلب</div>
+                          <div style={{ fontSize: '28px', color: '#38bdf8', fontWeight: '900' }}>📦 {raidMetrics.totalCargo.toLocaleString()}</div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '22px', color: '#94a3b8', fontWeight: 'bold' }}>الغنائم المقدرة</div>
+                          <div style={{ fontSize: '28px', color: '#facc15', fontWeight: '900' }}>🪙 +{raidMetrics.estimatedLoot.toLocaleString()}</div>
+                        </div>
+                      </div>
+
+                      {/* 2. طاقم السارق (Thief) */}
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: '30px', fontWeight: '900', color: '#fbbf24', marginBottom: '12px' }}>
+                          2. طاقم السارق (Thief):
+                        </div>
+                        <div style={{
+                          background: 'rgba(0,0,0,0.48)',
+                          border: thiefActive ? '2px solid #22c55e' : '2px solid #57534e',
+                          borderRadius: '18px',
+                          padding: '16px 20px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '16px',
+                          flexWrap: 'wrap'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: '280px' }}>
+                            <img
+                              src={SHIP_THIEF_ICON}
+                              alt="السارق"
+                              style={{ width: '74px', height: '74px', objectFit: 'contain', borderRadius: '14px', background: 'rgba(255,255,255,0.06)', padding: '6px' }}
+                            />
+                            <div>
+                              <div style={{ fontSize: '28px', fontWeight: '900', color: thiefActive ? '#4ade80' : '#f8fafc' }}>
+                                {thiefActive ? '✅ السارق نشط (+40% غنائم إضافية)' : '🥷 السارق غير مفعل حالياً'}
+                              </div>
+                              <div style={{ fontSize: '22px', color: raidMetrics.targetHasCop ? '#fca5a5' : '#94a3b8', marginTop: '4px' }}>
+                                {raidMetrics.targetHasCop
+                                  ? '👮 تنبيه: الهدف يمتلك شرطياً حارساً (يقلل الغنائم بنسبة 40%)'
+                                  : '🛡️ لا يوجد شرطي حارس لدى الهدف — الغنائم مضاعفة!'}
+                              </div>
+                            </div>
+                          </div>
+
+                          {!thiefActive && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handlePurchase({
+                                  category: 'crew',
+                                  itemId: 'thief',
+                                  itemName: 'السارق (حرامي السفن)',
+                                  costType: 'gems',
+                                  price: 30,
+                                  targetShipId: chosenShips[0]?.id || activeFleet[0]?.id || 's1',
+                                });
+                              }}
+                              style={{
+                                background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                                border: '2px solid #93c5fd',
+                                color: '#ffffff',
+                                borderRadius: '14px',
+                                padding: '12px 20px',
+                                fontSize: '25px',
+                                fontWeight: '900',
+                                cursor: 'pointer',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              توظيف السارق 💎 30
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* زر الإطلاق والعودة */}
+                      <button
+                        type="button"
+                        onClick={launchMultiShipSteal}
+                        style={{
+                          background: chosenShips.length > 0
+                            ? 'linear-gradient(to bottom, #f59e0b, #b45309)'
+                            : 'linear-gradient(to bottom, #475569, #334155)',
+                          border: chosenShips.length > 0 ? '2.5px solid #fde68a' : '2px solid #64748b',
+                          color: chosenShips.length > 0 ? '#111827' : '#cbd5e1',
+                          borderRadius: '20px',
+                          padding: '22px 26px',
+                          fontWeight: '900',
+                          fontSize: '34px',
+                          cursor: chosenShips.length > 0 ? 'pointer' : 'not-allowed',
+                          boxShadow: chosenShips.length > 0 ? '0 8px 22px rgba(245, 158, 11, 0.45)' : 'none',
+                          marginTop: '4px'
+                        }}
+                      >
+                        🏴‍☠️ إطلاق عملية السرقة والتسلل ({chosenShips.length}/3)
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveInteractionType('details')}
+                        style={{
+                          background: '#292524',
+                          border: '2.5px solid #57534e',
+                          color: '#f1f5f9',
+                          borderRadius: '20px',
+                          padding: '18px 26px',
+                          fontWeight: '900',
+                          fontSize: '32px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        عودة
+                      </button>
+                    </>
+                  );
+                })()}
 
                 {activeInteractionType === 'background' && (
                   <>
