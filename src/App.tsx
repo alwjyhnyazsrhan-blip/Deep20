@@ -1122,8 +1122,44 @@ export default function App() {
     Boolean(ship && ship.exists && (ship.isStealing || (typeof ship.stealEndTime === 'number' && ship.stealEndTime > 0)));
   const isShipStealing = (ship: ShipState | null | undefined, nowMs = Date.now()): boolean =>
     Boolean(hasShipPendingSteal(ship) && typeof ship?.stealEndTime === 'number' && ship.stealEndTime > nowMs);
+  const computeStealEarnedSoFar = (
+    ship: ShipState,
+    nowMs = Date.now()
+  ): {
+    totalPlanned: number;
+    alreadyCredited: number;
+    earnedSoFar: number;
+    remainingDelta: number;
+    isCompleted: boolean;
+  } => {
+    const totalPlanned = Math.max(500, Math.round(Number(ship.stealRewardAmount) || 1500));
+    const alreadyCredited = Math.max(0, Math.round(Number(ship.stealCreditedAmount) || 0));
+    const durationMs = Math.max(1000, Number(ship.stealDurationMs) || STEAL_MISSION_DURATION_MS);
+    const endTime = Number(ship.stealEndTime) || 0;
+    const startTime = Number(ship.stealStartTime) || (endTime > 0 ? endTime - durationMs : nowMs);
+    const isCompleted = endTime > 0 && nowMs >= endTime;
+    if (isCompleted) {
+      return {
+        totalPlanned,
+        alreadyCredited,
+        earnedSoFar: totalPlanned,
+        remainingDelta: Math.max(0, totalPlanned - alreadyCredited),
+        isCompleted: true,
+      };
+    }
+    const elapsedMs = Math.max(0, Math.min(durationMs, nowMs - startTime));
+    const earnedSoFar = Math.min(totalPlanned, Math.floor((totalPlanned * elapsedMs) / durationMs));
+    return {
+      totalPlanned,
+      alreadyCredited,
+      earnedSoFar,
+      remainingDelta: Math.max(0, earnedSoFar - alreadyCredited),
+      isCompleted: false,
+    };
+  };
 
   const stopActiveStealMission = (targetShipId?: string) => {
+    const now = Date.now();
     const stealingTargets = shipsRef.current.filter(
       (s) => hasShipPendingSteal(s) && (!targetShipId || s.id === targetShipId)
     );
@@ -1137,8 +1173,29 @@ export default function App() {
       stealingTargets.map((s) => String(s.stealRaidId || '')).filter(Boolean)
     );
 
+    let totalRemainingToCredit = 0;
+    let totalEarnedAcrossStopped = 0;
+    const stoppedEvents: Array<{
+      targetUid: string;
+      targetName: string;
+      earnedSoFar: number;
+      shipId: string;
+      targetPos?: { l: string; t: string };
+    }> = [];
+
     const nextShips = shipsRef.current.map((s) => {
       if (!targetIds.has(s.id)) return s;
+      const { earnedSoFar, remainingDelta } = computeStealEarnedSoFar(s, now);
+      totalRemainingToCredit += remainingDelta;
+      totalEarnedAcrossStopped += earnedSoFar;
+      stoppedEvents.push({
+        targetUid: String(s.stealTargetUid || ''),
+        targetName: String(s.stealTargetName || 'قبطان'),
+        earnedSoFar,
+        shipId: s.id,
+        targetPos: s.stealTargetPos,
+      });
+
       const {
         isStealing: _is,
         stealStartTime: _sst,
@@ -1147,6 +1204,7 @@ export default function App() {
         stealTargetUid: _stu,
         stealTargetName: _stn,
         stealRewardAmount: _sra,
+        stealCreditedAmount: _sca,
         stealTargetShipId: _stsi,
         stealTargetPos: _stp,
         stealRaidId: _sri,
@@ -1160,13 +1218,17 @@ export default function App() {
     targetIds.forEach((sid) => {
       delete nextCooldowns[sid];
     });
+    const nextGold = goldRef.current + totalRemainingToCredit;
+
     stealCooldownsRef.current = nextCooldowns;
     setStealCooldownsMap(nextCooldowns);
     setStealControlShipId(null);
 
     shipsRef.current = nextShips;
+    goldRef.current = nextGold;
     setShips(nextShips);
-    setTimerNow(Date.now());
+    setGold(nextGold);
+    setTimerNow(now);
 
     if (stoppedRaidIds.size > 0) {
       setEnteredStealRaidIds((prev) => {
@@ -1186,12 +1248,30 @@ export default function App() {
       lastDbData.current = {
         ...lastDbData.current,
         ships: nextShips.map((item) => ({ ...item, moving: false })),
+        gold: nextGold,
         stealCooldowns: nextCooldowns,
       };
     }
 
+    if (totalRemainingToCredit > 0) {
+      const dockLayout = getHarborThemeLayout(bgThemeRef.current, portDestroyedRef.current);
+      stoppedEvents.forEach((ev) => {
+        const dockPos = dockLayout.docks[ev.shipId] || { l: '27%', t: '41%' };
+        window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
+          detail: { x: parseFloat(dockPos.l) || 27, y: parseFloat(dockPos.t) || 41, type: 'gold-gain', count: 10 }
+        }));
+      });
+    }
+
     const stoppedNames = stealingTargets.map((s) => s.name).join('، ');
-    showToast(`🛑 تم إيقاف عملية السرقة وإعادة [${stoppedNames}] دون الحصول على غنائم.`, 'info');
+    if (totalEarnedAcrossStopped > 0) {
+      showToast(
+        `🛑 تم إيقاف عملية السرقة وإعادة [${stoppedNames}]! تم احتساب وإضافة 🪙 +${totalEarnedAcrossStopped.toLocaleString()} ذهبة من المسروقات إلى رصيدك.`,
+        'success'
+      );
+    } else {
+      showToast(`🛑 تم إيقاف عملية السرقة وإعادة [${stoppedNames}].`, 'info');
+    }
 
     const activeUser = auth.currentUser;
     if (activeUser && !isDeletingAccount.current && !isSessionTerminated.current) {
@@ -1204,10 +1284,29 @@ export default function App() {
             stealCooldowns: nextCooldowns,
             updatedAt: new Date().toISOString(),
           },
-          { mustExist: true }
+          {
+            ...(totalRemainingToCredit > 0 ? { increments: { gold: totalRemainingToCredit } } : {}),
+            mustExist: true,
+          }
         )
       ).catch((err) => {
         console.warn('[Supabase Stop Steal Sync Warning]:', err);
+      });
+
+      stoppedEvents.forEach((ev) => {
+        if (
+          ev.earnedSoFar > 0 &&
+          ev.targetUid &&
+          !ev.targetUid.startsWith('rival_') &&
+          ev.targetUid !== uid &&
+          isNetworkOnline()
+        ) {
+          void createHarborEvent(ev.targetUid, 'STEAL', {
+            amount: ev.earnedSoFar,
+            targetName: ev.targetName,
+            shipCount: 1,
+          }).catch(() => false);
+        }
       });
     }
   };
@@ -10061,9 +10160,11 @@ export default function App() {
     return () => clearInterval(interval);
   }, [hasAnyFishingShip, hasEligibleAutoShips, showToast]);
 
-  // Live 1-second Steal Mission countdown & automatic payout/reset
+  // Live 1-second Steal Mission countdown, incremental live gold balance addition & automatic payout/reset
   const hasAnyStealingShip = ships.some(s => hasShipPendingSteal(s));
   const completingStealShipsRef = useRef<Set<string>>(new Set());
+  const lastStealIncrementalSyncRef = useRef<number>(0);
+  const syncingStealIncrementRef = useRef<boolean>(false);
   useEffect(() => {
     if (!hasAnyStealingShip) return;
 
@@ -10078,62 +10179,92 @@ export default function App() {
           now >= ship.stealEndTime &&
           !completingStealShipsRef.current.has(ship.id)
       );
-      if (dueShips.length === 0) return;
+      const shouldFlushIncremental =
+        now - lastStealIncrementalSyncRef.current >= 3000 && !syncingStealIncrementRef.current;
+
+      if (dueShips.length === 0 && !shouldFlushIncremental) return;
 
       dueShips.forEach((ship) => {
         completingStealShipsRef.current.add(ship.id);
       });
 
-      let totalRewardToAdd = 0;
+      let totalGoldToAddNow = 0;
+      let incrementalGoldCount = 0;
       const completedEntries: Array<{
         shipId: string;
         shipName: string;
-        reward: number;
+        totalReward: number;
         targetUid: string;
         targetName: string;
         raidId: string;
         targetPos?: { l: string; t: string };
       }> = [];
+      const incrementalParticles: Array<{ shipId: string; targetPos?: { l: string; t: string } }> = [];
 
       const nextShips = shipsRef.current.map((s) => {
         const isDue = dueShips.some((d) => d.id === s.id);
-        if (!isDue) return s;
+        if (isDue) {
+          const { totalPlanned, remainingDelta } = computeStealEarnedSoFar(s, now);
+          const targetUid = String(s.stealTargetUid || '');
+          const targetName = String(s.stealTargetName || 'قبطان');
+          const raidId = String(s.stealRaidId || `${targetUid}_${targetName}_${s.stealEndTime || 0}`);
+          const targetPos = s.stealTargetPos;
 
-        const reward = Math.max(500, Math.round(Number(s.stealRewardAmount) || 1500));
-        const targetUid = String(s.stealTargetUid || '');
-        const targetName = String(s.stealTargetName || 'قبطان');
-        const raidId = String(s.stealRaidId || `${targetUid}_${targetName}_${s.stealEndTime || 0}`);
-        const targetPos = s.stealTargetPos;
+          totalGoldToAddNow += remainingDelta;
+          completedEntries.push({
+            shipId: s.id,
+            shipName: s.name,
+            totalReward: totalPlanned,
+            targetUid,
+            targetName,
+            raidId,
+            targetPos,
+          });
 
-        totalRewardToAdd += reward;
-        completedEntries.push({
-          shipId: s.id,
-          shipName: s.name,
-          reward,
-          targetUid,
-          targetName,
-          raidId,
-          targetPos,
-        });
+          const {
+            isStealing: _is,
+            stealStartTime: _sst,
+            stealEndTime: _set,
+            stealDurationMs: _sdm,
+            stealTargetUid: _stu,
+            stealTargetName: _stn,
+            stealRewardAmount: _sra,
+            stealCreditedAmount: _sca,
+            stealTargetShipId: _stsi,
+            stealTargetPos: _stp,
+            stealRaidId: _sri,
+            ...cleanShip
+          } = s;
+          return cleanShip;
+        }
 
-        const {
-          isStealing: _is,
-          stealStartTime: _sst,
-          stealEndTime: _set,
-          stealDurationMs: _sdm,
-          stealTargetUid: _stu,
-          stealTargetName: _stn,
-          stealRewardAmount: _sra,
-          stealTargetShipId: _stsi,
-          stealTargetPos: _stp,
-          stealRaidId: _sri,
-          ...cleanShip
-        } = s;
-        return cleanShip;
+        if (shouldFlushIncremental && isShipStealing(s, now) && !completingStealShipsRef.current.has(s.id)) {
+          const { alreadyCredited, remainingDelta } = computeStealEarnedSoFar(s, now);
+          if (remainingDelta > 0) {
+            totalGoldToAddNow += remainingDelta;
+            incrementalGoldCount += remainingDelta;
+            incrementalParticles.push({ shipId: s.id, targetPos: s.stealTargetPos });
+            return {
+              ...s,
+              stealCreditedAmount: alreadyCredited + remainingDelta,
+            };
+          }
+        }
+
+        return s;
       });
 
+      if (dueShips.length === 0 && totalGoldToAddNow === 0) {
+        return;
+      }
+
+      if (incrementalGoldCount > 0) {
+        lastStealIncrementalSyncRef.current = now;
+        syncingStealIncrementRef.current = true;
+      }
+
       const prevGold = goldRef.current;
-      const nextGold = prevGold + totalRewardToAdd;
+      const nextGold = prevGold + totalGoldToAddNow;
       const nextCooldownUntil = now + STEAL_COOLDOWN_MS;
       const nextStealCooldowns: Record<string, number> = { ...stealCooldownsRef.current };
       delete nextStealCooldowns.__globalStealReadyAt;
@@ -10143,18 +10274,39 @@ export default function App() {
 
       shipsRef.current = nextShips;
       goldRef.current = nextGold;
-      stealCooldownsRef.current = nextStealCooldowns;
-      setStealCooldownsMap(nextStealCooldowns);
+      if (dueShips.length > 0) {
+        stealCooldownsRef.current = nextStealCooldowns;
+        setStealCooldownsMap(nextStealCooldowns);
+      }
       setShips(nextShips);
-      setGold(nextGold);
+      if (totalGoldToAddNow > 0) {
+        setGold(nextGold);
+      }
 
       if (lastDbData.current) {
         lastDbData.current = {
           ...lastDbData.current,
           ships: nextShips.map((s) => ({ ...s, moving: false })),
           gold: nextGold,
-          stealCooldowns: nextStealCooldowns,
+          ...(dueShips.length > 0 ? { stealCooldowns: nextStealCooldowns } : {}),
         };
+      }
+
+      const dockLayout = getHarborThemeLayout(bgThemeRef.current, portDestroyedRef.current);
+
+      if (incrementalParticles.length > 0) {
+        incrementalParticles.forEach((item) => {
+          if (item.targetPos) {
+            window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
+              detail: {
+                x: parseFloat(item.targetPos.l) || 48,
+                y: parseFloat(item.targetPos.t) || 44,
+                type: 'gold-gain',
+                count: 4,
+              }
+            }));
+          }
+        });
       }
 
       const raidGroupsMap = new Map<
@@ -10169,7 +10321,6 @@ export default function App() {
         }
       >();
 
-      const dockLayout = getHarborThemeLayout(bgThemeRef.current, portDestroyedRef.current);
       completedEntries.forEach((entry) => {
         const dockPos = dockLayout.docks[entry.shipId] || { l: '27%', t: '41%' };
         const sx = parseFloat(dockPos.l) || 27;
@@ -10188,14 +10339,14 @@ export default function App() {
 
         const existing = raidGroupsMap.get(entry.raidId);
         if (existing) {
-          existing.totalReward += entry.reward;
+          existing.totalReward += entry.totalReward;
           existing.shipNames.push(entry.shipName);
         } else {
           raidGroupsMap.set(entry.raidId, {
             raidId: entry.raidId,
             targetUid: entry.targetUid,
             targetName: entry.targetName,
-            totalReward: entry.reward,
+            totalReward: entry.totalReward,
             shipNames: [entry.shipName],
             targetPos: entry.targetPos,
           });
@@ -10206,52 +10357,53 @@ export default function App() {
       raidGroups.forEach((group) => {
         if (group.shipNames.length > 1) {
           showToast(
-            `🎉 اكتملت غارة السرقة لمدة 5 دقائق (${group.shipNames.length} سفن)! تم كسب 🪙 +${group.totalReward.toLocaleString()} ذهبة من أسطول @${group.targetName} (فترة التهدئة القادمة: 5 دقائق).`,
+            `🎉 اكتملت غارة السرقة لمدة 5 دقائق (${group.shipNames.length} سفن)! تمت إضافة 🪙 +${group.totalReward.toLocaleString()} ذهبة من أسطول @${group.targetName} إلى رصيدك (فترة التهدئة القادمة: 5 دقائق).`,
             'success'
           );
         } else {
           showToast(
-            `🎉 اكتملت السرقة لمدة 5 دقائق! عادت [${group.shipNames[0]}] بـ 🪙 +${group.totalReward.toLocaleString()} ذهبة من أسطول @${group.targetName} (فترة التهدئة القادمة: 5 دقائق).`,
+            `🎉 اكتملت السرقة لمدة 5 دقائق! عادت [${group.shipNames[0]}] وأُضيف 🪙 +${group.totalReward.toLocaleString()} ذهبة من أسطول @${group.targetName} إلى رصيدك (فترة التهدئة القادمة: 5 دقائق).`,
             'success'
           );
         }
       });
 
-      setEnteredStealRaidIds((prev) => {
-        const next = { ...prev };
-        let changed = false;
-        raidGroups.forEach((g) => {
-          if (next[g.raidId]) {
-            delete next[g.raidId];
-            changed = true;
-          }
+      if (raidGroups.length > 0) {
+        setEnteredStealRaidIds((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          raidGroups.forEach((g) => {
+            if (next[g.raidId]) {
+              delete next[g.raidId];
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
         });
-        return changed ? next : prev;
-      });
+      }
 
       void (async () => {
         try {
           const activeUser = auth.currentUser;
           if (activeUser && !isDeletingAccount.current && !isSessionTerminated.current) {
             const uid = activeUser.uid;
-            const savedDoc = await runSerializedUserDocOp(uid, () =>
+            await runSerializedUserDocOp(uid, () =>
               upsertUserDoc(
                 uid,
                 {
                   ships: nextShips.map((s) => ({ ...s, moving: false })),
-                  stealCooldowns: { ...stealCooldownsRef.current },
+                  ...(dueShips.length > 0 ? { stealCooldowns: nextStealCooldowns } : {}),
                   updatedAt: new Date().toISOString(),
                 },
-                { increments: { gold: totalRewardToAdd }, mustExist: true }
+                {
+                  ...(totalGoldToAddNow > 0 ? { increments: { gold: totalGoldToAddNow } } : {}),
+                  mustExist: true,
+                }
               )
             ).catch((err) => {
-              console.warn('[Supabase Steal Complete Sync Warning]:', err);
+              console.warn('[Supabase Steal Sync Warning]:', err);
               return null;
             });
-
-            if (savedDoc && lastDbData.current) {
-              lastDbData.current = savedDoc;
-            }
           }
 
           for (const group of raidGroups) {
@@ -10281,6 +10433,9 @@ export default function App() {
             }
           }
         } finally {
+          if (incrementalGoldCount > 0) {
+            syncingStealIncrementRef.current = false;
+          }
           dueShips.forEach((ship) => {
             completingStealShipsRef.current.delete(ship.id);
           });
@@ -10843,6 +10998,7 @@ export default function App() {
           stealTargetUid: _stu,
           stealTargetName: _stn,
           stealRewardAmount: _sra,
+          stealCreditedAmount: _sca,
           stealTargetShipId: _stsi,
           stealTargetPos: _stp,
           stealRaidId: _sri,
@@ -19246,7 +19402,10 @@ export default function App() {
                               boxShadow: '0 0 12px rgba(245, 158, 11, 0.75)',
                             }}
                           >
-                            {isSailingIn ? '⛵ تقتحم الميناء' : '🥷 تسرق الغنائم'} • {formatFishingCountdown(remainingMs)}
+                            {isSailingIn
+                              ? '⛵ تقتحم الميناء'
+                              : `🥷 تسرق (+${computeStealEarnedSoFar(raidShip, timerNow).earnedSoFar.toLocaleString()} 🪙)`}{' '}
+                            • {formatFishingCountdown(remainingMs)}
                           </div>
                           <div
                             style={{
@@ -20078,6 +20237,7 @@ export default function App() {
                         stealTargetUid: targetUid,
                         stealTargetName: targetName,
                         stealRewardAmount: plannedLoot,
+                        stealCreditedAmount: 0,
                         stealTargetShipId: String(selectedVisitedShip?.id || ''),
                         stealTargetPos: targetPos,
                         stealRaidId: raidId,
@@ -23906,7 +24066,7 @@ export default function App() {
                     ⏱️ الوقت المتبقي: {formatFishingCountdown(controlRemMs)}
                   </div>
                   <div style={{ fontSize: '16px', color: '#4ade80', fontWeight: 900, marginTop: '2px' }}>
-                    🪙 الغنائم المتوقعة: +{(controlShip.stealRewardAmount || 1500).toLocaleString()}
+                    🪙 المضاف لرصيدك حتى الآن: +{computeStealEarnedSoFar(controlShip, timerNow).earnedSoFar.toLocaleString()} / {(controlShip.stealRewardAmount || 1500).toLocaleString()}
                   </div>
                 </div>
               </div>

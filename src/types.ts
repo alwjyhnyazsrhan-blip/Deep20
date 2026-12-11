@@ -42,6 +42,7 @@ export interface ShipState {
   stealTargetUid?: string;
   stealTargetName?: string;
   stealRewardAmount?: number;
+  stealCreditedAmount?: number;
   stealTargetShipId?: string;
   stealTargetPos?: { l: string; t: string };
   stealRaidId?: string;
