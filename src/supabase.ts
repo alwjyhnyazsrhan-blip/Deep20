@@ -46,6 +46,8 @@ export async function testSupabaseConnection() {
         if (error) {
           if (table === 'tribe_members' && isMissingTableError(error)) {
             console.warn('[Supabase Connection Warning - tribe_members]: Table public.tribe_members does not exist yet in Supabase.', error);
+          } else if (isTransientNetworkError(error)) {
+            console.warn(`[Supabase Connection Network Warning - ${table}]:`, error);
           } else {
             console.error(`[Supabase Connection Error - ${table}]:`, JSON.stringify(error, null, 2), error);
           }
@@ -58,7 +60,11 @@ export async function testSupabaseConnection() {
       console.log('[Supabase Connection Success!]: Connected directly to users, tribes, tribe_members, chats, and harbor_events.');
     }
   } catch (err) {
-    console.error('[Supabase Connection Exception]:', err);
+    if (isTransientNetworkError(err)) {
+      console.warn('[Supabase Connection Network Warning]:', err);
+    } else {
+      console.error('[Supabase Connection Exception]:', err);
+    }
   }
 }
 

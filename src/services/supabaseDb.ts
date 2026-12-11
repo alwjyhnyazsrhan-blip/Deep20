@@ -43,6 +43,9 @@ export function formatSupabaseError(err: unknown): string {
 }
 
 export function isTransientRealtimeError(err: unknown, status?: string): boolean {
+  if (isTransientNetworkError(err)) {
+    return true;
+  }
   if (status === 'TIMED_OUT' || status === 'CLOSED') {
     if (!err) return true;
   }
@@ -305,16 +308,24 @@ export async function findUsersByUsername(username: string, max = 5): Promise<Re
 }
 
 export async function listAllUsers(): Promise<Record<string, any>[]> {
-  const { data, error } = await supabase
-    .from('users')
-    .select('*')
-    .order('gold', { ascending: false });
-
-  if (error) {
+  try {
+    const data = await withNetworkRetry(
+      async () => {
+        const res = await supabase
+          .from('users')
+          .select('*')
+          .order('gold', { ascending: false });
+        if (res.error) throw res.error;
+        return res.data;
+      },
+      2,
+      400
+    );
+    return (data || []).map((r) => rowToUserDoc(r)).filter(Boolean) as Record<string, any>[];
+  } catch (error) {
     handleSupabaseError(error, OperationType.LIST, 'users');
     throw error;
   }
-  return (data || []).map((r) => rowToUserDoc(r)).filter(Boolean) as Record<string, any>[];
 }
 
 /**
@@ -538,6 +549,8 @@ export function subscribeToAllUsers(
   let hadDisconnect = false;
   const usersMap = new Map<string, Record<string, any>>();
 
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
   const emit = () => {
     if (!isMounted) return;
     onList(Array.from(usersMap.values()));
@@ -553,9 +566,23 @@ export function subscribeToAllUsers(
       });
       emit();
     } catch (err) {
-      if (isMounted && onError) onError(err);
+      if (!isMounted) return;
+      if (isTransientNetworkError(err) && !retryTimer) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          if (isMounted) void loadInitial();
+        }, 4000);
+      }
+      if (onError) onError(err);
     }
   };
+
+  const handleOnline = () => {
+    if (isMounted) void loadInitial();
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleOnline);
+  }
 
   void loadInitial();
 
@@ -600,6 +627,13 @@ export function subscribeToAllUsers(
 
   return () => {
     isMounted = false;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', handleOnline);
+    }
     supabase.removeChannel(channel);
   };
 }
@@ -1321,11 +1355,29 @@ function applyResolvedTribeMonsterAndLock(
 }
 
 export async function listTribes(): Promise<Record<string, any>[]> {
-  const [tribesRes, membersRes, monstersRes] = await Promise.all([
-    supabase.from('tribes').select('*'),
-    supabase.from('tribe_members').select('*'),
-    supabase.from('harbor_events').select('target_id, data, created_at').eq('type', 'TRIBE_MONSTER_STATE'),
-  ]);
+  let tribesRes: any;
+  let membersRes: any;
+  let monstersRes: any;
+  try {
+    [tribesRes, membersRes, monstersRes] = await withNetworkRetry(
+      async () => {
+        const results = await Promise.all([
+          supabase.from('tribes').select('*'),
+          supabase.from('tribe_members').select('*'),
+          supabase.from('harbor_events').select('target_id, data, created_at').eq('type', 'TRIBE_MONSTER_STATE'),
+        ]);
+        if (results[0].error && isTransientNetworkError(results[0].error)) {
+          throw results[0].error;
+        }
+        return results;
+      },
+      2,
+      400
+    );
+  } catch (err) {
+    handleSupabaseError(err, OperationType.LIST, 'tribes');
+    throw err;
+  }
 
   if (tribesRes.error) {
     handleSupabaseError(tribesRes.error, OperationType.LIST, 'tribes');
@@ -2298,13 +2350,22 @@ export function subscribeToTribes(
   let hadDisconnect = false;
   let emitTimer: ReturnType<typeof setTimeout> | null = null;
 
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
   const emitList = async () => {
     try {
       const list = await listTribes();
       if (!isMounted) return;
       onList(list);
     } catch (err) {
-      if (isMounted && onError) onError(err);
+      if (!isMounted) return;
+      if (isTransientNetworkError(err) && !retryTimer) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          if (isMounted) void emitList();
+        }, 4000);
+      }
+      if (onError) onError(err);
     }
   };
 
@@ -2358,6 +2419,10 @@ export function subscribeToTribes(
     if (emitTimer) {
       clearTimeout(emitTimer);
       emitTimer = null;
+    }
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
     }
     supabase.removeChannel(channel);
   };
@@ -2507,20 +2572,29 @@ export async function deleteHarborEvent(eventId: string): Promise<void> {
 async function safeSelectHarborEvents(
   buildQuery: (withOrder: boolean) => any
 ): Promise<Record<string, any>[]> {
-  let { data, error } = await buildQuery(harborEventsSupportsUpdatedAt);
-  if (error && harborEventsSupportsUpdatedAt && isMissingHarborColumnError(error, 'updated_at')) {
-    harborEventsSupportsUpdatedAt = false;
-    const retry = await buildQuery(false);
-    data = retry.data;
-    error = retry.error;
-  }
-  if (error) {
+  try {
+    const data = await withNetworkRetry(
+      async () => {
+        let { data: rows, error } = await buildQuery(harborEventsSupportsUpdatedAt);
+        if (error && harborEventsSupportsUpdatedAt && isMissingHarborColumnError(error, 'updated_at')) {
+          harborEventsSupportsUpdatedAt = false;
+          const retry = await buildQuery(false);
+          rows = retry.data;
+          error = retry.error;
+        }
+        if (error) throw error;
+        return rows;
+      },
+      2,
+      400
+    );
+    const mapped = (data || []).map((r: any) => rowToHarborEvent(r)).filter(Boolean) as Record<string, any>[];
+    mapped.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    return mapped;
+  } catch (error) {
     handleSupabaseError(error, OperationType.LIST, 'harbor_events');
     throw error;
   }
-  const mapped = (data || []).map((r: any) => rowToHarborEvent(r)).filter(Boolean) as Record<string, any>[];
-  mapped.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-  return mapped;
 }
 
 export async function listHarborEventsByDefender(
