@@ -841,9 +841,13 @@ export const WEAPON_ATOMIC_BOMB_ICON = "https://raw.githubusercontent.com/alwjyh
 export const WEAPON_ATOMIC_BOMB_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/02_sea_mine_background_no_weapon.png";
 
 export const getShipBaseCapacity = (
-  ship: { level?: number; cargo?: number; capacityLevel?: number } | null | undefined
+  ship: { level?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean } | null | undefined
 ): number => {
   if (!ship) return 500;
+  if (ship.isCargoShip && typeof ship.cargo === 'number' && ship.cargo > 0) {
+    const capLevel = typeof ship.capacityLevel === 'number' && ship.capacityLevel > 1 ? ship.capacityLevel : 1;
+    return Math.max(1, Math.round(ship.cargo * (1 + (capLevel - 1) * 0.15)));
+  }
   const lvl = typeof ship.level === 'number' && !isNaN(ship.level) && ship.level > 0 ? ship.level : 1;
   const spec = SHOP_SHIPS.find((sp) => sp.level === lvl);
   const shipData = getShipDataByLevel(lvl);
@@ -856,7 +860,7 @@ export const getShipBaseCapacity = (
 };
 
 export const getShipMaxHeart = (
-  ship: { maxHeart?: number; level?: number; heart?: number; cargo?: number; capacityLevel?: number } | null | undefined
+  ship: { maxHeart?: number; level?: number; heart?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean } | null | undefined
 ): number => {
   return getShipBaseCapacity(ship);
 };
@@ -868,7 +872,10 @@ export const normalizeShipEnergyToCargo = <T extends Record<string, any>>(
   if (!ship) return ship;
   const lvl = typeof ship.level === 'number' && !isNaN(ship.level) && ship.level > 0 ? ship.level : 1;
   const spec = SHOP_SHIPS.find((sp) => sp.level === lvl);
-  const baseCargo = spec?.cargo || (typeof ship.cargo === 'number' && ship.cargo > 0 ? ship.cargo : getShipCapacity(lvl));
+  const baseCargo =
+    ship.isCargoShip && typeof ship.cargo === 'number' && ship.cargo > 0
+      ? ship.cargo
+      : spec?.cargo || (typeof ship.cargo === 'number' && ship.cargo > 0 ? ship.cargo : getShipCapacity(lvl));
   const newMax = getShipMaxHeart({ ...ship, level: lvl, cargo: baseCargo });
 
   if (fallbackDestroyed) {

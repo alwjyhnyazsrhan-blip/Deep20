@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { GOLD_COIN_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption } from '../data';
-import { RECHARGE_CATALOG, RechargePackageSpec } from '../data/rechargeCatalog';
+import { RECHARGE_CATALOG, CARGO_SHIPS_BUNDLE, RechargePackageSpec } from '../data/rechargeCatalog';
 import { auth } from '../firebase';
 import {
   executeFinancialTransaction,
@@ -198,6 +198,26 @@ const RECHARGE_PACKAGES: RechargePackage[] = RECHARGE_CATALOG.map((pkg) => ({
   ...RECHARGE_VISUALS[pkg.id],
 }));
 
+const CARGO_SHIPS_PACKAGE: RechargePackage = {
+  ...CARGO_SHIPS_BUNDLE,
+  image: '/assets/aistudio/ship-1-right_5c558417.png',
+  theme: {
+    btnGrad: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)',
+    btnBorder: '#fde68a',
+    btnShadow: '0 0 22px rgba(245, 158, 11, 0.72), inset 0 1px 0 rgba(255,255,255,0.45)',
+    tagBg: 'rgba(168, 85, 247, 0.25)',
+    tagBorder: '#c084fc',
+    tagText: '#f3e8ff',
+    cardBorder: '#eab308',
+    innerGlow: 'rgba(234, 179, 8, 0.35)',
+  },
+};
+
+const ALL_REAL_MONEY_PACKAGES: RechargePackage[] = [
+  ...RECHARGE_PACKAGES,
+  CARGO_SHIPS_PACKAGE,
+];
+
 export default function PirateShop({
   gold,
   setGold,
@@ -245,7 +265,12 @@ export default function PirateShop({
   const [selectedProvider, setSelectedProvider] = useState<PaymentProviderId | null>(null);
   const [checkoutOrder, setCheckoutOrder] = useState<PendingCheckoutOrder | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [paymentSuccessInfo, setPaymentSuccessInfo] = useState<{ title: string; addedGems: number } | null>(null);
+  const [paymentSuccessInfo, setPaymentSuccessInfo] = useState<{
+    title: string;
+    addedGems: number;
+    addedCargoShips?: number;
+    addedCrewSummary?: string;
+  } | null>(null);
   const [restoreBanner, setRestoreBanner] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
   const [isRestoringOrder, setIsRestoringOrder] = useState(false);
   const [weaponBuyMultipliers, setWeaponBuyMultipliers] = useState<Record<string, number>>({});
@@ -335,31 +360,111 @@ export default function PirateShop({
           });
         }
 
+        let nextCrewInventory: Record<string, number> | undefined;
+        let nextCrewServices: Record<string, any> | undefined;
+        if (verifyData.givesCrew && typeof verifyData.givesCrew === 'object') {
+          nextCrewInventory = { ...(crewInventory || {}) };
+          nextCrewServices = { ...(crewServices || {}) };
+          Object.entries(verifyData.givesCrew).forEach(([k, v]) => {
+            const qty = Math.max(0, Math.round(Number(v) || 0));
+            if (qty <= 0) return;
+            nextCrewInventory![k] = (nextCrewInventory![k] || 0) + qty;
+            if (k === 'sailor') {
+              nextCrewInventory!.sailors = nextCrewInventory!.sailor;
+            }
+            if (k === 'fixer_epic') {
+              nextCrewServices!.repairer_legendary =
+                (Number(nextCrewServices!.repairer_legendary) || 0) + qty;
+            }
+          });
+        }
+
+        let nextShips: any[] | undefined;
+        let addedCargoShipsCount = 0;
+        if (Array.isArray(verifyData.givesCargoShips) && verifyData.givesCargoShips.length > 0) {
+          const defaultSlots = [
+            { id: 's1', left: '27%', top: '41%' },
+            { id: 's2', left: '26%', top: '55%' },
+            { id: 's3', left: '29%', top: '69%' },
+          ];
+          const baseShips = Array.isArray(ships) && ships.length > 0 ? [...ships] : [];
+          verifyData.givesCargoShips.forEach((cargoSpec: any, idx: number) => {
+            const slotIdx = typeof cargoSpec.slotIndex === 'number' ? cargoSpec.slotIndex : idx;
+            const slotDefaults = defaultSlots[slotIdx] || { id: `s${slotIdx + 1}`, left: '27%', top: '55%' };
+            const existing = baseShips[slotIdx] || {};
+            const cargoCap = Number(cargoSpec.cargo) || 30000;
+            baseShips[slotIdx] = {
+              ...existing,
+              id: existing.id || slotDefaults.id,
+              name: cargoSpec.name || `سفينة الشحن ${slotIdx + 1}`,
+              status: 'docked',
+              left: existing.left || slotDefaults.left,
+              top: existing.top || slotDefaults.top,
+              scaleX: existing.scaleX ?? 1,
+              moving: false,
+              exists: true,
+              crewPower: existing.crewPower || 0,
+              hasNetUpgrade: Boolean(existing.hasNetUpgrade),
+              hasEngineUpgrade: Boolean(existing.hasEngineUpgrade),
+              level: Math.max(Number(existing.level) || 1, 1),
+              hook: Math.max(Number(existing.hook) || 50, 500),
+              cargo: cargoCap,
+              heart: cargoCap,
+              maxHeart: cargoCap,
+              energySyncedToCargo: true,
+              durationStr: cargoSpec.durationStr || '1س',
+              power: Number(cargoSpec.power) || 1200,
+              armor: Number(cargoSpec.armor) || 1200,
+              fishTypes: Array.isArray(cargoSpec.fishTypes) && cargoSpec.fishTypes.length > 0
+                ? cargoSpec.fishTypes
+                : ['أبو الشص', 'أخطبوط'],
+              imgEmoji: '🚢',
+              isCargoShip: true,
+              customImage: cargoSpec.image,
+            };
+          });
+          nextShips = baseShips;
+          addedCargoShipsCount = verifyData.givesCargoShips.length;
+        }
+
         const txRes = await executeFinancialTransaction({
           goldDelta: 0,
           gemsDelta: addedGems,
-          weapons: nextWeapons,
+          weapons: verifyData.givesWeapons ? nextWeapons : undefined,
+          crewInventory: nextCrewInventory,
+          crewServices: nextCrewServices,
+          ships: nextShips,
           paymentOrderId: verifyData.paymentRef,
-          reason: `شحن حقيقي موثق (${verifyData.title || order.title || 'باقة جواهر'})`,
+          reason: `شحن حقيقي موثق (${verifyData.title || order.title || 'باقة شحن'})`,
           onLocalApply: () => {
             if (addedGems) setGems((prev) => prev + addedGems);
             if (verifyData.givesWeapons) setWeapons(nextWeapons);
+            if (nextCrewInventory && setCrewInventory) setCrewInventory(nextCrewInventory);
+            if (nextCrewServices) setCrewServices(nextCrewServices as any);
+            if (nextShips) setShips(nextShips);
           },
         });
 
         if (!txRes.success) {
-          setPaymentError(txRes.error || 'تعذر قيد الجواهر بعد التحقق من الدفع.');
+          setPaymentError(txRes.error || 'تعذر قيد المشتريات بعد التحقق من الدفع.');
           setPaymentStep('error');
           return false;
         }
 
         if (typeof txRes.newGems === 'number') setGems(txRes.newGems);
         if (verifyData.givesWeapons) setWeapons(nextWeapons);
+        if (nextCrewInventory && setCrewInventory) setCrewInventory(nextCrewInventory);
+        if (nextCrewServices) setCrewServices(nextCrewServices as any);
+        if (nextShips) setShips(nextShips);
 
         setCheckoutOrder(null);
         setPaymentSuccessInfo({
-          title: verifyData.title || order.title || 'باقة الجواهر',
+          title: verifyData.title || order.title || 'باقة الشحن',
           addedGems,
+          addedCargoShips: addedCargoShipsCount || undefined,
+          addedCrewSummary: verifyData.givesCrew
+            ? '6 صياد ذهبي + 5 بحار + 5 مرشد + 6 حظ + 5 مصلح يصلح كل السفن'
+            : undefined,
         });
         setPaymentStep('success');
         return true;
@@ -369,7 +474,7 @@ export default function PirateShop({
         return false;
       }
     },
-    [setGems, setWeapons, weapons]
+    [crewInventory, crewServices, setCrewInventory, setCrewServices, setGems, setShips, setWeapons, ships, weapons]
   );
 
   useEffect(() => {
@@ -383,6 +488,7 @@ export default function PirateShop({
       ...WEAPONS_DATA.flatMap((w) => [w.image, w.bgImage]),
       ...CREW_SHOP_ITEMS.flatMap((c) => [c.image, c.bgImage]),
       ...RECHARGE_PACKAGES.map((p) => p.image),
+      ...(CARGO_SHIPS_BUNDLE.givesCargoShips || []).map((s) => s.image),
     ].filter((u): u is string => Boolean(u));
     preloadImageBatch(urls, 6, 'high');
   }, []);
@@ -396,10 +502,10 @@ export default function PirateShop({
     const cancelledParam = params.get('recharge_cancelled');
 
     if (cancelledParam === '1') {
-      setShopSubTab('recharge');
+      setShopSubTab(packageParam === CARGO_SHIPS_BUNDLE.id ? 'defense' : 'recharge');
       setRestoreBanner({
         type: 'info',
-        message: 'تم إلغاء عملية الدفع قبل السداد. لم يتم خصم أي مبلغ أو إضافة أي جواهر.',
+        message: 'تم إلغاء عملية الدفع قبل السداد. لم يتم خصم أي مبلغ أو إضافة أي عناصر.',
       });
       const cleanUrl = window.location.pathname;
       window.history.replaceState({}, '', cleanUrl);
@@ -409,9 +515,9 @@ export default function PirateShop({
     if ((providerParam === 'stripe' || providerParam === 'moyasar') && auth.currentUser) {
       const gatewayId = sessionParam || checkoutOrder?.gatewayId || '';
       const pkgId = packageParam || checkoutOrder?.packageId || '';
-      const matchedPkg = RECHARGE_PACKAGES.find((p) => p.id === pkgId) || RECHARGE_PACKAGES[0];
+      const matchedPkg = ALL_REAL_MONEY_PACKAGES.find((p) => p.id === pkgId) || RECHARGE_PACKAGES[0];
       if (gatewayId && matchedPkg) {
-        setShopSubTab('recharge');
+        setShopSubTab(matchedPkg.id === CARGO_SHIPS_BUNDLE.id ? 'defense' : 'recharge');
         setPayingItem(matchedPkg);
         void verifyAndCreditOrder({
           provider: providerParam,
@@ -533,7 +639,7 @@ export default function PirateShop({
     }
     try {
       setIsRestoringOrder(true);
-      const pkg = RECHARGE_PACKAGES.find((p) => p.id === checkoutOrder.packageId) || RECHARGE_PACKAGES[0];
+      const pkg = ALL_REAL_MONEY_PACKAGES.find((p) => p.id === checkoutOrder.packageId) || RECHARGE_PACKAGES[0];
       setPayingItem(pkg);
       const ok = await verifyAndCreditOrder(checkoutOrder);
       if (ok) {
@@ -1016,8 +1122,429 @@ export default function PirateShop({
                 pointerEvents: 'none',
               }}
             />
-        {/* ==================== 1. TAB: سفن الشحن (Cargo Ships - Empty) ==================== */}
-        {shopSubTab === 'defense' && <div />}
+        {/* ==================== 1. TAB: سفن الشحن (Cargo Ships Bundle - 70 SAR) ==================== */}
+        {shopSubTab === 'defense' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+            {/* Top Banner & Price Header */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, rgba(24, 14, 52, 0.94) 0%, rgba(44, 16, 68, 0.94) 55%, rgba(62, 28, 12, 0.94) 100%)',
+                backdropFilter: 'blur(10px)',
+                WebkitBackdropFilter: 'blur(10px)',
+                border: '2.5px solid #eab308',
+                borderRadius: '22px',
+                padding: '22px 24px',
+                boxShadow: '0 10px 30px rgba(0, 0, 0, 0.78), 0 0 28px rgba(234, 179, 8, 0.28)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                textAlign: 'center',
+                gap: '12px',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '34px',
+                  fontWeight: '900',
+                  color: '#fef08a',
+                  textShadow: '0 3px 10px rgba(0,0,0,0.9)',
+                  lineHeight: 1.25,
+                }}
+              >
+                🚢 أسطول سفن الشحن الأسطوري (3 سفن + هدايا)
+              </div>
+              <div
+                style={{
+                  fontSize: '23px',
+                  fontWeight: '800',
+                  color: '#e9d5ff',
+                  lineHeight: 1.45,
+                }}
+              >
+                امتلك السفن الثلاث دفعة واحدة مع 2,000 مجوهرة وطاقم كامل لرفع الصيد والأرباح إلى أقصى حد
+              </div>
+              <button
+                type="button"
+                onClick={() => handlePay(CARGO_SHIPS_PACKAGE)}
+                style={{
+                  marginTop: '6px',
+                  width: '100%',
+                  maxWidth: '520px',
+                  background: 'linear-gradient(180deg, #facc15 0%, #d97706 100%)',
+                  color: '#1a0e02',
+                  border: '2.5px solid #fef9c3',
+                  borderRadius: '16px',
+                  padding: '16px 28px',
+                  fontSize: '30px',
+                  fontWeight: '900',
+                  fontFamily: 'Cairo, sans-serif',
+                  cursor: 'pointer',
+                  boxShadow: '0 8px 24px rgba(234, 179, 8, 0.55), inset 0 2px 0 rgba(255,255,255,0.6)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '12px',
+                  transition: 'transform 0.15s ease',
+                }}
+              >
+                <span>🛒 شراء الباقة الكاملة</span>
+                <span>—</span>
+                <span>70 ريال سعودي</span>
+              </button>
+            </div>
+
+            {/* 3 Cargo Ships Showcase */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '18px' }}>
+              {(CARGO_SHIPS_BUNDLE.givesCargoShips || []).map((shipSpec, idx) => (
+                <div
+                  key={shipSpec.image}
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(16, 12, 34, 0.94) 0%, rgba(8, 6, 20, 0.98) 100%)',
+                    backdropFilter: 'blur(8px)',
+                    WebkitBackdropFilter: 'blur(8px)',
+                    border: `2.5px solid ${shipSpec.accentColor}`,
+                    borderRadius: '22px',
+                    padding: '18px 14px 20px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    boxShadow: `0 10px 26px rgba(0, 0, 0, 0.78), 0 0 20px ${shipSpec.accentColor}40`,
+                    position: 'relative',
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: '20px',
+                      fontWeight: '900',
+                      color: shipSpec.accentColor,
+                      marginBottom: '8px',
+                    }}
+                  >
+                    سفينة الشحن {idx + 1}
+                  </div>
+
+                  <div
+                    style={{
+                      width: '100%',
+                      height: '230px',
+                      borderRadius: '16px',
+                      background: `radial-gradient(circle at 50% 55%, ${shipSpec.accentColor}30 0%, rgba(7, 10, 22, 0.72) 72%)`,
+                      border: `1.5px solid ${shipSpec.accentColor}55`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '10px',
+                      marginBottom: '14px',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <img
+                      src={shipSpec.image}
+                      alt={shipSpec.name}
+                      loading="eager"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'contain',
+                        filter: `drop-shadow(0 8px 18px ${shipSpec.accentColor}75)`,
+                      }}
+                    />
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: '25px',
+                      fontWeight: '900',
+                      color: '#ffffff',
+                      marginBottom: '8px',
+                      textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+                    }}
+                  >
+                    {shipSpec.name}
+                  </div>
+
+                  <div
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                      fontSize: '20px',
+                      fontWeight: '900',
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: 'rgba(15, 23, 42, 0.85)',
+                        border: '1.5px solid rgba(56, 189, 248, 0.45)',
+                        borderRadius: '10px',
+                        padding: '7px 10px',
+                        color: '#bae6fd',
+                      }}
+                    >
+                      السعة: 30,000 سمكة
+                    </div>
+                    <div
+                      style={{
+                        background: 'rgba(6, 78, 59, 0.55)',
+                        border: '1.5px solid rgba(52, 211, 153, 0.5)',
+                        borderRadius: '10px',
+                        padding: '7px 10px',
+                        color: '#a7f3d0',
+                      }}
+                    >
+                      مع الحظ: 60,000 سمكة
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Included Gifts Section */}
+            <div
+              style={{
+                background: 'linear-gradient(180deg, rgba(19, 13, 40, 0.94) 0%, rgba(10, 7, 24, 0.97) 100%)',
+                border: '2.5px solid rgba(234, 179, 8, 0.78)',
+                borderRadius: '22px',
+                padding: '22px 24px',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.72)',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '30px',
+                  fontWeight: '900',
+                  color: '#fde047',
+                  textAlign: 'center',
+                  marginBottom: '18px',
+                  textShadow: '0 2px 8px rgba(0,0,0,0.85)',
+                }}
+              >
+                🎁 محتويات وهدايا الباقة الكاملة
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '14px' }}>
+                {[
+                  { icon: '🚢', title: 'ثلاث سفن شحن أسطورية', count: '×3 سفن', color: '#38bdf8' },
+                  { icon: '💎', title: 'مجوهرات فورية للرصيد', count: '+ 2,000 مجوهرة', color: '#22d3ee' },
+                  { icon: '🔱', title: 'صياد ذهبي', count: '+ 6 صياد ذهبي', image: GOLDEN_HUNTER_ICON, color: '#facc15' },
+                  { icon: '⚓', title: 'بحار', count: '+ 5 بحار', image: SAILOR_ICON, color: '#60a5fa' },
+                  { icon: '🧭', title: 'مرشد', count: '+ 5 مرشد', image: SHIP_PILOT_ICON, color: '#c084fc' },
+                  { icon: '🍀', title: 'حظ سعيد (مضاعفة الصيد)', count: '+ 6 حظ', image: LUCK_PIRATE_ICON, color: '#4ade80' },
+                  { icon: '👑', title: 'مصلح يصلح كل السفن', count: '+ 5 مصلح', image: FIXER_LEGENDARY_ICON, color: '#fb923c', fullSpan: true },
+                ].map((gift) => (
+                  <div
+                    key={gift.title}
+                    style={{
+                      gridColumn: gift.fullSpan ? '1 / -1' : undefined,
+                      background: 'rgba(15, 23, 42, 0.85)',
+                      border: `2px solid ${gift.color}70`,
+                      borderRadius: '16px',
+                      padding: '14px 18px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '14px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '62px',
+                          height: '62px',
+                          borderRadius: '14px',
+                          background: `radial-gradient(circle, ${gift.color}35 0%, rgba(15, 23, 42, 0.95) 100%)`,
+                          border: `2px solid ${gift.color}`,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        {gift.image ? (
+                          <img
+                            src={gift.image}
+                            alt={gift.title}
+                            referrerPolicy="no-referrer"
+                            style={{ width: '54px', height: '54px', objectFit: 'contain' }}
+                          />
+                        ) : (
+                          <span style={{ fontSize: '34px' }}>{gift.icon}</span>
+                        )}
+                      </div>
+                      <span style={{ fontSize: '24px', fontWeight: '900', color: '#ffffff' }}>
+                        {gift.title}
+                      </span>
+                    </div>
+
+                    <span
+                      style={{
+                        fontSize: '25px',
+                        fontWeight: '900',
+                        color: gift.color,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {gift.count}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 24-Hour Capacity & Profit Breakdown */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '18px' }}>
+              {/* Card 1: بدون الحظ */}
+              <div
+                style={{
+                  background: 'linear-gradient(180deg, rgba(12, 24, 48, 0.95) 0%, rgba(7, 14, 30, 0.98) 100%)',
+                  border: '2.5px solid #38bdf8',
+                  borderRadius: '22px',
+                  padding: '22px 22px',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.72), 0 0 18px rgba(56, 189, 248, 0.25)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '28px',
+                    fontWeight: '900',
+                    color: '#7dd3fc',
+                    textAlign: 'center',
+                    borderBottom: '2px solid rgba(56, 189, 248, 0.35)',
+                    paddingBottom: '12px',
+                  }}
+                >
+                  🐟 سعة سفن الشحن (بدون الحظ)
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '23px', fontWeight: '900' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#e2e8f0' }}>
+                    <span>السعة الأساسية:</span>
+                    <span style={{ color: '#38bdf8', fontSize: '26px' }}>30,000 ألف سمكة</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#e2e8f0' }}>
+                    <span>في 24 ساعة تجمع لك:</span>
+                    <span style={{ color: '#bae6fd', fontSize: '26px' }}>720,000 سمكة</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#e2e8f0' }}>
+                    <span>سعر السمكة الواحدة:</span>
+                    <span style={{ color: '#fde047', fontSize: '26px' }}>14 ريال</span>
+                  </div>
+                  <div
+                    style={{
+                      marginTop: '4px',
+                      background: 'rgba(14, 165, 233, 0.18)',
+                      border: '2px solid rgba(56, 189, 248, 0.65)',
+                      borderRadius: '14px',
+                      padding: '14px 16px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span style={{ color: '#ffffff', fontSize: '24px' }}>مبلغ البيع:</span>
+                    <span style={{ color: '#fde047', fontSize: '29px', fontWeight: '900' }}>
+                      10,080,000 مليون
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 2: مع الحظ */}
+              <div
+                style={{
+                  background: 'linear-gradient(180deg, rgba(8, 38, 28, 0.95) 0%, rgba(4, 22, 16, 0.98) 100%)',
+                  border: '2.5px solid #22c55e',
+                  borderRadius: '22px',
+                  padding: '22px 22px',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.72), 0 0 20px rgba(34, 197, 94, 0.3)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '28px',
+                    fontWeight: '900',
+                    color: '#86efac',
+                    textAlign: 'center',
+                    borderBottom: '2px solid rgba(34, 197, 94, 0.4)',
+                    paddingBottom: '12px',
+                  }}
+                >
+                  🍀 السعة مع الحظ (2x)
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '23px', fontWeight: '900' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#e2e8f0' }}>
+                    <span>السعة مع الحظ:</span>
+                    <span style={{ color: '#4ade80', fontSize: '26px' }}>60,000 ألف سمكة</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#e2e8f0' }}>
+                    <span>تصيد لك في 24 ساعة:</span>
+                    <span style={{ color: '#bbf7d0', fontSize: '26px' }}>1,440,000 سمكة</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#e2e8f0' }}>
+                    <span>سعر السمكة الواحدة:</span>
+                    <span style={{ color: '#fde047', fontSize: '26px' }}>14 ريال</span>
+                  </div>
+                  <div
+                    style={{
+                      marginTop: '4px',
+                      background: 'rgba(34, 197, 94, 0.2)',
+                      border: '2px solid rgba(74, 222, 128, 0.72)',
+                      borderRadius: '14px',
+                      padding: '14px 16px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span style={{ color: '#ffffff', fontSize: '24px' }}>مبلغ البيع:</span>
+                    <span style={{ color: '#fde047', fontSize: '29px', fontWeight: '900' }}>
+                      20,160,000
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Full-Width Purchase CTA */}
+            <button
+              type="button"
+              onClick={() => handlePay(CARGO_SHIPS_PACKAGE)}
+              style={{
+                width: '100%',
+                background: 'linear-gradient(180deg, #facc15 0%, #ca8a04 100%)',
+                color: '#1a0e02',
+                border: '3px solid #fef9c3',
+                borderRadius: '18px',
+                padding: '20px 28px',
+                fontSize: '32px',
+                fontWeight: '900',
+                fontFamily: 'Cairo, sans-serif',
+                cursor: 'pointer',
+                boxShadow: '0 10px 28px rgba(234, 179, 8, 0.52), inset 0 2px 0 rgba(255,255,255,0.65)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '14px',
+              }}
+            >
+              <span>🚢 امتلك سفن الشحن الثلاث مع جميع الهدايا الآن</span>
+              <span>•</span>
+              <span>70 ر.س</span>
+            </button>
+          </div>
+        )}
 
         {/* ==================== 2. TAB: أسلحه (Weapons) ==================== */}
         {shopSubTab === 'hamour' && (
@@ -2914,11 +3441,21 @@ export default function PirateShop({
               <div style={{ textAlign: 'center', padding: '10px 0' }}>
                 <span style={{ fontSize: '46px', display: 'block', marginBottom: '10px' }}>🎉</span>
                 <strong style={{ fontSize: '16px', color: '#10b981', display: 'block', marginBottom: '6px' }}>
-                  تم تأكيد الدفع الحقيقي وشحن الجواهر بنجاح!
+                  تم تأكيد الدفع الحقيقي وتسليم الباقة بنجاح!
                 </strong>
                 {paymentSuccessInfo && (
-                  <div style={{ fontSize: '13px', color: '#fde047', marginBottom: '12px' }}>
-                    تمت إضافة {paymentSuccessInfo.addedGems.toLocaleString()} جوهرة إلى رصيدك.
+                  <div style={{ fontSize: '13.5px', color: '#fde047', marginBottom: '12px', lineHeight: 1.7 }}>
+                    <div>تمت إضافة {paymentSuccessInfo.addedGems.toLocaleString()} جوهرة إلى رصيدك.</div>
+                    {paymentSuccessInfo.addedCargoShips ? (
+                      <div style={{ color: '#7dd3fc', fontWeight: 'bold' }}>
+                        🚢 تم تسليم {paymentSuccessInfo.addedCargoShips} سفن شحن أسطورية إلى مينائك!
+                      </div>
+                    ) : null}
+                    {paymentSuccessInfo.addedCrewSummary ? (
+                      <div style={{ color: '#86efac', fontWeight: 'bold' }}>
+                        🎁 الهدايا: {paymentSuccessInfo.addedCrewSummary}
+                      </div>
+                    ) : null}
                   </div>
                 )}
                 <button

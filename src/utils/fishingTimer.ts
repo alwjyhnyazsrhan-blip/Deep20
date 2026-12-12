@@ -45,11 +45,19 @@ export function parseDurationStrToMs(durationStr?: string, level = 1): number {
 }
 
 export function getShipFishingDurationMs(
-  ship: Pick<ShipState, 'durationStr' | 'level' | 'assignedCrew' | 'hasEngineUpgrade' | 'speedLevel'>
+  ship: Pick<ShipState, 'durationStr' | 'level' | 'assignedCrew' | 'hasEngineUpgrade' | 'speedLevel' | 'isCargoShip'>
 ): number {
   const level = typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1;
   const crew = ship.assignedCrew || [];
   const hasSailor = crew.includes('sailor') || crew.includes('sailors');
+
+  if (ship.isCargoShip) {
+    let cargoDurationMs = parseDurationStrToMs(ship.durationStr || '1س', level);
+    if (hasSailor) {
+      cargoDurationMs *= 0.5;
+    }
+    return Math.max(5000, Math.round(cargoDurationMs));
+  }
 
   // Exact fishing times for Levels 1-31 (without sailor / accelerated with sailor)
   const levelTiming = SHIP_FISHING_MINUTES_BY_LEVEL[level];

@@ -6,6 +6,7 @@ interface ShipImageProps {
   width?: number;
   plain?: boolean;
   fill?: boolean;
+  customImage?: string;
 }
 
 export interface CardRect {
@@ -330,12 +331,19 @@ const SHIP_SCALES: Record<number, number> = {
 
 const SHIP_TRANSLATES: Record<number, string> = {};
 
-const ShipImage: React.FC<ShipImageProps> = ({ level, width = 140, plain = false, fill = false }) => {
+const isSafeShipImageUrl = (url?: string): url is string => {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return trimmed.startsWith('/') || trimmed.startsWith('https://');
+};
+
+const ShipImage: React.FC<ShipImageProps> = ({ level, width = 140, plain = false, fill = false, customImage }) => {
   const safeLvl = Math.max(0, Math.min(Number(level) || 0, 37));
   const containerHeight = Math.round(plain ? width * 0.95 : width * 0.9);
-  const localUrl = getLocalShipUrl(safeLvl);
-  const scaleVal = SHIP_SCALES[safeLvl] || (safeLvl === 0 ? 1.0 : 1.35);
-  const translateYVal = SHIP_TRANSLATES[safeLvl] || '0px';
+  const hasCustomImage = isSafeShipImageUrl(customImage);
+  const localUrl = hasCustomImage ? customImage.trim() : getLocalShipUrl(safeLvl);
+  const scaleVal = hasCustomImage ? 1.0 : (SHIP_SCALES[safeLvl] || (safeLvl === 0 ? 1.0 : 1.35));
+  const translateYVal = hasCustomImage ? '0px' : (SHIP_TRANSLATES[safeLvl] || '0px');
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = useState<boolean>(() => isImageReady(localUrl));
   const [failed, setFailed] = useState<boolean>(false);
@@ -367,7 +375,7 @@ const ShipImage: React.FC<ShipImageProps> = ({ level, width = 140, plain = false
   }, [localUrl]);
 
   const maskValue =
-    plain && !(safeLvl >= 1 && safeLvl <= 30) && safeLvl < 32 && localUrl
+    !hasCustomImage && plain && !(safeLvl >= 1 && safeLvl <= 30) && safeLvl < 32 && localUrl
       ? 'radial-gradient(ellipse 65% 55% at 50% 50%, black 40%, rgba(0,0,0,0.85) 60%, transparent 92%)'
       : undefined;
 

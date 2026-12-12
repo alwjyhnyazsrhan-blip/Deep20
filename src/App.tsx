@@ -4581,18 +4581,19 @@ export default function App() {
               }
             : {};
 
+        const isCargo = Boolean(s.isCargoShip);
         return normalizeShipEnergyToCargo({
           ...s,
           ...syncedFishingTimers,
-          name: (shipLevel >= 1 && shipLevel <= 30) ? spec.name : (s.name || spec.name),
+          name: isCargo ? (s.name || 'سفينة الشحن') : ((shipLevel >= 1 && shipLevel <= 30) ? spec.name : (s.name || spec.name)),
           level: shipLevel,
           hook: s.hook || spec.hook,
-          cargo: ((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.cargo : (s.cargo || getShipCapacity(shipLevel)),
-          heart: s.heart !== undefined ? s.heart : spec.heart,
-          durationStr: ((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.durationStr : (s.durationStr || spec.durationStr),
+          cargo: isCargo ? (typeof s.cargo === 'number' && s.cargo > 0 ? s.cargo : 30000) : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.cargo : (s.cargo || getShipCapacity(shipLevel))),
+          heart: s.heart !== undefined ? s.heart : (isCargo ? 30000 : spec.heart),
+          durationStr: isCargo ? (s.durationStr || '1س') : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.durationStr : (s.durationStr || spec.durationStr)),
           power: s.power || spec.power,
           armor: s.armor || spec.armor,
-          fishTypes: ((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.fishTypes : (s.fishTypes || spec.fishTypes),
+          fishTypes: isCargo ? (Array.isArray(s.fishTypes) && s.fishTypes.length > 0 ? s.fishTypes : ['أبو الشص', 'أخطبوط']) : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.fishTypes : (s.fishTypes || spec.fishTypes)),
           imgEmoji: s.imgEmoji || spec.emoji,
           exists: s.exists !== false
         }, false);
@@ -15118,7 +15119,7 @@ export default function App() {
                           filter: isShipDestroyed ? 'brightness(1.06) contrast(1.1)' : 'none',
                           transition: 'filter 0.6s ease'
                         }}>
-                          <ShipImage level={typeof ship.level === 'number' ? ship.level : 0} width={280} plain={true} fill={true} />
+                          <ShipImage level={typeof ship.level === 'number' ? ship.level : 0} width={280} plain={true} fill={true} customImage={ship.customImage} />
                           
                           {/* Ship Assigned Crew Overlay */}
                           {ship.assignedCrew && ship.assignedCrew.length > 0 && (
@@ -19165,7 +19166,7 @@ export default function App() {
                         filter: isShipDestroyed ? 'brightness(1.06) contrast(1.1)' : 'none',
                         transition: 'filter 0.6s ease'
                       }}>
-                        <ShipImage level={shipLevel} width={280} plain={true} fill={true} />
+                        <ShipImage level={shipLevel} width={280} plain={true} fill={true} customImage={ship.customImage} />
                         
                         {/* Realistic fire, smoke & hull scratches for destroyed visited ship */}
                         {isShipDestroyed && (
@@ -19446,7 +19447,7 @@ export default function App() {
                         </div>
 
                         <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-                          <ShipImage level={raidShipLevel} width={280} plain={true} fill={true} />
+                          <ShipImage level={raidShipLevel} width={280} plain={true} fill={true} customImage={raidShip.customImage} />
                         </div>
                       </div>
                     </div>
@@ -19955,7 +19956,7 @@ export default function App() {
                   <>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
                       <div style={{ display: 'flex', justifyContent: 'center', margin: '0 auto', maxHeight: '220px' }}>
-                        <ShipImage level={typeof selectedVisitedShip.level === 'number' ? selectedVisitedShip.level : 0} width={300} plain={true} />
+                        <ShipImage level={typeof selectedVisitedShip.level === 'number' ? selectedVisitedShip.level : 0} width={300} plain={true} customImage={selectedVisitedShip.customImage} />
                       </div>
                       <h3 style={{ fontSize: '46px', fontWeight: '900', color: '#facc15', margin: 0, textShadow: '0 2px 10px rgba(0,0,0,0.85)' }}>
                         هل تود المتابعة؟
@@ -20423,7 +20424,7 @@ export default function App() {
                                       flexShrink: 0,
                                       overflow: 'hidden'
                                     }}>
-                                      <ShipImage level={typeof s.level === 'number' ? s.level : 1} width={80} plain={true} />
+                                      <ShipImage level={typeof s.level === 'number' ? s.level : 1} width={80} plain={true} customImage={s.customImage} />
                                     </div>
                                     <div style={{ textAlign: 'right', minWidth: 0, flex: 1 }}>
                                       <div style={{
@@ -23134,7 +23135,7 @@ export default function App() {
                 {/* Ship Preview + Key Stats */}
                 <div className="flex flex-col sm:flex-row items-center gap-5 bg-[#06101e] border border-cyan-700/70 rounded-2xl p-4 sm:p-5">
                   <div className="shrink-0">
-                    <ShipImage level={shipLvl} width={205} plain />
+                    <ShipImage level={shipLvl} width={205} plain customImage={detailShip.customImage} />
                   </div>
                   <div className="flex-1 w-full grid grid-cols-2 gap-3.5">
                     <div className="bg-[#0b182c] border border-slate-600/80 rounded-2xl p-3.5 text-center">
@@ -24085,7 +24086,7 @@ export default function App() {
                 }}
               >
                 <div style={{ flexShrink: 0 }}>
-                  <ShipImage level={controlLvl} width={110} plain={true} />
+                  <ShipImage level={controlLvl} width={110} plain={true} customImage={controlShip.customImage} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '22px', fontWeight: 900, color: '#fde047' }}>

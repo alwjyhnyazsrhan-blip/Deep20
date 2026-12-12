@@ -48,6 +48,8 @@ export interface ShipState {
   stealTargetShipId?: string;
   stealTargetPos?: { l: string; t: string };
   stealRaidId?: string;
+  isCargoShip?: boolean;
+  customImage?: string;
 }
 
 export interface ShipTowerUpgradeState {

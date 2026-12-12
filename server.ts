@@ -211,7 +211,9 @@ async function startServer() {
           body: JSON.stringify({
             amount: amountHalalas,
             currency: "SAR",
-            description: `${pkg.title} (${pkg.givesGems.toLocaleString("en-US")} جوهرة) - ملوك الأعماق`,
+            description: pkg.givesCargoShips?.length
+              ? `${pkg.title} - ملوك الأعماق`
+              : `${pkg.title} (${pkg.givesGems.toLocaleString("en-US")} جوهرة) - ملوك الأعماق`,
             callback_url: successUrl,
             success_url: successUrl,
             back_url: backUrl,
@@ -257,7 +259,9 @@ async function startServer() {
         mode: "payment",
         "line_items[0][price_data][currency]": "sar",
         "line_items[0][price_data][product_data][name]": pkg.title,
-        "line_items[0][price_data][product_data][description]": `${pkg.givesGems.toLocaleString("en-US")} جوهرة في ملوك الأعماق`,
+        "line_items[0][price_data][product_data][description]": pkg.givesCargoShips?.length
+          ? `${pkg.givesCargoShips.length} سفن شحن + ${pkg.givesGems.toLocaleString("en-US")} جوهرة وهدايا طواقم - ملوك الأعماق`
+          : `${pkg.givesGems.toLocaleString("en-US")} جوهرة في ملوك الأعماق`,
         "line_items[0][price_data][unit_amount]": String(amountHalalas),
         "line_items[0][quantity]": "1",
         client_reference_id: orderId,
@@ -493,6 +497,8 @@ async function startServer() {
         currency: "SAR",
         givesGems: finalPkg.givesGems,
         givesWeapons: finalPkg.givesWeapons || null,
+        givesCrew: finalPkg.givesCrew || null,
+        givesCargoShips: finalPkg.givesCargoShips || null,
         verifiedAt,
         signature,
       });

@@ -1,3 +1,17 @@
+export interface CargoShipBundleSpec {
+  slotIndex: number;
+  name: string;
+  subtitle: string;
+  image: string;
+  cargo: number;
+  durationStr: string;
+  fishTypes: string[];
+  fishUnitPrice: number;
+  power: number;
+  armor: number;
+  accentColor: string;
+}
+
 export interface RechargePackageSpec {
   id: string;
   title: string;
@@ -12,7 +26,72 @@ export interface RechargePackageSpec {
   artSubEmoji: string;
   givesGems: number;
   givesWeapons?: Record<string, number>;
+  givesCrew?: Record<string, number>;
+  givesCargoShips?: CargoShipBundleSpec[];
 }
+
+export const CARGO_SHIPS_BUNDLE: RechargePackageSpec = {
+  id: 'pack_cargo_ships_70',
+  title: 'باقة سفن الشحن الأسطورية (3 سفن + 2,000 جوهرة + طواقم)',
+  price: 70,
+  currency: 'SAR',
+  baseGems: 2000,
+  bonusGems: 0,
+  freePercent: 100,
+  ribbon: 'عرض سفن الشحن الحصري',
+  artType: 'cargo_ships',
+  artEmoji: '🚢',
+  artSubEmoji: '💎',
+  givesGems: 2000,
+  givesCrew: {
+    golden_hunter: 6,
+    sailor: 5,
+    guide: 5,
+    luck: 6,
+    fixer_epic: 5,
+  },
+  givesCargoShips: [
+    {
+      slotIndex: 0,
+      name: 'سفينة الشحن الجليدية',
+      subtitle: 'سفينة الشحن 1',
+      image: '/assets/aistudio/ship-1-right_5c558417.png',
+      cargo: 30000,
+      durationStr: '1س',
+      fishTypes: ['أبو الشص', 'أخطبوط'],
+      fishUnitPrice: 14,
+      power: 1200,
+      armor: 1200,
+      accentColor: '#38bdf8',
+    },
+    {
+      slotIndex: 1,
+      name: 'سفينة الشحن البركانية',
+      subtitle: 'سفينة الشحن 2',
+      image: '/assets/aistudio/ship-2-right_57b75ccb.png',
+      cargo: 30000,
+      durationStr: '1س',
+      fishTypes: ['أبو الشص', 'أخطبوط'],
+      fishUnitPrice: 14,
+      power: 1200,
+      armor: 1200,
+      accentColor: '#fb923c',
+    },
+    {
+      slotIndex: 2,
+      name: 'سفينة الشحن الملكية',
+      subtitle: 'سفينة الشحن 3',
+      image: '/assets/aistudio/ship-3-right_783ecfa5.png',
+      cargo: 30000,
+      durationStr: '1س',
+      fishTypes: ['أبو الشص', 'أخطبوط'],
+      fishUnitPrice: 14,
+      power: 1200,
+      armor: 1200,
+      accentColor: '#a855f7',
+    },
+  ],
+};
 
 export const RECHARGE_CATALOG: RechargePackageSpec[] = [
   {
@@ -103,5 +182,8 @@ export const RECHARGE_CATALOG: RechargePackageSpec[] = [
 ];
 
 export const getRechargePackageById = (id: string): RechargePackageSpec | undefined => {
+  if (id === CARGO_SHIPS_BUNDLE.id) {
+    return CARGO_SHIPS_BUNDLE;
+  }
   return RECHARGE_CATALOG.find((pkg) => pkg.id === id);
 };
