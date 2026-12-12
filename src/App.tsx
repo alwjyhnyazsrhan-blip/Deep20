@@ -43,6 +43,7 @@ import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, ChatMessage,
 import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId } from './data';
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
+import { isAttackChatMessage } from './utils/chatFilter';
 import FishHouseComponent from './components/FishHouseComponent';
 import GoogleAccountSelector from './components/GoogleAccountSelector';
 import LandingScreen from './components/LandingScreen';
@@ -1523,23 +1524,13 @@ export default function App() {
   // Audio notification playback disabled per user request
   const triggerNotificationSound = (_type: NotificationEventType) => {};
 
-  // Floating pop-up banner disabled permanently per user request
-  useEffect(() => {
-    if (currentNotification) {
-      setCurrentNotification(null);
-    }
-    if (notificationQueue.length > 0) {
-      setNotificationQueue([]);
-    }
-  }, [currentNotification, notificationQueue.length]);
+  const showInGameBanner = (_notif: GlobalNotification) => {
+    // Floating banner notifications disabled per user request
+  };
 
   const queueNotification = useCallback((_notif: GlobalNotification) => {
-    // Floating banner notifications are disabled
+    // Floating banner notifications disabled per user request
   }, []);
-
-  const showInGameBanner = (_notif: GlobalNotification) => {
-    // Floating banner notifications are disabled
-  };
 
   const handleDismissNotification = useCallback(() => {
     setCurrentNotification(null);
@@ -1783,6 +1774,9 @@ export default function App() {
 
   // --- Secure Real-Time Global Chat Notification Helper ---
   const sendSecureChatMessage = async (sender: string, avatarIcon: string, text: string) => {
+    // Attack messages are strictly disallowed in chat per user request
+    if (isAttackChatMessage(sender, text)) return;
+
     const activeUser = auth.currentUser || currentUser;
     if (!activeUser) return;
     const now = new Date();
@@ -3134,20 +3128,10 @@ export default function App() {
         `🤝 تم القضاء على وحش القبيلة بمشاركة الأعضاء! أُضيفت +${TRIBE_MONSTER_DEFEAT_TRIBE_BONUS.toLocaleString('en-US')} نقطة لقوة القبيلة، ويمكنك استلام هداياك من بطاقة «هدايا بعد مهاجمة الوحش».`,
         'success'
       );
-      sendSecureChatMessage(
-        'وحش القبيلة 🔱',
-        '🤝',
-        `🏆 تم القضاء على وحش القبيلة بمشاركة القبطان @${actorName} وأعضاء القبيلة! أُضيفت +${TRIBE_MONSTER_DEFEAT_TRIBE_BONUS.toLocaleString('en-US')} نقطة لقوة القبيلة ووُزعت النقاط على الأعضاء حسب أسلحتهم!`
-      );
     } else {
       showToast(
         `🏆 انتصرت على وحش القبيلة منفرداً! أُضيفت +${TRIBE_MONSTER_DEFEAT_TRIBE_BONUS.toLocaleString('en-US')} نقطة لقوة القبيلة وحصلت على +${TRIBE_MONSTER_SOLO_PLAYER_POINTS.toLocaleString('en-US')} نقطة، ويمكنك استلام هداياك من بطاقة «هدايا بعد مهاجمة الوحش»!`,
         'success'
-      );
-      sendSecureChatMessage(
-        'وحش القبيلة 🔱',
-        '🏆',
-        `🏆 تمكن القبطان @${actorName} من القضاء على وحش القبيلة منفرداً! (+${TRIBE_MONSTER_DEFEAT_TRIBE_BONUS.toLocaleString('en-US')} لقوة القبيلة و+${TRIBE_MONSTER_SOLO_PLAYER_POINTS.toLocaleString('en-US')} نقطة للقبطان)`
       );
     }
 
@@ -3357,12 +3341,6 @@ export default function App() {
         }
       }
 
-      sendSecureChatMessage(
-        'القوات الصاروخية 🚀',
-        '🚀',
-        `🚀 صاروخ صغير! قصف القبطان @${username} سفينة القبطان @${targetSnapshot.username} وألحق بها ضرر ${(smallDealtDamage || flatDamage).toLocaleString()} من الطاقة!`
-      );
-
       const tribePts = awardTribeAttackPoints(targetSnapshot, targetDocId, TRIBE_PVP_POINTS.smallRocket, 'قصف بصاروخ صغير');
       showToast(
         `💥 تم إطلاق الصاروخ الصغير وإصابة السفينة بضرر ${(smallDealtDamage || flatDamage).toLocaleString()} من الطاقة${tribePts > 0 ? ` (+${tribePts.toLocaleString()} في قوة القبيلة)` : ''}!`,
@@ -3557,12 +3535,6 @@ export default function App() {
           }));
         }
       }
-
-      sendSecureChatMessage(
-        'القوات الصاروخية 🚀',
-        '🚀',
-        `🚀 صاروخ متوسط! قصف القبطان @${username} سفينة القبطان @${targetSnapshot.username} وألحق بها ضرر ${(medDealtDamage || flatDamage).toLocaleString()} من الطاقة!`
-      );
 
       const tribePts = awardTribeAttackPoints(targetSnapshot, targetDocId, TRIBE_PVP_POINTS.mediumRocket, 'قصف بصاروخ متوسط');
       showToast(
@@ -3764,12 +3736,6 @@ export default function App() {
           }));
         }
       }
-
-      sendSecureChatMessage(
-        'القوات الصاروخية 🚀',
-        '🚀',
-        `🚀 صاروخ كبير فتاك! قصف القبطان @${username} سفينة القبطان @${targetSnapshot.username} وألحق بها ضرر ${(primaryDealtDamage || flatDamage).toLocaleString()} من الطاقة!`
-      );
 
       const tribePts = awardTribeAttackPoints(targetSnapshot, targetDocId, TRIBE_PVP_POINTS.largeRocket, 'قصف بصاروخ كبير');
       showToast(
@@ -4061,14 +4027,6 @@ export default function App() {
       setShowSmokeExplosion(false);
       playDetonationWarningVoiceAndSound();
 
-      sendSecureChatMessage(
-        'رسالة التفجير 📡',
-        '📡',
-        allDestroyed
-          ? `📡 رسالة التفجير! أطلق القبطان @${username} رسالة التفجير [${trimmedCustom || adTitle}] على أسطول القبطان @${targetSnapshot.username} ودمر طاقة جميع سفنه!`
-          : `📡 رسالة التفجير! أطلق القبطان @${username} رسالة التفجير [${trimmedCustom || adTitle}] على أسطول القبطان @${targetSnapshot.username} وأنقص ${flatDamage.toLocaleString()} من طاقة جميع سفنه!`
-      );
-
       const tribePts = awardTribeAttackPoints(targetSnapshot, targetDocId, TRIBE_PVP_POINTS.detonationMessage, 'إطلاق رسالة التفجير');
       if (trimmedCustom) {
         showToast(
@@ -4143,12 +4101,6 @@ export default function App() {
             ? { ...p, harborSign: updatedSign }
             : p
         )
-      );
-
-      await sendSecureChatMessage(
-        myName,
-        avatar || '📡',
-        `📡 [رسالة تفجير موجهة إلى @${targetPlayerName}]: "${msgText}"`
       );
 
       showToast(`🪵 تم تثبيت رسالتك "${msgText}" على اللوحة الخشبية في ميناء @${targetPlayerName}!`, 'success');
@@ -4360,14 +4312,6 @@ export default function App() {
           return p;
         }));
       }
-
-      sendSecureChatMessage(
-        'قنبلة الموت الأسود 💣',
-        '💣',
-        effectiveDestroyed
-          ? `💣 قنبلة الموت الأسود (3/3)! أطلق القبطان @${username} الضربة الثالثة القاضية على ميناء القبطان @${targetSnapshot.username} ودمر خلفية الميناء مع إنقاص -${flatDamage.toLocaleString()} من طاقة كل سفينة!`
-          : `💣 قنبلة الموت الأسود (${effectiveHits}/3)! أطلق القبطان @${username} قنبلة الموت الأسود على ميناء القبطان @${targetSnapshot.username} بضرر -${flatDamage.toLocaleString()} لكل سفينة (${effectiveHits}/3 لتدمير الميناء)!`
-      );
 
       const tribePts = awardTribeAttackPoints(targetSnapshot, targetDocId, TRIBE_PVP_POINTS.blackDeathNuke, 'إطلاق قنبلة الموت الأسود');
 
@@ -4896,12 +4840,17 @@ export default function App() {
   const [settingsToast, setSettingsToast] = useState<{ message: string; type: ToastType } | null>(null);
   const settingsToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = useCallback((_message: string, _type: ToastType = 'success') => {
+  const showToast = useCallback((message: string, type: ToastType = 'success') => {
+    if (!message) return;
     if (settingsToastTimerRef.current) {
       clearTimeout(settingsToastTimerRef.current);
       settingsToastTimerRef.current = null;
     }
-    setSettingsToast(null);
+    setSettingsToast({ message, type });
+    settingsToastTimerRef.current = setTimeout(() => {
+      setSettingsToast(null);
+      settingsToastTimerRef.current = null;
+    }, 3500);
   }, []);
 
   const applyFirestoreUserDataRef = useRef<((data: any, options?: { isInitialLoad?: boolean; force?: boolean }) => void) | null>(null);
@@ -6923,7 +6872,13 @@ export default function App() {
         }
 
         if (!isMounted || !data) return;
-        setChatMessages(sortChatsChronologically(data.map(mapRowToChatMessage)));
+        setChatMessages(
+          sortChatsChronologically(
+            data
+              .map(mapRowToChatMessage)
+              .filter((m) => !isAttackChatMessage(m.sender, m.text))
+          )
+        );
       } catch (err) {
         if (isTransientNetworkError(err)) {
           console.warn('[Supabase Chat Fetch Network Warning]:', err);
@@ -6956,6 +6911,7 @@ export default function App() {
         if (!newRow) return;
         if (newRow.channel && newRow.channel !== 'global') return;
         const mapped = mapRowToChatMessage(newRow);
+        if (isAttackChatMessage(mapped.sender, mapped.text)) return;
         setChatMessages(prev => {
           const idx = prev.findIndex(m => m.id === mapped.id);
           if (idx >= 0) {
@@ -10748,12 +10704,6 @@ export default function App() {
                 targetName: group.targetName,
                 shipCount: group.shipNames.length,
               }).catch(() => false);
-
-              sendSecureChatMessage(
-                'السارق 🏴‍☠️',
-                '🥷',
-                `🏴‍☠️ نجحت عملية التسلل وسرقة السمك (${group.shipNames.length} ${group.shipNames.length > 1 ? 'سفن' : 'سفينة'})! استولى القبطان @${getEffectiveUsername()} على 🐟 ${group.totalFish.toLocaleString()} سمكة (${group.fishName}) من أسطول القبطان @${group.targetName}!`
-              );
             }
           }
         } finally {
@@ -13343,7 +13293,89 @@ export default function App() {
     updateQuestProgress('q1', 1);
   };
 
-  const renderGlobalToastOverlay = () => null;
+  const renderGlobalToastOverlay = () => {
+    if (!settingsToast || !settingsToast.message) return null;
+
+    const { message, type } = settingsToast;
+
+    const toastConfig = {
+      success: {
+        bg: 'bg-gradient-to-r from-emerald-950/95 via-teal-950/95 to-neutral-950/95',
+        border: 'border-emerald-500/80 shadow-[0_10px_35px_rgba(16,185,129,0.45)]',
+        accentBar: 'bg-gradient-to-r from-emerald-400 via-teal-300 to-green-400',
+        textColor: 'text-emerald-100',
+        icon: '✅',
+      },
+      error: {
+        bg: 'bg-gradient-to-r from-red-950/95 via-rose-950/95 to-neutral-950/95',
+        border: 'border-rose-500/80 shadow-[0_10px_35px_rgba(244,63,94,0.45)]',
+        accentBar: 'bg-gradient-to-r from-rose-500 via-red-400 to-rose-300',
+        textColor: 'text-rose-100',
+        icon: '❌',
+      },
+      warning: {
+        bg: 'bg-gradient-to-r from-amber-950/95 via-yellow-950/95 to-neutral-950/95',
+        border: 'border-amber-500/80 shadow-[0_10px_35px_rgba(245,158,11,0.45)]',
+        accentBar: 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-200',
+        textColor: 'text-amber-100',
+        icon: '⚠️',
+      },
+      info: {
+        bg: 'bg-gradient-to-r from-sky-950/95 via-blue-950/95 to-neutral-950/95',
+        border: 'border-sky-500/80 shadow-[0_10px_35px_rgba(14,165,233,0.45)]',
+        accentBar: 'bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-400',
+        textColor: 'text-sky-100',
+        icon: 'ℹ️',
+      },
+    }[type || 'info'] || {
+      bg: 'bg-gradient-to-r from-slate-950/95 via-neutral-900/95 to-slate-950/95',
+      border: 'border-neutral-500/80 shadow-[0_10px_35px_rgba(0,0,0,0.5)]',
+      accentBar: 'bg-gradient-to-r from-neutral-400 to-neutral-200',
+      textColor: 'text-slate-100',
+      icon: '🔔',
+    };
+
+    return (
+      <div
+        id="global-toast-overlay-container"
+        className="fixed top-4 sm:top-6 left-0 right-0 z-[100050] flex justify-center pointer-events-none px-4 select-none font-['Cairo',_sans-serif]"
+        dir="rtl"
+      >
+        <div
+          role="alert"
+          aria-live="polite"
+          className={`pointer-events-auto relative max-w-md sm:max-w-lg w-auto min-w-[280px] rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-xl ${toastConfig.bg} border-2 ${toastConfig.border} flex items-center justify-between gap-3 shadow-2xl transition-all duration-200`}
+        >
+          {/* Accent top highlight */}
+          <div className={`absolute top-0 left-4 right-4 h-0.5 rounded-full ${toastConfig.accentBar} opacity-90`} />
+
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-xl sm:text-2xl flex-shrink-0 drop-shadow select-none">
+              {toastConfig.icon}
+            </span>
+            <span className={`text-sm sm:text-base font-bold ${toastConfig.textColor} drop-shadow leading-snug break-words`}>
+              {message}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (settingsToastTimerRef.current) {
+                clearTimeout(settingsToastTimerRef.current);
+                settingsToastTimerRef.current = null;
+              }
+              setSettingsToast(null);
+            }}
+            className="flex-shrink-0 p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer text-xs font-bold"
+            title="إغلاق"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   if (loadingFirebase) {
     return (

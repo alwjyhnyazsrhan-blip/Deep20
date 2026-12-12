@@ -15,13 +15,14 @@ import {
   ChevronLeft, 
   ChevronRight, 
   UserCheck, 
-  UserX,
+  UserX, 
   Search, 
-  Flame,
-  Radio,
-  Crown,
-  Gift
+  Flame, 
+  Radio, 
+  Crown, 
+  Gift 
 } from 'lucide-react';
+import { isAttackChatMessage } from '../utils/chatFilter';
 
 export interface ChatMessage {
   id: string;
@@ -194,6 +195,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   // Filter messages based on active tab
   const filteredMessages = baseMessages.filter(msg => {
+    // Attack messages are never shown in chat per user request
+    if (isAttackChatMessage(msg)) return false;
+
     // Check block list
     if (blockedUsers.some(b => msg.sender.includes(b))) return false;
 
@@ -212,7 +216,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return true; // General tab
   });
 
-  const recentSenders = Array.from(new Set(baseMessages.map(m => m.sender.replace(/[👑🔱]/g, '').trim()))).filter(Boolean);
+  const recentSenders = Array.from(
+    new Set(
+      baseMessages
+        .filter(m => !isAttackChatMessage(m))
+        .map(m => m.sender.replace(/[👑🔱]/g, '').trim())
+    )
+  ).filter(Boolean);
 
   useEffect(() => {
     const el = chatScrollRef.current;

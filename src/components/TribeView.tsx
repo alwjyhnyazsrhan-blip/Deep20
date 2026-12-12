@@ -2029,16 +2029,6 @@ export default function TribeView({
         });
       }
     }
-
-    if (isKill && sendChatMessage) {
-      sendChatMessage(
-        'وحش القبيلة 🔱',
-        isCoopKill ? '🤝' : '🏆',
-        isCoopKill
-          ? `🤝 تم القضاء على وحش القبيلة (المستوى ${monster.level}) بمشاركة القبطان @${attackerDisplay} وأعضاء القبيلة! أُضيفت +${tribeDonationsDelta.toLocaleString('en-US')} نقطة لقوة القبيلة ووُزعت النقاط على الأعضاء حسب أسلحتهم!`
-          : `🏆 قضى القبطان @${attackerDisplay} على وحش القبيلة (المستوى ${monster.level}) منفرداً! (+${tribeDonationsDelta.toLocaleString('en-US')} لقوة القبيلة و+${killerPointsEarned.toLocaleString('en-US')} نقطة للقبطان)`
-      );
-    }
   };
 
   const handleClaimMonsterGifts = async () => {
