@@ -880,7 +880,7 @@ export default function PirateShop({
         </div>
       </div>
 
-      {/* Main Top Horizontal Tabs (حماية | أسلحة | طواقم | خلفيات | شحن) */}
+      {/* Main Top Horizontal Tabs (سفن الشحن | أسلحة | طواقم | خلفيات | شحن) */}
       <div
         style={{
           position: 'relative',
@@ -899,7 +899,7 @@ export default function PirateShop({
         }}
       >
         {[
-          { key: 'defense', label: 'حماية', activeColor: '#a855f7' },
+          { key: 'defense', label: 'سفن الشحن', activeColor: '#a855f7' },
           { key: 'hamour', label: 'أسلحة', activeColor: '#f97316' },
           { key: 'crew_services', label: 'طواقم', activeColor: '#10b981' },
           { key: 'backgrounds', label: 'خلفيات', activeColor: '#0ea5e9' },
@@ -1016,122 +1016,8 @@ export default function PirateShop({
                 pointerEvents: 'none',
               }}
             />
-        {/* ==================== 1. TAB: حمايه (Protection) ==================== */}
-        {shopSubTab === 'defense' && (
-          <div>
-            <div
-              style={{
-                background: 'linear-gradient(90deg, rgba(30, 27, 75, 0.9), rgba(49, 16, 63, 0.9))',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
-                border: '2px solid rgba(168, 85, 247, 0.75)',
-                borderRadius: '14px',
-                padding: '14px 20px',
-                marginBottom: '20px',
-                color: '#f3e8ff',
-                fontSize: '17px',
-                fontWeight: '900',
-                textAlign: 'center',
-                boxShadow: '0 4px 18px rgba(168, 85, 247, 0.4)',
-              }}
-            >
-              🛡️ Protection – دروع الحماية والمضادات الساحلية
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 gap-5 md:gap-6">
-              {[
-                { key: 'shield_4h', title: 'درع لمدة 4 ساعات', price: 60, costType: 'gems', desc: 'حماية كاملة لمدة 4 ساعات', icon: '🛡️' },
-                { key: 'shield_1d', title: 'درع لمدة يوم', price: 280, costType: 'gems', desc: 'حماية كاملة لمدة 24 ساعة', icon: '🛡️' },
-                { key: 'shield_2d', title: 'درع لمدة يومين', price: 550, costType: 'gems', desc: 'حماية كاملة لمدة 48 ساعة', icon: '🛡️' },
-              ].map(item => (
-                <div
-                  key={item.key}
-                  style={{
-                    background: 'linear-gradient(to bottom, rgba(24, 9, 43, 0.88), rgba(12, 4, 23, 0.95))',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
-                    border: '2px solid rgba(168, 85, 247, 0.7)',
-                    borderRadius: '16px',
-                    padding: '22px 16px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    textAlign: 'center',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.7)',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '92px',
-                      height: '92px',
-                      borderRadius: '50%',
-                      background: 'radial-gradient(circle, rgba(168, 85, 247, 0.35) 0%, rgba(24, 9, 43, 0.8) 100%)',
-                      border: '2px solid #c084fc',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '52px',
-                      margin: '6px 0 14px 0',
-                      boxShadow: '0 0 20px rgba(168, 85, 247, 0.45)',
-                    }}
-                  >
-                    {item.icon}
-                  </div>
-                  <div style={{ fontSize: '18px', fontWeight: '900', color: '#f3e8ff', marginBottom: '6px' }}>
-                    {item.title}
-                  </div>
-                  <div style={{ fontSize: '15px', color: '#d8b4fe', marginBottom: '16px', flex: 1, fontWeight: 'bold' }}>{item.desc}</div>
-
-                  <button
-                    onClick={() => {
-                      if (handlePurchase) {
-                        handlePurchase({
-                          category: 'shield',
-                          itemId: item.key,
-                          itemName: item.title,
-                          costType: 'gems',
-                          price: item.price
-                        });
-                      } else if (buyItem) {
-                        buyItem({
-                          category: 'shield',
-                          itemId: item.key,
-                          itemName: item.title,
-                          costType: 'gems',
-                          price: item.price
-                        });
-                      } else {
-                        if (gems >= item.price) {
-                          setGems(prev => prev - item.price);
-                          if (setShieldInventory) {
-                            setShieldInventory(prev => ({ ...prev, [item.key]: (prev[item.key] || 0) + 1 }));
-                          }
-                          emitToast(`🛡️ تم شراء [${item.title}] وإضافته للمخزن بنجاح!`, 'success');
-                        } else {
-                          emitToast(`❌ الجواهر غير كافية! تحتاج إلى ${item.price} 💎 جوهرة.`, 'error');
-                        }
-                      }
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'linear-gradient(to bottom, #a855f7, #7e22ce)',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: '12px',
-                      padding: '12px 0',
-                      fontSize: '16px',
-                      fontWeight: '900',
-                      cursor: 'pointer',
-                      boxShadow: '0 4px 14px rgba(168, 85, 247, 0.45)',
-                    }}
-                  >
-                    💎 {item.price} جوهرة
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* ==================== 1. TAB: سفن الشحن (Cargo Ships - Empty) ==================== */}
+        {shopSubTab === 'defense' && <div />}
 
         {/* ==================== 2. TAB: أسلحه (Weapons) ==================== */}
         {shopSubTab === 'hamour' && (
@@ -2017,6 +1903,121 @@ export default function PirateShop({
                 </div>
               );
             })}
+          </div>
+
+          {/* دروع الحماية والمضادات الساحلية (منقولة إلى أسفل تبويب الطواقم) */}
+          <div style={{ marginTop: '32px' }}>
+            <div
+              style={{
+                background: 'linear-gradient(90deg, rgba(30, 27, 75, 0.9), rgba(49, 16, 63, 0.9))',
+                backdropFilter: 'blur(8px)',
+                WebkitBackdropFilter: 'blur(8px)',
+                border: '2px solid rgba(168, 85, 247, 0.75)',
+                borderRadius: '14px',
+                padding: '14px 20px',
+                marginBottom: '20px',
+                color: '#f3e8ff',
+                fontSize: '17px',
+                fontWeight: '900',
+                textAlign: 'center',
+                boxShadow: '0 4px 18px rgba(168, 85, 247, 0.4)',
+              }}
+            >
+              🛡️ Protection – دروع الحماية والمضادات الساحلية
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 gap-5 md:gap-6">
+              {[
+                { key: 'shield_4h', title: 'درع لمدة 4 ساعات', price: 60, costType: 'gems', desc: 'حماية كاملة لمدة 4 ساعات', icon: '🛡️' },
+                { key: 'shield_1d', title: 'درع لمدة يوم', price: 280, costType: 'gems', desc: 'حماية كاملة لمدة 24 ساعة', icon: '🛡️' },
+                { key: 'shield_2d', title: 'درع لمدة يومين', price: 550, costType: 'gems', desc: 'حماية كاملة لمدة 48 ساعة', icon: '🛡️' },
+              ].map(item => (
+                <div
+                  key={item.key}
+                  style={{
+                    background: 'linear-gradient(to bottom, rgba(24, 9, 43, 0.88), rgba(12, 4, 23, 0.95))',
+                    backdropFilter: 'blur(8px)',
+                    WebkitBackdropFilter: 'blur(8px)',
+                    border: '2px solid rgba(168, 85, 247, 0.7)',
+                    borderRadius: '16px',
+                    padding: '22px 16px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    boxShadow: '0 8px 24px rgba(0,0,0,0.7)',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '92px',
+                      height: '92px',
+                      borderRadius: '50%',
+                      background: 'radial-gradient(circle, rgba(168, 85, 247, 0.35) 0%, rgba(24, 9, 43, 0.8) 100%)',
+                      border: '2px solid #c084fc',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '52px',
+                      margin: '6px 0 14px 0',
+                      boxShadow: '0 0 20px rgba(168, 85, 247, 0.45)',
+                    }}
+                  >
+                    {item.icon}
+                  </div>
+                  <div style={{ fontSize: '18px', fontWeight: '900', color: '#f3e8ff', marginBottom: '6px' }}>
+                    {item.title}
+                  </div>
+                  <div style={{ fontSize: '15px', color: '#d8b4fe', marginBottom: '16px', flex: 1, fontWeight: 'bold' }}>{item.desc}</div>
+
+                  <button
+                    onClick={() => {
+                      if (handlePurchase) {
+                        handlePurchase({
+                          category: 'shield',
+                          itemId: item.key,
+                          itemName: item.title,
+                          costType: 'gems',
+                          price: item.price
+                        });
+                      } else if (buyItem) {
+                        buyItem({
+                          category: 'shield',
+                          itemId: item.key,
+                          itemName: item.title,
+                          costType: 'gems',
+                          price: item.price
+                        });
+                      } else {
+                        if (gems >= item.price) {
+                          setGems(prev => prev - item.price);
+                          if (setShieldInventory) {
+                            setShieldInventory(prev => ({ ...prev, [item.key]: (prev[item.key] || 0) + 1 }));
+                          }
+                          emitToast(`🛡️ تم شراء [${item.title}] وإضافته للمخزن بنجاح!`, 'success');
+                        } else {
+                          emitToast(`❌ الجواهر غير كافية! تحتاج إلى ${item.price} 💎 جوهرة.`, 'error');
+                        }
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      background: 'linear-gradient(to bottom, #a855f7, #7e22ce)',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: '12px',
+                      padding: '12px 0',
+                      fontSize: '16px',
+                      fontWeight: '900',
+                      cursor: 'pointer',
+                      boxShadow: '0 4px 14px rgba(168, 85, 247, 0.45)',
+                    }}
+                  >
+                    💎 {item.price} جوهرة
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
           </div>
         )}
