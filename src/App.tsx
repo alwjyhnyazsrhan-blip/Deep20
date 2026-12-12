@@ -15826,6 +15826,8 @@ export default function App() {
         <SettingsView
           playerId={auth.currentUser?.uid || activeAuthUidRef.current || ''}
           userEmail={auth.currentUser?.email || ''}
+          language={language}
+          setLanguage={setLanguage}
           handleSendPasswordReset={handleSendPasswordReset}
           handleLogout={handleLogout}
           handleDeleteAccountPermanently={handleDeleteAccountPermanently}
