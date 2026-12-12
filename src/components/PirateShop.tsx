@@ -311,6 +311,143 @@ export default function PirateShop({
     }
   }, []);
 
+  const applyPackageRewards = useCallback(
+    async (
+      rewardData: {
+        title?: string;
+        givesGems?: number;
+        givesWeapons?: Record<string, number>;
+        givesCrew?: Record<string, number>;
+        givesCargoShips?: any[];
+        paymentRef?: string;
+      },
+      reason: string
+    ) => {
+      const addedGems = Number(rewardData.givesGems) || 0;
+      let nextWeapons = weapons;
+      if (rewardData.givesWeapons && typeof rewardData.givesWeapons === 'object') {
+        nextWeapons = { ...weapons };
+        Object.entries(rewardData.givesWeapons).forEach(([k, v]) => {
+          nextWeapons[k] = (nextWeapons[k] || 0) + Number(v || 0);
+        });
+      }
+
+      let nextCrewInventory: Record<string, number> | undefined;
+      let nextCrewServices: Record<string, any> | undefined;
+      if (rewardData.givesCrew && typeof rewardData.givesCrew === 'object') {
+        nextCrewInventory = { ...(crewInventory || {}) };
+        nextCrewServices = { ...(crewServices || {}) };
+        Object.entries(rewardData.givesCrew).forEach(([k, v]) => {
+          const qty = Math.max(0, Math.round(Number(v) || 0));
+          if (qty <= 0) return;
+          nextCrewInventory![k] = (nextCrewInventory![k] || 0) + qty;
+          if (k === 'sailor') {
+            nextCrewInventory!.sailors = nextCrewInventory!.sailor;
+          }
+          if (k === 'fixer_epic') {
+            nextCrewServices!.repairer_legendary =
+              (Number(nextCrewServices!.repairer_legendary) || 0) + qty;
+          }
+        });
+      }
+
+      let nextShips: any[] | undefined;
+      let addedCargoShipsCount = 0;
+      if (Array.isArray(rewardData.givesCargoShips) && rewardData.givesCargoShips.length > 0) {
+        const defaultSlots = [
+          { id: 's1', left: '27%', top: '41%' },
+          { id: 's2', left: '26%', top: '55%' },
+          { id: 's3', left: '29%', top: '69%' },
+        ];
+        const baseShips = Array.isArray(ships) && ships.length > 0 ? [...ships] : [];
+        rewardData.givesCargoShips.forEach((cargoSpec: any, idx: number) => {
+          const slotIdx = typeof cargoSpec.slotIndex === 'number' ? cargoSpec.slotIndex : idx;
+          const slotDefaults = defaultSlots[slotIdx] || { id: `s${slotIdx + 1}`, left: '27%', top: '55%' };
+          const existing = baseShips[slotIdx] || {};
+          const cargoCap = Number(cargoSpec.cargo) || 30000;
+          baseShips[slotIdx] = {
+            ...existing,
+            id: existing.id || slotDefaults.id,
+            name: cargoSpec.name || `سفينة الشحن ${slotIdx + 1}`,
+            status: 'docked',
+            left: existing.left || slotDefaults.left,
+            top: existing.top || slotDefaults.top,
+            scaleX: existing.scaleX ?? 1,
+            moving: false,
+            exists: true,
+            crewPower: existing.crewPower || 0,
+            hasNetUpgrade: Boolean(existing.hasNetUpgrade),
+            hasEngineUpgrade: Boolean(existing.hasEngineUpgrade),
+            level: Math.min(30, Math.max(Number(existing.level) || 1, 1)),
+            hook: Math.max(Number(existing.hook) || 50, 500),
+            cargo: cargoCap,
+            heart: cargoCap,
+            maxHeart: cargoCap,
+            energySyncedToCargo: true,
+            durationStr: cargoSpec.durationStr || '1س',
+            power: Number(cargoSpec.power) || 1200,
+            armor: Number(cargoSpec.armor) || 1200,
+            fishTypes: Array.isArray(cargoSpec.fishTypes) && cargoSpec.fishTypes.length > 0
+              ? cargoSpec.fishTypes
+              : [CARGO_SHIP_FISH.name],
+            expectedFish: CARGO_SHIP_FISH.name,
+            fishingStartTime: undefined,
+            fishingEndTime: undefined,
+            fishingDurationMs: undefined,
+            imgEmoji: '🚢',
+            isCargoShip: true,
+            customImage: cargoSpec.image,
+          };
+        });
+        nextShips = baseShips;
+        addedCargoShipsCount = rewardData.givesCargoShips.length;
+      }
+
+      const txRes = await executeFinancialTransaction({
+        goldDelta: 0,
+        gemsDelta: addedGems,
+        weapons: rewardData.givesWeapons ? nextWeapons : undefined,
+        crewInventory: nextCrewInventory,
+        crewServices: nextCrewServices,
+        ships: nextShips,
+        paymentOrderId: rewardData.paymentRef,
+        reason,
+        onLocalApply: () => {
+          if (addedGems) setGems((prev) => prev + addedGems);
+          if (rewardData.givesWeapons) setWeapons(nextWeapons);
+          if (nextCrewInventory && setCrewInventory) setCrewInventory(nextCrewInventory);
+          if (nextCrewServices) setCrewServices(nextCrewServices as any);
+          if (nextShips) setShips(nextShips);
+        },
+      });
+
+      if (!txRes.success) {
+        setPaymentError(txRes.error || 'تعذر قيد محتويات الباقة في حسابك.');
+        setPaymentStep('error');
+        return false;
+      }
+
+      if (typeof txRes.newGems === 'number') setGems(txRes.newGems);
+      if (rewardData.givesWeapons) setWeapons(nextWeapons);
+      if (nextCrewInventory && setCrewInventory) setCrewInventory(nextCrewInventory);
+      if (nextCrewServices) setCrewServices(nextCrewServices as any);
+      if (nextShips) setShips(nextShips);
+
+      setCheckoutOrder(null);
+      setPaymentSuccessInfo({
+        title: rewardData.title || 'باقة الشحن',
+        addedGems,
+        addedCargoShips: addedCargoShipsCount || undefined,
+        addedCrewSummary: rewardData.givesCrew
+          ? '6 صياد ذهبي + 5 بحار + 5 مرشد + 6 حظ + 5 مصلح يصلح كل السفن'
+          : undefined,
+      });
+      setPaymentStep('success');
+      return true;
+    },
+    [crewInventory, crewServices, setCrewInventory, setCrewServices, setGems, setShips, setWeapons, ships, weapons]
+  );
+
   const verifyAndCreditOrder = useCallback(
     async (order: { provider: PaymentProviderId; gatewayId: string; packageId: string; orderId?: string; title?: string }) => {
       if (!isNetworkOnline()) {
@@ -351,134 +488,24 @@ export default function PirateShop({
           return false;
         }
 
-        const addedGems = Number(verifyData.givesGems) || 0;
-        let nextWeapons = weapons;
-        if (verifyData.givesWeapons && typeof verifyData.givesWeapons === 'object') {
-          nextWeapons = { ...weapons };
-          Object.entries(verifyData.givesWeapons).forEach(([k, v]) => {
-            nextWeapons[k] = (nextWeapons[k] || 0) + Number(v || 0);
-          });
-        }
-
-        let nextCrewInventory: Record<string, number> | undefined;
-        let nextCrewServices: Record<string, any> | undefined;
-        if (verifyData.givesCrew && typeof verifyData.givesCrew === 'object') {
-          nextCrewInventory = { ...(crewInventory || {}) };
-          nextCrewServices = { ...(crewServices || {}) };
-          Object.entries(verifyData.givesCrew).forEach(([k, v]) => {
-            const qty = Math.max(0, Math.round(Number(v) || 0));
-            if (qty <= 0) return;
-            nextCrewInventory![k] = (nextCrewInventory![k] || 0) + qty;
-            if (k === 'sailor') {
-              nextCrewInventory!.sailors = nextCrewInventory!.sailor;
-            }
-            if (k === 'fixer_epic') {
-              nextCrewServices!.repairer_legendary =
-                (Number(nextCrewServices!.repairer_legendary) || 0) + qty;
-            }
-          });
-        }
-
-        let nextShips: any[] | undefined;
-        let addedCargoShipsCount = 0;
-        if (Array.isArray(verifyData.givesCargoShips) && verifyData.givesCargoShips.length > 0) {
-          const defaultSlots = [
-            { id: 's1', left: '27%', top: '41%' },
-            { id: 's2', left: '26%', top: '55%' },
-            { id: 's3', left: '29%', top: '69%' },
-          ];
-          const baseShips = Array.isArray(ships) && ships.length > 0 ? [...ships] : [];
-          verifyData.givesCargoShips.forEach((cargoSpec: any, idx: number) => {
-            const slotIdx = typeof cargoSpec.slotIndex === 'number' ? cargoSpec.slotIndex : idx;
-            const slotDefaults = defaultSlots[slotIdx] || { id: `s${slotIdx + 1}`, left: '27%', top: '55%' };
-            const existing = baseShips[slotIdx] || {};
-            const cargoCap = Number(cargoSpec.cargo) || 30000;
-            baseShips[slotIdx] = {
-              ...existing,
-              id: existing.id || slotDefaults.id,
-              name: cargoSpec.name || `سفينة الشحن ${slotIdx + 1}`,
-              status: 'docked',
-              left: existing.left || slotDefaults.left,
-              top: existing.top || slotDefaults.top,
-              scaleX: existing.scaleX ?? 1,
-              moving: false,
-              exists: true,
-              crewPower: existing.crewPower || 0,
-              hasNetUpgrade: Boolean(existing.hasNetUpgrade),
-              hasEngineUpgrade: Boolean(existing.hasEngineUpgrade),
-              level: Math.min(30, Math.max(Number(existing.level) || 1, 1)),
-              hook: Math.max(Number(existing.hook) || 50, 500),
-              cargo: cargoCap,
-              heart: cargoCap,
-              maxHeart: cargoCap,
-              energySyncedToCargo: true,
-              durationStr: cargoSpec.durationStr || '1س',
-              power: Number(cargoSpec.power) || 1200,
-              armor: Number(cargoSpec.armor) || 1200,
-              fishTypes: Array.isArray(cargoSpec.fishTypes) && cargoSpec.fishTypes.length > 0
-                ? cargoSpec.fishTypes
-                : [CARGO_SHIP_FISH.name],
-              expectedFish: CARGO_SHIP_FISH.name,
-              fishingStartTime: undefined,
-              fishingEndTime: undefined,
-              fishingDurationMs: undefined,
-              imgEmoji: '🚢',
-              isCargoShip: true,
-              customImage: cargoSpec.image,
-            };
-          });
-          nextShips = baseShips;
-          addedCargoShipsCount = verifyData.givesCargoShips.length;
-        }
-
-        const txRes = await executeFinancialTransaction({
-          goldDelta: 0,
-          gemsDelta: addedGems,
-          weapons: verifyData.givesWeapons ? nextWeapons : undefined,
-          crewInventory: nextCrewInventory,
-          crewServices: nextCrewServices,
-          ships: nextShips,
-          paymentOrderId: verifyData.paymentRef,
-          reason: `شحن حقيقي موثق (${verifyData.title || order.title || 'باقة شحن'})`,
-          onLocalApply: () => {
-            if (addedGems) setGems((prev) => prev + addedGems);
-            if (verifyData.givesWeapons) setWeapons(nextWeapons);
-            if (nextCrewInventory && setCrewInventory) setCrewInventory(nextCrewInventory);
-            if (nextCrewServices) setCrewServices(nextCrewServices as any);
-            if (nextShips) setShips(nextShips);
+        return await applyPackageRewards(
+          {
+            title: verifyData.title || order.title || 'باقة الشحن',
+            givesGems: verifyData.givesGems,
+            givesWeapons: verifyData.givesWeapons,
+            givesCrew: verifyData.givesCrew,
+            givesCargoShips: verifyData.givesCargoShips,
+            paymentRef: verifyData.paymentRef,
           },
-        });
-
-        if (!txRes.success) {
-          setPaymentError(txRes.error || 'تعذر قيد المشتريات بعد التحقق من الدفع.');
-          setPaymentStep('error');
-          return false;
-        }
-
-        if (typeof txRes.newGems === 'number') setGems(txRes.newGems);
-        if (verifyData.givesWeapons) setWeapons(nextWeapons);
-        if (nextCrewInventory && setCrewInventory) setCrewInventory(nextCrewInventory);
-        if (nextCrewServices) setCrewServices(nextCrewServices as any);
-        if (nextShips) setShips(nextShips);
-
-        setCheckoutOrder(null);
-        setPaymentSuccessInfo({
-          title: verifyData.title || order.title || 'باقة الشحن',
-          addedGems,
-          addedCargoShips: addedCargoShipsCount || undefined,
-          addedCrewSummary: verifyData.givesCrew
-            ? '6 صياد ذهبي + 5 بحار + 5 مرشد + 6 حظ + 5 مصلح يصلح كل السفن'
-            : undefined,
-        });
-        setPaymentStep('success');
-        return true;
+          `شحن حقيقي موثق (${verifyData.title || order.title || 'باقة شحن'})`
+        );
       } catch {
         setPaymentError('❌ تعذر الاتصال بخادم التحقق من الدفع. يرجى المحاولة مجدداً.');
         setPaymentStep('error');
         return false;
       }
     },
-    [crewInventory, crewServices, setCrewInventory, setCrewServices, setGems, setShips, setWeapons, ships, weapons]
+    [applyPackageRewards]
   );
 
   useEffect(() => {
@@ -537,13 +564,28 @@ export default function PirateShop({
 
   const handlePay = async (pkg: RechargePackage) => {
     if (!isNetworkOnline()) {
-      notifyOfflineBlocked(`شحن باقة ${pkg.title || 'الجواهر'}`);
+      notifyOfflineBlocked(pkg.price <= 0 ? `استلام باقة ${pkg.title}` : `شحن باقة ${pkg.title || 'الجواهر'}`);
       return;
     }
     setPayingItem(pkg);
     setPaymentError(null);
     setPaymentSuccessInfo(null);
     setCheckoutOrder(null);
+
+    if (pkg.price <= 0) {
+      setPaymentStep('loading');
+      await applyPackageRewards(
+        {
+          title: pkg.title,
+          givesGems: pkg.givesGems,
+          givesWeapons: pkg.givesWeapons,
+          givesCrew: pkg.givesCrew,
+          givesCargoShips: pkg.givesCargoShips,
+        },
+        `استلام باقة مجانية (${pkg.title})`
+      );
+      return;
+    }
 
     if (!auth.currentUser) {
       setPaymentError('⚠️ لا يمكن إجراء عملية دفع حقيقية كزائر. يرجى تسجيل الدخول بحسابك أولاً لضمان تسليم الجواهر لحسابك.');
@@ -1175,26 +1217,27 @@ export default function PirateShop({
                   marginTop: '6px',
                   width: '100%',
                   maxWidth: '520px',
-                  background: 'linear-gradient(180deg, #facc15 0%, #d97706 100%)',
-                  color: '#1a0e02',
-                  border: '2.5px solid #fef9c3',
+                  background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                  color: '#ffffff',
+                  border: '2.5px solid #bbf7d0',
                   borderRadius: '16px',
                   padding: '16px 28px',
                   fontSize: '30px',
                   fontWeight: '900',
                   fontFamily: 'Cairo, sans-serif',
                   cursor: 'pointer',
-                  boxShadow: '0 8px 24px rgba(234, 179, 8, 0.55), inset 0 2px 0 rgba(255,255,255,0.6)',
+                  boxShadow: '0 8px 24px rgba(34, 197, 94, 0.55), inset 0 2px 0 rgba(255,255,255,0.45)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '12px',
                   transition: 'transform 0.15s ease',
+                  textShadow: '0 2px 6px rgba(0,0,0,0.45)',
                 }}
               >
-                <span>🛒 شراء الباقة الكاملة</span>
+                <span>🎁 استلام الباقة الكاملة</span>
                 <span>—</span>
-                <span>70 ريال سعودي</span>
+                <span style={{ color: '#fef08a' }}>مجاناً</span>
               </button>
             </div>
 
@@ -1613,31 +1656,32 @@ export default function PirateShop({
               </div>
             </div>
 
-            {/* Bottom Full-Width Purchase CTA */}
+            {/* Bottom Full-Width Free Claim CTA */}
             <button
               type="button"
               onClick={() => handlePay(CARGO_SHIPS_PACKAGE)}
               style={{
                 width: '100%',
-                background: 'linear-gradient(180deg, #facc15 0%, #ca8a04 100%)',
-                color: '#1a0e02',
-                border: '3px solid #fef9c3',
+                background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                color: '#ffffff',
+                border: '3px solid #bbf7d0',
                 borderRadius: '18px',
                 padding: '20px 28px',
                 fontSize: '32px',
                 fontWeight: '900',
                 fontFamily: 'Cairo, sans-serif',
                 cursor: 'pointer',
-                boxShadow: '0 10px 28px rgba(234, 179, 8, 0.52), inset 0 2px 0 rgba(255,255,255,0.65)',
+                boxShadow: '0 10px 28px rgba(34, 197, 94, 0.52), inset 0 2px 0 rgba(255,255,255,0.45)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '14px',
+                textShadow: '0 2px 6px rgba(0,0,0,0.45)',
               }}
             >
-              <span>🚢 امتلك سفن الشحن الثلاث مع جميع الهدايا الآن</span>
+              <span>🎁 استلم سفن الشحن الثلاث مع جميع الهدايا الآن</span>
               <span>•</span>
-              <span>70 ر.س</span>
+              <span style={{ color: '#fef08a' }}>مجاناً</span>
             </button>
           </div>
         )}
