@@ -1122,6 +1122,87 @@ export default function App() {
     Boolean(ship && ship.exists && (ship.isStealing || (typeof ship.stealEndTime === 'number' && ship.stealEndTime > 0)));
   const isShipStealing = (ship: ShipState | null | undefined, nowMs = Date.now()): boolean =>
     Boolean(hasShipPendingSteal(ship) && typeof ship?.stealEndTime === 'number' && ship.stealEndTime > nowMs);
+  const resolveShipStealFishMeta = (ship: ShipState): { fishName: string; shipLevel: number } => {
+    const fallbackLevel = getShipEffectiveLevel(ship);
+    if (ship.stealFishName && ship.stealFishName.trim()) {
+      return {
+        fishName: ship.stealFishName.trim(),
+        shipLevel: typeof ship.stealFishShipLevel === 'number' ? ship.stealFishShipLevel : fallbackLevel,
+      };
+    }
+    const spec = SHOP_SHIPS.find((sp: any) => sp.level === fallbackLevel) || SHOP_SHIPS[0];
+    const shipFishList = ship.fishTypes && ship.fishTypes.length > 0 ? ship.fishTypes : (spec?.fishTypes || ['السردين']);
+    const rawFish = ship.expectedFish || shipFishList[shipFishList.length - 1] || 'السردين';
+    const info = getFishRewardForShip(rawFish, fallbackLevel);
+    return {
+      fishName: info.fullName,
+      shipLevel: fallbackLevel,
+    };
+  };
+
+  const applyStolenFishToPlayerInventory = (
+    entries: Array<{ fishName: string; amount: number; shipLevel?: number }>
+  ): {
+    addedTotal: number;
+    addedByFish: Record<string, number>;
+    cappedByStorage: boolean;
+    nextFishInventory: Record<string, number>;
+    nextDiscoveredFish: Record<string, number>;
+  } => {
+    const maxStorageCap = getFishHouseCapacity(fishStorageLevelRef.current);
+    const nextFishInventory: Record<string, number> = { ...(fishInventoryRef.current || {}) };
+    const nextDiscoveredFish: Record<string, number> = { ...(discoveredFishRef.current || {}) };
+    let currentStored = Object.values(nextFishInventory).reduce<number>(
+      (sum, count) => sum + Math.max(0, Number(count) || 0),
+      0
+    );
+    let remainingSpace = Math.max(0, maxStorageCap - currentStored);
+    let addedTotal = 0;
+    let cappedByStorage = false;
+    const addedByFish: Record<string, number> = {};
+
+    for (const entry of entries) {
+      const want = Math.max(0, Math.round(Number(entry.amount) || 0));
+      if (want <= 0) continue;
+      if (remainingSpace <= 0) {
+        cappedByStorage = true;
+        continue;
+      }
+      const safeAdd = Math.min(want, remainingSpace);
+      if (safeAdd < want) {
+        cappedByStorage = true;
+      }
+      if (safeAdd <= 0) continue;
+
+      const key = entry.fishName.trim() || 'السردين 🐟';
+      nextFishInventory[key] = (Number(nextFishInventory[key]) || 0) + safeAdd;
+      addedByFish[key] = (addedByFish[key] || 0) + safeAdd;
+      addedTotal += safeAdd;
+      remainingSpace -= safeAdd;
+      currentStored += safeAdd;
+
+      const pokedexId = resolvePokedexFishId(key, entry.shipLevel);
+      if (pokedexId) {
+        nextDiscoveredFish[pokedexId] = (Number(nextDiscoveredFish[pokedexId]) || 0) + safeAdd;
+      }
+    }
+
+    if (addedTotal > 0) {
+      fishInventoryRef.current = nextFishInventory;
+      discoveredFishRef.current = nextDiscoveredFish;
+      setFishInventory(nextFishInventory);
+      setDiscoveredFish(nextDiscoveredFish);
+    }
+
+    return {
+      addedTotal,
+      addedByFish,
+      cappedByStorage,
+      nextFishInventory,
+      nextDiscoveredFish,
+    };
+  };
+
   const computeStealEarnedSoFar = (
     ship: ShipState,
     nowMs = Date.now()
@@ -1132,7 +1213,7 @@ export default function App() {
     remainingDelta: number;
     isCompleted: boolean;
   } => {
-    const totalPlanned = Math.max(500, Math.round(Number(ship.stealRewardAmount) || 1500));
+    const totalPlanned = Math.max(100, Math.round(Number(ship.stealRewardAmount) || 500));
     const alreadyCredited = Math.max(0, Math.round(Number(ship.stealCreditedAmount) || 0));
     const durationMs = Math.max(1000, Number(ship.stealDurationMs) || STEAL_MISSION_DURATION_MS);
     const endTime = Number(ship.stealEndTime) || 0;
@@ -1173,12 +1254,13 @@ export default function App() {
       stealingTargets.map((s) => String(s.stealRaidId || '')).filter(Boolean)
     );
 
-    let totalRemainingToCredit = 0;
+    const fishAdditions: Array<{ fishName: string; amount: number; shipLevel?: number }> = [];
     let totalEarnedAcrossStopped = 0;
     const stoppedEvents: Array<{
       targetUid: string;
       targetName: string;
       earnedSoFar: number;
+      fishName: string;
       shipId: string;
       targetPos?: { l: string; t: string };
     }> = [];
@@ -1186,12 +1268,16 @@ export default function App() {
     const nextShips = shipsRef.current.map((s) => {
       if (!targetIds.has(s.id)) return s;
       const { earnedSoFar, remainingDelta } = computeStealEarnedSoFar(s, now);
-      totalRemainingToCredit += remainingDelta;
+      const { fishName, shipLevel } = resolveShipStealFishMeta(s);
+      if (remainingDelta > 0) {
+        fishAdditions.push({ fishName, amount: remainingDelta, shipLevel });
+      }
       totalEarnedAcrossStopped += earnedSoFar;
       stoppedEvents.push({
         targetUid: String(s.stealTargetUid || ''),
         targetName: String(s.stealTargetName || 'قبطان'),
         earnedSoFar,
+        fishName,
         shipId: s.id,
         targetPos: s.stealTargetPos,
       });
@@ -1205,6 +1291,8 @@ export default function App() {
         stealTargetName: _stn,
         stealRewardAmount: _sra,
         stealCreditedAmount: _sca,
+        stealFishName: _sfn,
+        stealFishShipLevel: _sfsl,
         stealTargetShipId: _stsi,
         stealTargetPos: _stp,
         stealRaidId: _sri,
@@ -1218,16 +1306,15 @@ export default function App() {
     targetIds.forEach((sid) => {
       delete nextCooldowns[sid];
     });
-    const nextGold = goldRef.current + totalRemainingToCredit;
+
+    const fishApplyRes = applyStolenFishToPlayerInventory(fishAdditions);
 
     stealCooldownsRef.current = nextCooldowns;
     setStealCooldownsMap(nextCooldowns);
     setStealControlShipId(null);
 
     shipsRef.current = nextShips;
-    goldRef.current = nextGold;
     setShips(nextShips);
-    setGold(nextGold);
     setTimerNow(now);
 
     if (stoppedRaidIds.size > 0) {
@@ -1248,12 +1335,13 @@ export default function App() {
       lastDbData.current = {
         ...lastDbData.current,
         ships: nextShips.map((item) => ({ ...item, moving: false })),
-        gold: nextGold,
+        fishInventory: fishApplyRes.nextFishInventory,
+        discoveredFish: fishApplyRes.nextDiscoveredFish,
         stealCooldowns: nextCooldowns,
       };
     }
 
-    if (totalRemainingToCredit > 0) {
+    if (fishApplyRes.addedTotal > 0) {
       const dockLayout = getHarborThemeLayout(bgThemeRef.current, portDestroyedRef.current);
       stoppedEvents.forEach((ev) => {
         const dockPos = dockLayout.docks[ev.shipId] || { l: '27%', t: '41%' };
@@ -1264,10 +1352,12 @@ export default function App() {
     }
 
     const stoppedNames = stealingTargets.map((s) => s.name).join('، ');
+    const stoppedFishLabels = Array.from(new Set(stoppedEvents.map((e) => e.fishName))).join('، ');
     if (totalEarnedAcrossStopped > 0) {
+      const capNotice = fishApplyRes.cappedByStorage ? ' (امتلأ بيت السمك!)' : '';
       showToast(
-        `🛑 تم إيقاف عملية السرقة وإعادة [${stoppedNames}]! تم احتساب وإضافة 🪙 +${totalEarnedAcrossStopped.toLocaleString()} ذهبة من المسروقات إلى رصيدك.`,
-        'success'
+        `🛑 تم إيقاف سرقة السمك وإعادة [${stoppedNames}]! تم احتساب وإضافة 🐟 +${totalEarnedAcrossStopped.toLocaleString()} سمكة (${stoppedFishLabels}) إلى بيت السمك.${capNotice}`,
+        fishApplyRes.cappedByStorage ? 'warning' : 'success'
       );
     } else {
       showToast(`🛑 تم إيقاف عملية السرقة وإعادة [${stoppedNames}].`, 'info');
@@ -1281,13 +1371,12 @@ export default function App() {
           uid,
           {
             ships: nextShips.map((item) => ({ ...item, moving: false })),
+            fishInventory: fishApplyRes.nextFishInventory,
+            discoveredFish: fishApplyRes.nextDiscoveredFish,
             stealCooldowns: nextCooldowns,
             updatedAt: new Date().toISOString(),
           },
-          {
-            ...(totalRemainingToCredit > 0 ? { increments: { gold: totalRemainingToCredit } } : {}),
-            mustExist: true,
-          }
+          { mustExist: true }
         )
       ).catch((err) => {
         console.warn('[Supabase Stop Steal Sync Warning]:', err);
@@ -1302,6 +1391,8 @@ export default function App() {
           isNetworkOnline()
         ) {
           void createHarborEvent(ev.targetUid, 'STEAL', {
+            fishAmount: ev.earnedSoFar,
+            fishName: ev.fishName,
             amount: ev.earnedSoFar,
             targetName: ev.targetName,
             shipCount: 1,
@@ -1879,59 +1970,150 @@ export default function App() {
         ))
     );
 
+  const resolveTargetStealFish = (
+    targetPlayer: any,
+    targetShip?: any,
+    fallbackAttackerShip?: ShipState
+  ): {
+    fishName: string;
+    fishShipLevel: number;
+    targetStoredFishTotal: number;
+  } => {
+    const rawTargetInv =
+      targetPlayer?.fishInventory && typeof targetPlayer.fishInventory === 'object'
+        ? targetPlayer.fishInventory
+        : {};
+    let targetStoredFishTotal = 0;
+    let bestStoredFishName = '';
+    let bestStoredScore = -1;
+
+    Object.entries(rawTargetInv).forEach(([fishKey, rawCount]) => {
+      const cnt = Math.max(0, Math.floor(Number(rawCount) || 0));
+      if (cnt <= 0) return;
+      targetStoredFishTotal += cnt;
+      const unitVal = Math.max(1, getFishUnitPrice(fishKey));
+      const score = cnt * unitVal;
+      if (score > bestStoredScore) {
+        bestStoredScore = score;
+        bestStoredFishName = fishKey;
+      }
+    });
+
+    const targetShipsArr = Array.isArray(targetPlayer?.ships)
+      ? targetPlayer.ships.filter((ts: any) => ts && ts.exists !== false)
+      : [];
+    const primaryTargetShip =
+      targetShip ||
+      targetShipsArr.reduce(
+        (best: any, cur: any) =>
+          !best || (Number(cur?.level) || 1) > (Number(best?.level) || 1) ? cur : best,
+        null
+      );
+    const targetShipLevel = Math.max(
+      1,
+      Number(primaryTargetShip?.level) ||
+        (fallbackAttackerShip ? getShipEffectiveLevel(fallbackAttackerShip) : 1)
+    );
+
+    if (bestStoredFishName) {
+      return {
+        fishName: bestStoredFishName,
+        fishShipLevel: targetShipLevel,
+        targetStoredFishTotal,
+      };
+    }
+
+    const targetSpec = SHOP_SHIPS.find((sp: any) => sp.level === targetShipLevel) || SHOP_SHIPS[0];
+    const targetFishList =
+      Array.isArray(primaryTargetShip?.fishTypes) && primaryTargetShip.fishTypes.length > 0
+        ? primaryTargetShip.fishTypes
+        : (targetSpec?.fishTypes || ['السردين']);
+    const chosenRawName =
+      primaryTargetShip?.expectedFish ||
+      targetFishList[targetFishList.length - 1] ||
+      'السردين';
+    const fishInfo = getFishRewardForShip(chosenRawName, targetShipLevel);
+    return {
+      fishName: fishInfo.fullName,
+      fishShipLevel: targetShipLevel,
+      targetStoredFishTotal,
+    };
+  };
+
   const computeStealRaidMetrics = (
     chosenShips: ShipState[],
     targetPlayer: any,
-    thiefActive: boolean
+    thiefActive: boolean,
+    targetShip?: any
   ): {
     shipCount: number;
     totalPower: number;
     totalCargo: number;
     estimatedLoot: number;
+    fishName: string;
+    fishShipLevel: number;
+    targetStoredFishTotal: number;
     targetHasCop: boolean;
   } => {
     const safeShips = chosenShips.slice(0, 3);
     const targetHasCop = doesTargetHaveCopGuard(targetPlayer);
+    const targetFishMeta = resolveTargetStealFish(targetPlayer, targetShip, safeShips[0]);
     if (safeShips.length === 0) {
       return {
         shipCount: 0,
         totalPower: 0,
         totalCargo: 0,
         estimatedLoot: 0,
+        fishName: targetFishMeta.fishName,
+        fishShipLevel: targetFishMeta.fishShipLevel,
+        targetStoredFishTotal: targetFishMeta.targetStoredFishTotal,
         targetHasCop,
       };
     }
 
     let totalPower = 0;
     let totalCargo = 0;
-    let fleetContribution = 0;
 
     safeShips.forEach((ship) => {
       const lvl = getShipEffectiveLevel(ship);
       const spec = SHOP_SHIPS.find((sp: any) => sp.level === lvl) || SHOP_SHIPS[0];
       const shipPower = (ship.power || spec.power || 10) + ((ship.speedLevel || 1) - 1) * 5 + (ship.crewPower || 0);
-      const shipCargo = ship.cargo || spec.cargo || getShipCapacity(lvl) || 500;
+      const shipCargo = getShipBaseCapacity(ship);
       totalPower += shipPower;
       totalCargo += shipCargo;
-      fleetContribution += Math.max(550, Math.min(45000, Math.round(shipCargo * 0.35 + lvl * 200 + shipPower * 8)));
     });
 
-    const targetGold = Math.max(0, Number(targetPlayer?.gold) || 0);
-    const baseTargetShare = Math.max(1200, Math.min(150000, Math.floor(targetGold * 0.12)));
+    const baseFishHaul =
+      targetFishMeta.targetStoredFishTotal > 0
+        ? Math.min(
+            totalCargo,
+            Math.max(
+              Math.round(totalCargo * 0.35),
+              Math.floor(targetFishMeta.targetStoredFishTotal * 0.2)
+            )
+          )
+        : Math.max(150, Math.round(totalCargo * 0.35));
+
     const multiShipMultiplier = safeShips.length === 3 ? 1.2 : safeShips.length === 2 ? 1.1 : 1;
     const thiefMultiplier = thiefActive ? 1.4 : 1;
     const copMultiplier = targetHasCop ? 0.6 : 1;
 
-    const estimatedLoot = Math.max(
-      500 * safeShips.length,
-      Math.round((baseTargetShare + fleetContribution) * multiShipMultiplier * thiefMultiplier * copMultiplier)
+    const estimatedFish = Math.max(
+      100 * safeShips.length,
+      Math.min(
+        Math.round(totalCargo * (thiefActive ? 1.4 : 1)),
+        Math.round(baseFishHaul * multiShipMultiplier * thiefMultiplier * copMultiplier)
+      )
     );
 
     return {
       shipCount: safeShips.length,
       totalPower,
       totalCargo,
-      estimatedLoot,
+      estimatedLoot: estimatedFish,
+      fishName: targetFishMeta.fishName,
+      fishShipLevel: targetFishMeta.fishShipLevel,
+      targetStoredFishTotal: targetFishMeta.targetStoredFishTotal,
       targetHasCop,
     };
   };
@@ -7618,6 +7800,7 @@ export default function App() {
       let workingWeapons: Record<string, number> = { ...(weaponsRef.current || {}) };
       let workingCrewInventory: Record<string, number> = { ...(crewInventoryRef.current || {}) };
       let workingCrewServices: Record<string, any> = { ...(crewServicesRef.current || {}) };
+      let workingFishInventory: Record<string, number> = { ...(fishInventoryRef.current || {}) };
 
       let shipsChanged = false;
       let reportsChanged = false;
@@ -7625,6 +7808,7 @@ export default function App() {
       let goldChanged = false;
       let gemsChanged = false;
       let redGemsChanged = false;
+      let fishInventoryChanged = false;
       let portChanged = false;
       let blackDeathHitsChanged = false;
       let adChanged = false;
@@ -8127,12 +8311,47 @@ export default function App() {
             });
             showToast(`⚡ تحذير! القبطان @${attackerName} استخدم [${weaponLabel}] على مينائك!`, 'error');
           } else if (ev.type === 'STEAL') {
-            const stolenAmount = ev.payload?.amount || 0;
+            const stolenFishAmount = Math.max(0, Math.round(Number(ev.payload?.fishAmount ?? ev.payload?.amount) || 0));
+            const stolenFishName = String(ev.payload?.fishName || 'الأسماك');
             const attackerId = ev.attackerId || '';
             const attackerName = resolveRealUsername(ev.attackerName, realPlayersRef.current.find(p => p.id === attackerId || p.userId === attackerId)?.username) || '';
             const attackerAvatar = ev.attackerAvatar || '🥷';
-            workingGold = Math.max(0, workingGold - stolenAmount);
-            goldChanged = true;
+
+            // Deduct stolen fish only from defender's Fish House (never deduct gold)
+            let remainingToDeduct = stolenFishAmount;
+            let actuallyDeducted = 0;
+            if (remainingToDeduct > 0) {
+              if (ev.payload?.fishName && (Number(workingFishInventory[stolenFishName]) || 0) > 0) {
+                const avail = Math.max(0, Math.floor(Number(workingFishInventory[stolenFishName]) || 0));
+                const take = Math.min(avail, remainingToDeduct);
+                if (take > 0) {
+                  const left = avail - take;
+                  if (left > 0) workingFishInventory[stolenFishName] = left;
+                  else delete workingFishInventory[stolenFishName];
+                  remainingToDeduct -= take;
+                  actuallyDeducted += take;
+                  fishInventoryChanged = true;
+                }
+              }
+              if (remainingToDeduct > 0) {
+                const sortedKeys = Object.keys(workingFishInventory).sort(
+                  (a, b) => (Number(workingFishInventory[b]) || 0) - (Number(workingFishInventory[a]) || 0)
+                );
+                for (const k of sortedKeys) {
+                  if (remainingToDeduct <= 0) break;
+                  const avail = Math.max(0, Math.floor(Number(workingFishInventory[k]) || 0));
+                  if (avail <= 0) continue;
+                  const take = Math.min(avail, remainingToDeduct);
+                  const left = avail - take;
+                  if (left > 0) workingFishInventory[k] = left;
+                  else delete workingFishInventory[k];
+                  remainingToDeduct -= take;
+                  actuallyDeducted += take;
+                  fishInventoryChanged = true;
+                }
+              }
+            }
+            const reportedStolen = actuallyDeducted > 0 ? actuallyDeducted : stolenFishAmount;
 
             const newStealLog: AttackLogItem = {
               id: 'steal_' + evId,
@@ -8141,9 +8360,9 @@ export default function App() {
               attackerAvatar,
               attackerLevel: ev.payload?.attackerLevel || 25,
               time: nowTime,
-              title: 'تسلل وسرقة ذهب 🏴‍☠️',
-              description: `تسلل القبطان @${attackerName} وسرق 🪙 ${stolenAmount.toLocaleString()} ذهبة من مينائك!`,
-              goldLooted: stolenAmount,
+              title: 'تسلل وسرقة سمك 🐟🏴‍☠️',
+              description: `تسلل القبطان @${attackerName} وسرق 🐟 ${reportedStolen.toLocaleString()} سمكة (${stolenFishName}) من مينائك!`,
+              goldLooted: 0,
               shipsDamaged: 0,
               isAvenged: false,
               date: new Date().toISOString(),
@@ -8156,18 +8375,18 @@ export default function App() {
               attackerId,
               attackerName,
               attackerAvatar,
-              weaponTitle: 'تسلل وسرقة ذهب',
+              weaponTitle: 'تسلل وسرقة سمك',
               weaponIcon: '🥷',
-              summary: `تمت سرقة 🪙 ${stolenAmount.toLocaleString()} ذهبة من خزينتك!`,
-              goldLost: stolenAmount,
+              summary: `تمت سرقة 🐟 ${reportedStolen.toLocaleString()} سمكة (${stolenFishName}) من بيت السمك الخاص بك!`,
+              goldLost: 0,
               time: nowTime,
             });
 
             queueNotification({
               id: 'hb_' + evId,
               type: 'ATTACK',
-              title: '🏴‍☠️ تسلل ولصوص!',
-              message: `تسلل القبطان @${attackerName} وسرق 🪙 ${stolenAmount.toLocaleString()} ذهبة من مينائك! هل تريد رد الهجوم؟`,
+              title: '🏴‍☠️ تسلل وسرقة سمك!',
+              message: `تسلل القبطان @${attackerName} وسرق 🐟 ${reportedStolen.toLocaleString()} سمكة (${stolenFishName}) من مينائك! هل تريد رد الهجوم؟`,
               icon: '🥷',
               authorId: attackerId,
               senderId: attackerId,
@@ -8175,7 +8394,7 @@ export default function App() {
               senderName: attackerName,
               createdAt: new Date().toISOString()
             });
-            showToast(`🏴‍☠️ تسلل ولصوص! تسلل القبطان @${attackerName} وسرق 🪙 ${stolenAmount.toLocaleString()} ذهبة من مينائك!`, 'error');
+            showToast(`🏴‍☠️ تسلل ولصوص! سرق القبطان @${attackerName} عدد 🐟 ${reportedStolen.toLocaleString()} سمكة (${stolenFishName}) من مينائك!`, 'error');
           } else if (ev.type === 'REPAIR') {
             const healAmount = ev.payload?.healAmount || 500;
             const healPercent = typeof ev.payload?.healPercent === 'number' ? ev.payload.healPercent : null;
@@ -8536,6 +8755,11 @@ export default function App() {
         setRedGems(workingRedGems);
         dbPatch.redGems = workingRedGems;
       }
+      if (fishInventoryChanged) {
+        fishInventoryRef.current = workingFishInventory;
+        setFishInventory(workingFishInventory);
+        dbPatch.fishInventory = workingFishInventory;
+      }
       if (adChanged && workingActiveAd) {
         setActiveAd(workingActiveAd);
         dbPatch.activeAd = workingActiveAd;
@@ -8566,6 +8790,7 @@ export default function App() {
         gold: workingGold,
         gems: workingGems,
         redGems: workingRedGems,
+        ...(fishInventoryChanged ? { fishInventory: workingFishInventory } : {}),
         activeAd: workingActiveAd,
         harborSign: workingHarborSign,
       };
@@ -8581,6 +8806,7 @@ export default function App() {
           ...(goldChanged ? { gold: workingGold } : {}),
           ...(gemsChanged ? { gems: workingGems } : {}),
           ...(redGemsChanged ? { redGems: workingRedGems } : {}),
+          ...(fishInventoryChanged ? { fishInventory: workingFishInventory } : {}),
           ...(adChanged && workingActiveAd ? { activeAd: workingActiveAd } : {}),
           ...(harborSignChanged && workingHarborSign ? { harborSign: workingHarborSign } : {}),
           ...(rewardsInventoryChanged
@@ -10160,13 +10386,17 @@ export default function App() {
     return () => clearInterval(interval);
   }, [hasAnyFishingShip, hasEligibleAutoShips, showToast]);
 
-  // Live 1-second Steal Mission countdown, incremental live gold balance addition & automatic payout/reset
+  // Live 1-second Steal Mission countdown, incremental live fish balance addition & automatic payout/reset (Fish Only)
   const hasAnyStealingShip = ships.some(s => hasShipPendingSteal(s));
   const completingStealShipsRef = useRef<Set<string>>(new Set());
   const lastStealIncrementalSyncRef = useRef<number>(0);
   const syncingStealIncrementRef = useRef<boolean>(false);
+  const warnedStealStorageFullRef = useRef<boolean>(false);
   useEffect(() => {
-    if (!hasAnyStealingShip) return;
+    if (!hasAnyStealingShip) {
+      warnedStealStorageFullRef.current = false;
+      return;
+    }
 
     const tickSteals = () => {
       const now = Date.now();
@@ -10188,12 +10418,14 @@ export default function App() {
         completingStealShipsRef.current.add(ship.id);
       });
 
-      let totalGoldToAddNow = 0;
-      let incrementalGoldCount = 0;
+      const fishAdditions: Array<{ fishName: string; amount: number; shipLevel?: number }> = [];
+      let totalFishDeltaNow = 0;
+      let incrementalFishCount = 0;
       const completedEntries: Array<{
         shipId: string;
         shipName: string;
-        totalReward: number;
+        totalFish: number;
+        fishName: string;
         targetUid: string;
         targetName: string;
         raidId: string;
@@ -10205,16 +10437,21 @@ export default function App() {
         const isDue = dueShips.some((d) => d.id === s.id);
         if (isDue) {
           const { totalPlanned, remainingDelta } = computeStealEarnedSoFar(s, now);
+          const { fishName, shipLevel } = resolveShipStealFishMeta(s);
           const targetUid = String(s.stealTargetUid || '');
           const targetName = String(s.stealTargetName || 'قبطان');
           const raidId = String(s.stealRaidId || `${targetUid}_${targetName}_${s.stealEndTime || 0}`);
           const targetPos = s.stealTargetPos;
 
-          totalGoldToAddNow += remainingDelta;
+          if (remainingDelta > 0) {
+            totalFishDeltaNow += remainingDelta;
+            fishAdditions.push({ fishName, amount: remainingDelta, shipLevel });
+          }
           completedEntries.push({
             shipId: s.id,
             shipName: s.name,
-            totalReward: totalPlanned,
+            totalFish: totalPlanned,
+            fishName,
             targetUid,
             targetName,
             raidId,
@@ -10230,6 +10467,8 @@ export default function App() {
             stealTargetName: _stn,
             stealRewardAmount: _sra,
             stealCreditedAmount: _sca,
+            stealFishName: _sfn,
+            stealFishShipLevel: _sfsl,
             stealTargetShipId: _stsi,
             stealTargetPos: _stp,
             stealRaidId: _sri,
@@ -10241,8 +10480,10 @@ export default function App() {
         if (shouldFlushIncremental && isShipStealing(s, now) && !completingStealShipsRef.current.has(s.id)) {
           const { alreadyCredited, remainingDelta } = computeStealEarnedSoFar(s, now);
           if (remainingDelta > 0) {
-            totalGoldToAddNow += remainingDelta;
-            incrementalGoldCount += remainingDelta;
+            const { fishName, shipLevel } = resolveShipStealFishMeta(s);
+            totalFishDeltaNow += remainingDelta;
+            incrementalFishCount += remainingDelta;
+            fishAdditions.push({ fishName, amount: remainingDelta, shipLevel });
             incrementalParticles.push({ shipId: s.id, targetPos: s.stealTargetPos });
             return {
               ...s,
@@ -10254,17 +10495,22 @@ export default function App() {
         return s;
       });
 
-      if (dueShips.length === 0 && totalGoldToAddNow === 0) {
+      if (dueShips.length === 0 && totalFishDeltaNow === 0) {
         return;
       }
 
-      if (incrementalGoldCount > 0) {
+      if (incrementalFishCount > 0) {
         lastStealIncrementalSyncRef.current = now;
         syncingStealIncrementRef.current = true;
       }
 
-      const prevGold = goldRef.current;
-      const nextGold = prevGold + totalGoldToAddNow;
+      const fishApplyRes = applyStolenFishToPlayerInventory(fishAdditions);
+
+      if (fishApplyRes.cappedByStorage && !warnedStealStorageFullRef.current) {
+        warnedStealStorageFullRef.current = true;
+        showToast('⚠️ بيت السمك ممتلئ! بع بعض الأسماك أو رقّ بيت السمك لاستيعاب بقية الأسماك المسروقة.', 'warning');
+      }
+
       const nextCooldownUntil = now + STEAL_COOLDOWN_MS;
       const nextStealCooldowns: Record<string, number> = { ...stealCooldownsRef.current };
       delete nextStealCooldowns.__globalStealReadyAt;
@@ -10273,28 +10519,25 @@ export default function App() {
       });
 
       shipsRef.current = nextShips;
-      goldRef.current = nextGold;
       if (dueShips.length > 0) {
         stealCooldownsRef.current = nextStealCooldowns;
         setStealCooldownsMap(nextStealCooldowns);
       }
       setShips(nextShips);
-      if (totalGoldToAddNow > 0) {
-        setGold(nextGold);
-      }
 
       if (lastDbData.current) {
         lastDbData.current = {
           ...lastDbData.current,
           ships: nextShips.map((s) => ({ ...s, moving: false })),
-          gold: nextGold,
+          fishInventory: fishApplyRes.nextFishInventory,
+          discoveredFish: fishApplyRes.nextDiscoveredFish,
           ...(dueShips.length > 0 ? { stealCooldowns: nextStealCooldowns } : {}),
         };
       }
 
       const dockLayout = getHarborThemeLayout(bgThemeRef.current, portDestroyedRef.current);
 
-      if (incrementalParticles.length > 0) {
+      if (incrementalParticles.length > 0 && fishApplyRes.addedTotal > 0) {
         incrementalParticles.forEach((item) => {
           if (item.targetPos) {
             window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
@@ -10315,7 +10558,8 @@ export default function App() {
           raidId: string;
           targetUid: string;
           targetName: string;
-          totalReward: number;
+          totalFish: number;
+          fishName: string;
           shipNames: string[];
           targetPos?: { l: string; t: string };
         }
@@ -10339,14 +10583,15 @@ export default function App() {
 
         const existing = raidGroupsMap.get(entry.raidId);
         if (existing) {
-          existing.totalReward += entry.totalReward;
+          existing.totalFish += entry.totalFish;
           existing.shipNames.push(entry.shipName);
         } else {
           raidGroupsMap.set(entry.raidId, {
             raidId: entry.raidId,
             targetUid: entry.targetUid,
             targetName: entry.targetName,
-            totalReward: entry.totalReward,
+            totalFish: entry.totalFish,
+            fishName: entry.fishName,
             shipNames: [entry.shipName],
             targetPos: entry.targetPos,
           });
@@ -10357,12 +10602,12 @@ export default function App() {
       raidGroups.forEach((group) => {
         if (group.shipNames.length > 1) {
           showToast(
-            `🎉 اكتملت غارة السرقة لمدة 5 دقائق (${group.shipNames.length} سفن)! تمت إضافة 🪙 +${group.totalReward.toLocaleString()} ذهبة من أسطول @${group.targetName} إلى رصيدك (فترة التهدئة القادمة: 5 دقائق).`,
+            `🎉 اكتملت غارة سرقة السمك لمدة 5 دقائق (${group.shipNames.length} سفن)! تمت إضافة 🐟 +${group.totalFish.toLocaleString()} سمكة (${group.fishName}) من أسطول @${group.targetName} إلى بيت السمك (فترة التهدئة القادمة: 5 دقائق).`,
             'success'
           );
         } else {
           showToast(
-            `🎉 اكتملت السرقة لمدة 5 دقائق! عادت [${group.shipNames[0]}] وأُضيف 🪙 +${group.totalReward.toLocaleString()} ذهبة من أسطول @${group.targetName} إلى رصيدك (فترة التهدئة القادمة: 5 دقائق).`,
+            `🎉 اكتملت سرقة السمك لمدة 5 دقائق! عادت [${group.shipNames[0]}] وأُضيف 🐟 +${group.totalFish.toLocaleString()} سمكة (${group.fishName}) من أسطول @${group.targetName} إلى بيت السمك (فترة التهدئة القادمة: 5 دقائق).`,
             'success'
           );
         }
@@ -10392,13 +10637,12 @@ export default function App() {
                 uid,
                 {
                   ships: nextShips.map((s) => ({ ...s, moving: false })),
+                  fishInventory: fishApplyRes.nextFishInventory,
+                  discoveredFish: fishApplyRes.nextDiscoveredFish,
                   ...(dueShips.length > 0 ? { stealCooldowns: nextStealCooldowns } : {}),
                   updatedAt: new Date().toISOString(),
                 },
-                {
-                  ...(totalGoldToAddNow > 0 ? { increments: { gold: totalGoldToAddNow } } : {}),
-                  mustExist: true,
-                }
+                { mustExist: true }
               )
             ).catch((err) => {
               console.warn('[Supabase Steal Sync Warning]:', err);
@@ -10417,10 +10661,12 @@ export default function App() {
                 (p) => getTargetDefenderId(p) === group.targetUid || p.id === group.targetUid || p.userId === group.targetUid
               );
               if (targetPlayerObj) {
-                awardTribeAttackPoints(targetPlayerObj, group.targetUid, 1500 * group.shipNames.length, 'غارة التسلل والسرقة الكبرى');
+                awardTribeAttackPoints(targetPlayerObj, group.targetUid, 1500 * group.shipNames.length, 'غارة التسلل وسرقة السمك');
               }
               await createHarborEvent(group.targetUid, 'STEAL', {
-                amount: group.totalReward,
+                fishAmount: group.totalFish,
+                fishName: group.fishName,
+                amount: group.totalFish,
                 targetName: group.targetName,
                 shipCount: group.shipNames.length,
               }).catch(() => false);
@@ -10428,12 +10674,12 @@ export default function App() {
               sendSecureChatMessage(
                 'السارق 🏴‍☠️',
                 '🥷',
-                `🏴‍☠️ نجحت عملية التسلل والسرقة (${group.shipNames.length} ${group.shipNames.length > 1 ? 'سفن' : 'سفينة'})! استولى القبطان @${getEffectiveUsername()} على 🪙 ${group.totalReward.toLocaleString()} ذهبة من أسطول القبطان @${group.targetName}!`
+                `🏴‍☠️ نجحت عملية التسلل وسرقة السمك (${group.shipNames.length} ${group.shipNames.length > 1 ? 'سفن' : 'سفينة'})! استولى القبطان @${getEffectiveUsername()} على 🐟 ${group.totalFish.toLocaleString()} سمكة (${group.fishName}) من أسطول القبطان @${group.targetName}!`
               );
             }
           }
         } finally {
-          if (incrementalGoldCount > 0) {
+          if (incrementalFishCount > 0) {
             syncingStealIncrementRef.current = false;
           }
           dueShips.forEach((ship) => {
@@ -10999,6 +11245,8 @@ export default function App() {
           stealTargetName: _stn,
           stealRewardAmount: _sra,
           stealCreditedAmount: _sca,
+          stealFishName: _sfn,
+          stealFishShipLevel: _sfsl,
           stealTargetShipId: _stsi,
           stealTargetPos: _stp,
           stealRaidId: _sri,
@@ -18237,6 +18485,20 @@ export default function App() {
                 return (
                   <>
                     <div
+                      title="مخزون الأسماك في بيت السمك الخاص بك"
+                      style={{
+                        background: 'linear-gradient(135deg, rgba(12, 74, 110, 0.9), rgba(15, 23, 42, 0.95))',
+                        border: '1.5px solid #38bdf8',
+                        borderRadius: '8px',
+                        padding: '4px 10px',
+                        fontSize: '11px',
+                        color: '#e0f2fe',
+                        fontWeight: 'bold',
+                      }}
+                    >
+                      سمكك: 🐟 <strong style={{ color: '#7dd3fc' }}>{totalStoredFish.toLocaleString()}</strong> / {fishStorageCapacity.toLocaleString()}
+                    </div>
+                    <div
                       title="رصيدك الحالي من الذهب"
                       style={{
                         background: 'linear-gradient(135deg, rgba(120, 53, 15, 0.85), rgba(30, 20, 10, 0.92))',
@@ -19404,7 +19666,7 @@ export default function App() {
                           >
                             {isSailingIn
                               ? '⛵ تقتحم الميناء'
-                              : `🥷 تسرق (+${computeStealEarnedSoFar(raidShip, timerNow).earnedSoFar.toLocaleString()} 🪙)`}{' '}
+                              : `🥷 تسرق سمك (+${computeStealEarnedSoFar(raidShip, timerNow).earnedSoFar.toLocaleString()} 🐟)`}{' '}
                             • {formatFishingCountdown(remainingMs)}
                           </div>
                           <div
@@ -19429,7 +19691,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* شخصية السارق تنتقل باستمرار من سفينتي إلى السفينة المستهدفة والعودة بالغنائم */}
+                    {/* شخصية السارق تنتقل باستمرار من سفينتي إلى السفينة المستهدفة والعودة بالأسماك المسروقة */}
                     {isThiefShuttleActive && (
                       <div
                         style={{
@@ -19471,7 +19733,7 @@ export default function App() {
                           />
                         </div>
 
-                        {/* كيس الذهب المسروق يظهر أثناء عودة السارق من سفينة الهدف إلى سفينتي */}
+                        {/* الأسماك المسروقة تظهر أثناء عودة السارق من سفينة الهدف إلى سفينتي */}
                         <div
                           style={{
                             position: 'absolute',
@@ -19485,7 +19747,7 @@ export default function App() {
                             animationDelay: `${raidIdx * 0.25}s`,
                           }}
                         >
-                          💰🪙
+                          🐟🐠
                         </div>
                       </div>
                     )}
@@ -20158,7 +20420,7 @@ export default function App() {
                     .slice(0, 1);
                   const selectedShip = chosenShips[0] || null;
                   const thiefActive = hasActiveThiefCrew(activeFleet);
-                  const raidMetrics = computeStealRaidMetrics(chosenShips, inspectedPlayer, thiefActive);
+                  const raidMetrics = computeStealRaidMetrics(chosenShips, inspectedPlayer, thiefActive, selectedVisitedShip);
 
                   const selectShipForRaid = (shipObj: ShipState) => {
                     const stealingNow = isShipStealing(shipObj, timerNow);
@@ -20196,6 +20458,11 @@ export default function App() {
                       return;
                     }
 
+                    if (isFishStorageFull) {
+                      showToast('⚠️ بيت السمك ممتلئ بالكامل! قم ببيع بعض الأسماك أو ترقية بيت السمك أولاً لتخزين الأسماك المسروقة.', 'warning');
+                      return;
+                    }
+
                     const liveShip = shipsRef.current.find((s) => s.id === selectedShip.id);
                     if (!liveShip || !liveShip.exists) return;
 
@@ -20222,8 +20489,8 @@ export default function App() {
                       t: String(selectedVisitedShip?.renderTop || '42%'),
                     };
 
-                    const latestMetrics = computeStealRaidMetrics([liveShip], inspectedPlayer, thiefActive);
-                    const plannedLoot = latestMetrics.estimatedLoot;
+                    const latestMetrics = computeStealRaidMetrics([liveShip], inspectedPlayer, thiefActive, selectedVisitedShip);
+                    const plannedFishLoot = latestMetrics.estimatedLoot;
 
                     const nextShips = shipsRef.current.map((item) => {
                       if (item.id !== liveShip.id) return item;
@@ -20236,8 +20503,10 @@ export default function App() {
                         stealDurationMs: STEAL_MISSION_DURATION_MS,
                         stealTargetUid: targetUid,
                         stealTargetName: targetName,
-                        stealRewardAmount: plannedLoot,
+                        stealRewardAmount: plannedFishLoot,
                         stealCreditedAmount: 0,
+                        stealFishName: latestMetrics.fishName,
+                        stealFishShipLevel: latestMetrics.fishShipLevel,
                         stealTargetShipId: String(selectedVisitedShip?.id || ''),
                         stealTargetPos: targetPos,
                         stealRaidId: raidId,
@@ -20263,7 +20532,7 @@ export default function App() {
                     }, 60);
 
                     showToast(
-                      `🏴‍☠️ انطلقت [${selectedShip.name}] لسرقة ميناء @${targetName} (المدة: 5 دقائق — يمكنك إيقاف السرقة أو الاستمرار في أي وقت)!`,
+                      `🏴‍☠️ انطلقت [${selectedShip.name}] لسرقة الأسماك (${latestMetrics.fishName}) من ميناء @${targetName} (المدة: 5 دقائق — تُضاف الأسماك لبيت السمك تلقائياً)!`,
                       'success'
                     );
 
@@ -20471,8 +20740,11 @@ export default function App() {
                           <div style={{ fontSize: '28px', color: '#38bdf8', fontWeight: '900' }}>📦 {raidMetrics.totalCargo.toLocaleString()}</div>
                         </div>
                         <div>
-                          <div style={{ fontSize: '22px', color: '#94a3b8', fontWeight: 'bold' }}>الغنائم المقدرة</div>
-                          <div style={{ fontSize: '28px', color: '#facc15', fontWeight: '900' }}>🪙 +{raidMetrics.estimatedLoot.toLocaleString()}</div>
+                          <div style={{ fontSize: '22px', color: '#94a3b8', fontWeight: 'bold' }}>الأسماك المقدرة</div>
+                          <div style={{ fontSize: '28px', color: '#38bdf8', fontWeight: '900' }}>🐟 +{raidMetrics.estimatedLoot.toLocaleString()}</div>
+                          <div style={{ fontSize: '18px', color: '#fde68a', fontWeight: 700, marginTop: '2px' }}>
+                            {raidMetrics.fishName}
+                          </div>
                         </div>
                       </div>
 
@@ -22203,7 +22475,7 @@ export default function App() {
                 if (isRaid) {
                   alertColor = 'rgba(239, 68, 68, 0.15)';
                   alertBorder = '2px solid #ef4444';
-                  typeBadge = '🏴‍☠️ تسلل وسرقة ذهب!';
+                  typeBadge = '🏴‍☠️ تسلل وسرقة سمك!';
                 } else if (isSecure) {
                   alertColor = 'rgba(59, 130, 246, 0.15)';
                   alertBorder = '2px solid #3b82f6';
@@ -24066,7 +24338,10 @@ export default function App() {
                     ⏱️ الوقت المتبقي: {formatFishingCountdown(controlRemMs)}
                   </div>
                   <div style={{ fontSize: '16px', color: '#4ade80', fontWeight: 900, marginTop: '2px' }}>
-                    🪙 المضاف لرصيدك حتى الآن: +{computeStealEarnedSoFar(controlShip, timerNow).earnedSoFar.toLocaleString()} / {(controlShip.stealRewardAmount || 1500).toLocaleString()}
+                    🐟 السمك المضاف لبيت السمك حتى الآن: +{computeStealEarnedSoFar(controlShip, timerNow).earnedSoFar.toLocaleString()} / {(controlShip.stealRewardAmount || 500).toLocaleString()}
+                  </div>
+                  <div style={{ fontSize: '14px', color: '#fde68a', fontWeight: 700, marginTop: '2px' }}>
+                    النوع المسروق: {resolveShipStealFishMeta(controlShip).fishName}
                   </div>
                 </div>
               </div>
