@@ -30,6 +30,12 @@ export interface RechargePackageSpec {
   givesCargoShips?: CargoShipBundleSpec[];
 }
 
+export const CARGO_SHIP_FISH = {
+  name: 'سمكة الوحش العملاق',
+  image: '/assets/aistudio/giant_monster_fish_transparent.png',
+  unitPrice: 14,
+} as const;
+
 export const CARGO_SHIPS_BUNDLE: RechargePackageSpec = {
   id: 'pack_cargo_ships_70',
   title: 'باقة سفن الشحن الأسطورية (3 سفن + 2,000 جوهرة + طواقم)',
@@ -58,8 +64,8 @@ export const CARGO_SHIPS_BUNDLE: RechargePackageSpec = {
       image: '/assets/aistudio/ship-1-right_5c558417.png',
       cargo: 30000,
       durationStr: '1س',
-      fishTypes: ['أبو الشص', 'أخطبوط'],
-      fishUnitPrice: 14,
+      fishTypes: [CARGO_SHIP_FISH.name],
+      fishUnitPrice: CARGO_SHIP_FISH.unitPrice,
       power: 1200,
       armor: 1200,
       accentColor: '#38bdf8',
@@ -71,8 +77,8 @@ export const CARGO_SHIPS_BUNDLE: RechargePackageSpec = {
       image: '/assets/aistudio/ship-2-right_57b75ccb.png',
       cargo: 30000,
       durationStr: '1س',
-      fishTypes: ['أبو الشص', 'أخطبوط'],
-      fishUnitPrice: 14,
+      fishTypes: [CARGO_SHIP_FISH.name],
+      fishUnitPrice: CARGO_SHIP_FISH.unitPrice,
       power: 1200,
       armor: 1200,
       accentColor: '#fb923c',
@@ -84,8 +90,8 @@ export const CARGO_SHIPS_BUNDLE: RechargePackageSpec = {
       image: '/assets/aistudio/ship-3-right_783ecfa5.png',
       cargo: 30000,
       durationStr: '1س',
-      fishTypes: ['أبو الشص', 'أخطبوط'],
-      fishUnitPrice: 14,
+      fishTypes: [CARGO_SHIP_FISH.name],
+      fishUnitPrice: CARGO_SHIP_FISH.unitPrice,
       power: 1200,
       armor: 1200,
       accentColor: '#a855f7',

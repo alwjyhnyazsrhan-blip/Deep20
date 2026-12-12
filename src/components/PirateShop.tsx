@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { GOLD_COIN_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption } from '../data';
-import { RECHARGE_CATALOG, CARGO_SHIPS_BUNDLE, RechargePackageSpec } from '../data/rechargeCatalog';
+import { RECHARGE_CATALOG, CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH, RechargePackageSpec } from '../data/rechargeCatalog';
 import { auth } from '../firebase';
 import {
   executeFinancialTransaction,
@@ -406,7 +406,7 @@ export default function PirateShop({
               crewPower: existing.crewPower || 0,
               hasNetUpgrade: Boolean(existing.hasNetUpgrade),
               hasEngineUpgrade: Boolean(existing.hasEngineUpgrade),
-              level: Math.max(Number(existing.level) || 1, 1),
+              level: Math.min(30, Math.max(Number(existing.level) || 1, 1)),
               hook: Math.max(Number(existing.hook) || 50, 500),
               cargo: cargoCap,
               heart: cargoCap,
@@ -417,7 +417,11 @@ export default function PirateShop({
               armor: Number(cargoSpec.armor) || 1200,
               fishTypes: Array.isArray(cargoSpec.fishTypes) && cargoSpec.fishTypes.length > 0
                 ? cargoSpec.fishTypes
-                : ['أبو الشص', 'أخطبوط'],
+                : [CARGO_SHIP_FISH.name],
+              expectedFish: CARGO_SHIP_FISH.name,
+              fishingStartTime: undefined,
+              fishingEndTime: undefined,
+              fishingDurationMs: undefined,
               imgEmoji: '🚢',
               isCargoShip: true,
               customImage: cargoSpec.image,
@@ -489,6 +493,7 @@ export default function PirateShop({
       ...CREW_SHOP_ITEMS.flatMap((c) => [c.image, c.bgImage]),
       ...RECHARGE_PACKAGES.map((p) => p.image),
       ...(CARGO_SHIPS_BUNDLE.givesCargoShips || []).map((s) => s.image),
+      CARGO_SHIP_FISH.image,
     ].filter((u): u is string => Boolean(u));
     preloadImageBatch(urls, 6, 'high');
   }, []);
@@ -1393,6 +1398,97 @@ export default function PirateShop({
                     </span>
                   </div>
                 ))}
+              </div>
+            </div>
+
+            {/* Cargo Ship Fish Showcase: سمكة الوحش العملاق */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, rgba(18, 16, 28, 0.96) 0%, rgba(28, 22, 40, 0.96) 55%, rgba(15, 14, 24, 0.98) 100%)',
+                border: '2.5px solid #facc15',
+                borderRadius: '22px',
+                padding: '22px 24px',
+                boxShadow: '0 10px 28px rgba(0, 0, 0, 0.78), 0 0 24px rgba(250, 204, 21, 0.24)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '24px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div
+                style={{
+                  width: '210px',
+                  height: '175px',
+                  borderRadius: '20px',
+                  background: 'radial-gradient(circle at 50% 50%, rgba(250, 204, 21, 0.22) 0%, rgba(15, 23, 42, 0.85) 75%)',
+                  border: '2.5px solid rgba(250, 204, 21, 0.85)',
+                  boxShadow: '0 8px 22px rgba(0, 0, 0, 0.65), 0 0 18px rgba(250, 204, 21, 0.25)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '10px',
+                  flexShrink: 0,
+                  overflow: 'hidden',
+                }}
+              >
+                <img
+                  src={CARGO_SHIP_FISH.image}
+                  alt={CARGO_SHIP_FISH.name}
+                  loading="eager"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    filter: 'drop-shadow(0 6px 14px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 10px rgba(250, 204, 21, 0.35))',
+                  }}
+                />
+              </div>
+
+              <div style={{ flex: 1, minWidth: '280px', display: 'flex', flexDirection: 'column', gap: '10px', textAlign: 'right' }}>
+                <div style={{ fontSize: '21px', fontWeight: '900', color: '#c4b5fd' }}>
+                  🐟 نوع السمك الحصري الذي تصطاده سفن الشحن
+                </div>
+                <div
+                  style={{
+                    fontSize: '34px',
+                    fontWeight: '900',
+                    color: '#fef08a',
+                    textShadow: '0 2px 10px rgba(0,0,0,0.85)',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {CARGO_SHIP_FISH.name}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '4px' }}>
+                  <div
+                    style={{
+                      background: 'rgba(234, 179, 8, 0.18)',
+                      border: '2px solid rgba(250, 204, 21, 0.7)',
+                      borderRadius: '12px',
+                      padding: '8px 16px',
+                      fontSize: '23px',
+                      fontWeight: '900',
+                      color: '#fde047',
+                    }}
+                  >
+                    سعر السمكة: {CARGO_SHIP_FISH.unitPrice} ريال
+                  </div>
+                  <div
+                    style={{
+                      background: 'rgba(56, 189, 248, 0.16)',
+                      border: '2px solid rgba(56, 189, 248, 0.6)',
+                      borderRadius: '12px',
+                      padding: '8px 16px',
+                      fontSize: '23px',
+                      fontWeight: '900',
+                      color: '#bae6fd',
+                    }}
+                  >
+                    السعة: 30,000 • مع الحظ: 60,000
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -3191,10 +3287,12 @@ export default function PirateShop({
             >
               <div style={{ fontSize: '15px', fontWeight: '900', color: '#fde047' }}>{payingItem.title}</div>
               <div style={{ fontSize: '12.5px', color: '#bae6fd', marginTop: '4px' }}>
-                ستحصل على: {payingItem.givesGems.toLocaleString()} جوهرة 💎 بعد تأكيد الدفع البنكي
+                {payingItem.price <= 0
+                  ? `تشمل 3 سفن شحن + ${payingItem.givesGems.toLocaleString()} جوهرة 💎 وكامل طواقم الهدايا مجاناً`
+                  : `ستحصل على: ${payingItem.givesGems.toLocaleString()} جوهرة 💎 بعد تأكيد الدفع البنكي`}
               </div>
               <strong style={{ color: '#34d399', display: 'block', marginTop: '6px', fontSize: '16px' }}>
-                المبلغ المطلوب: {payingItem.price} ر.س
+                {payingItem.price <= 0 ? 'السعر: مجاناً (0 ر.س)' : `المبلغ المطلوب: ${payingItem.price} ر.س`}
               </strong>
             </div>
 

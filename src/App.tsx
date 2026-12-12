@@ -41,6 +41,7 @@ import {
 } from './services/supabaseDb';
 import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, ChatMessage, Tribe, CrewMember, Quest, BattleReport, GlobalNotification, NotificationEventType, TribeJoinRequest, TribeInvitation } from './types';
 import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, resolvePokedexFishId } from './data';
+import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import FishHouseComponent from './components/FishHouseComponent';
 import GoogleAccountSelector from './components/GoogleAccountSelector';
 import LandingScreen from './components/LandingScreen';
@@ -193,8 +194,57 @@ const LEGACY_SHIP_LEVEL_BY_NAME: Record<string, number> = {
   'سفينة سيد البحار': 30,
 };
 
+const resolveCargoShipSpec = (s: any, fallbackIndex = 0) => {
+  const specs = CARGO_SHIPS_BUNDLE.givesCargoShips || [];
+  if (typeof s?.customImage === 'string' && s.customImage.trim()) {
+    const byImg = specs.find((sp) => sp.image === s.customImage.trim());
+    if (byImg) return byImg;
+  }
+  const slotMatch = typeof s?.id === 'string' ? /^s(\d+)$/.exec(s.id) : null;
+  if (slotMatch) {
+    const slotIdx = Math.max(0, Number(slotMatch[1]) - 1);
+    if (specs[slotIdx]) return specs[slotIdx];
+  }
+  return specs[fallbackIndex] || specs[0];
+};
+
+const isCargoShipRecord = (s: any): boolean => {
+  if (!s) return false;
+  if (Boolean(s.isCargoShip)) return true;
+  if (typeof s.customImage === 'string' && s.customImage.includes('/assets/aistudio/ship-')) {
+    return true;
+  }
+  return false;
+};
+
 const syncShipMetadata = (s: any) => {
   if (!s) return s;
+  if (isCargoShipRecord(s)) {
+    const cargoSpec = resolveCargoShipSpec(s);
+    const rawLvl = typeof s.level === 'number' && !isNaN(s.level) ? s.level : 1;
+    const safeCargoLvl = rawLvl <= 0 ? 1 : (rawLvl >= 32 ? 1 : rawLvl);
+    const regularShipNames = new Set(SHOP_SHIPS.map((sp) => sp.name));
+    const resolvedName =
+      typeof s.name === 'string' && s.name.trim() && !regularShipNames.has(s.name.trim())
+        ? s.name.trim()
+        : (cargoSpec?.name || 'سفينة الشحن');
+    const cargoCap = typeof s.cargo === 'number' && s.cargo >= 30000 ? s.cargo : (cargoSpec?.cargo || 30000);
+    return normalizeShipEnergyToCargo({
+      ...s,
+      isCargoShip: true,
+      name: resolvedName,
+      customImage: s.customImage || cargoSpec?.image,
+      level: safeCargoLvl,
+      cargo: cargoCap,
+      durationStr: cargoSpec?.durationStr || '1س',
+      power: Math.max(Number(s.power) || 0, cargoSpec?.power || 1200),
+      armor: Math.max(Number(s.armor) || 0, cargoSpec?.armor || 1200),
+      fishTypes: [CARGO_SHIP_FISH.name],
+      expectedFish: CARGO_SHIP_FISH.name,
+      imgEmoji: s.imgEmoji || '🚢',
+      exists: s.exists !== false,
+    });
+  }
   const rawLvl = typeof s.level === 'number' && !isNaN(s.level)
     ? s.level
     : (LEGACY_SHIP_LEVEL_BY_NAME[s.name] ?? SHOP_SHIPS.find(spec => spec.name === s.name)?.level ?? 1);
@@ -1131,12 +1181,16 @@ export default function App() {
       };
     }
     const spec = SHOP_SHIPS.find((sp: any) => sp.level === fallbackLevel) || SHOP_SHIPS[0];
-    const shipFishList = ship.fishTypes && ship.fishTypes.length > 0 ? ship.fishTypes : (spec?.fishTypes || ['السردين']);
-    const rawFish = ship.expectedFish || shipFishList[shipFishList.length - 1] || 'السردين';
-    const info = getFishRewardForShip(rawFish, fallbackLevel);
+    const shipFishList = ship.isCargoShip
+      ? [CARGO_SHIP_FISH.name]
+      : (ship.fishTypes && ship.fishTypes.length > 0 ? ship.fishTypes : (spec?.fishTypes || ['السردين']));
+    const rawFish = ship.isCargoShip
+      ? CARGO_SHIP_FISH.name
+      : (ship.expectedFish || shipFishList[shipFishList.length - 1] || 'السردين');
+    const info = getFishRewardForShip(rawFish, ship.isCargoShip ? undefined : fallbackLevel);
     return {
       fishName: info.fullName,
-      shipLevel: fallbackLevel,
+      shipLevel: ship.isCargoShip ? 1 : fallbackLevel,
     };
   };
 
@@ -2024,18 +2078,21 @@ export default function App() {
     }
 
     const targetSpec = SHOP_SHIPS.find((sp: any) => sp.level === targetShipLevel) || SHOP_SHIPS[0];
-    const targetFishList =
-      Array.isArray(primaryTargetShip?.fishTypes) && primaryTargetShip.fishTypes.length > 0
-        ? primaryTargetShip.fishTypes
-        : (targetSpec?.fishTypes || ['السردين']);
-    const chosenRawName =
-      primaryTargetShip?.expectedFish ||
-      targetFishList[targetFishList.length - 1] ||
-      'السردين';
-    const fishInfo = getFishRewardForShip(chosenRawName, targetShipLevel);
+    const targetIsCargo = Boolean(primaryTargetShip?.isCargoShip);
+    const targetFishList = targetIsCargo
+      ? [CARGO_SHIP_FISH.name]
+      : (Array.isArray(primaryTargetShip?.fishTypes) && primaryTargetShip.fishTypes.length > 0
+          ? primaryTargetShip.fishTypes
+          : (targetSpec?.fishTypes || ['السردين']));
+    const chosenRawName = targetIsCargo
+      ? CARGO_SHIP_FISH.name
+      : (primaryTargetShip?.expectedFish ||
+          targetFishList[targetFishList.length - 1] ||
+          'السردين');
+    const fishInfo = getFishRewardForShip(chosenRawName, targetIsCargo ? undefined : targetShipLevel);
     return {
       fishName: fishInfo.fullName,
-      fishShipLevel: targetShipLevel,
+      fishShipLevel: targetIsCargo ? 1 : targetShipLevel,
       targetStoredFishTotal,
     };
   };
@@ -4581,20 +4638,29 @@ export default function App() {
               }
             : {};
 
-        const isCargo = Boolean(s.isCargoShip);
+        const isCargo = isCargoShipRecord(s);
+        const cargoSpec = isCargo ? resolveCargoShipSpec(s) : null;
+        const regularShipNames = isCargo ? new Set(SHOP_SHIPS.map((sp) => sp.name)) : null;
+        const cargoName = isCargo
+          ? (typeof s.name === 'string' && s.name.trim() && !regularShipNames?.has(s.name.trim())
+              ? s.name.trim()
+              : (cargoSpec?.name || 'سفينة الشحن'))
+          : '';
+        const normalizedLevel = isCargo ? (shipLevel >= 32 ? 1 : shipLevel) : shipLevel;
         return normalizeShipEnergyToCargo({
           ...s,
           ...syncedFishingTimers,
-          name: isCargo ? (s.name || 'سفينة الشحن') : ((shipLevel >= 1 && shipLevel <= 30) ? spec.name : (s.name || spec.name)),
-          level: shipLevel,
+          ...(isCargo ? { isCargoShip: true, customImage: s.customImage || cargoSpec?.image, expectedFish: CARGO_SHIP_FISH.name } : {}),
+          name: isCargo ? cargoName : ((shipLevel >= 1 && shipLevel <= 30) ? spec.name : (s.name || spec.name)),
+          level: normalizedLevel,
           hook: s.hook || spec.hook,
-          cargo: isCargo ? (typeof s.cargo === 'number' && s.cargo > 0 ? s.cargo : 30000) : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.cargo : (s.cargo || getShipCapacity(shipLevel))),
-          heart: s.heart !== undefined ? s.heart : (isCargo ? 30000 : spec.heart),
-          durationStr: isCargo ? (s.durationStr || '1س') : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.durationStr : (s.durationStr || spec.durationStr)),
-          power: s.power || spec.power,
-          armor: s.armor || spec.armor,
-          fishTypes: isCargo ? (Array.isArray(s.fishTypes) && s.fishTypes.length > 0 ? s.fishTypes : ['أبو الشص', 'أخطبوط']) : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.fishTypes : (s.fishTypes || spec.fishTypes)),
-          imgEmoji: s.imgEmoji || spec.emoji,
+          cargo: isCargo ? (typeof s.cargo === 'number' && s.cargo >= 30000 ? s.cargo : (cargoSpec?.cargo || 30000)) : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.cargo : (s.cargo || getShipCapacity(shipLevel))),
+          heart: s.heart !== undefined ? s.heart : (isCargo ? (cargoSpec?.cargo || 30000) : spec.heart),
+          durationStr: isCargo ? (cargoSpec?.durationStr || '1س') : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.durationStr : (s.durationStr || spec.durationStr)),
+          power: isCargo ? Math.max(Number(s.power) || 0, cargoSpec?.power || 1200) : (s.power || spec.power),
+          armor: isCargo ? Math.max(Number(s.armor) || 0, cargoSpec?.armor || 1200) : (s.armor || spec.armor),
+          fishTypes: isCargo ? [CARGO_SHIP_FISH.name] : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.fishTypes : (s.fishTypes || spec.fishTypes)),
+          imgEmoji: s.imgEmoji || (isCargo ? '🚢' : spec.emoji),
           exists: s.exists !== false
         }, false);
       });
@@ -9829,20 +9895,25 @@ export default function App() {
 
     const baseCapacity = getShipBaseCapacity(selectedShip);
     const fullCapacity = isLuckActive ? baseCapacity * 2 : baseCapacity;
-    const shipFishTypes = selectedShip.fishTypes && selectedShip.fishTypes.length > 0 
-      ? selectedShip.fishTypes 
-      : ['السردين'];
+    const isCargo = isCargoShipRecord(selectedShip);
+    const shipFishTypes = isCargo
+      ? [CARGO_SHIP_FISH.name]
+      : (selectedShip.fishTypes && selectedShip.fishTypes.length > 0
+          ? selectedShip.fishTypes
+          : ['السردين']);
 
     // 🧭 مرشد السفينة: يركز ويتوقع نوع سمك محدد بدقة بنسبة 100%
     const defaultFish = shipFishTypes[shipFishTypes.length - 1] || 'السردين';
     const targetedFish = selectedShip.expectedFish && shipFishTypes.includes(selectedShip.expectedFish)
       ? selectedShip.expectedFish
       : defaultFish;
-    const randomFishName = isGuidedActive 
-      ? targetedFish 
-      : shipFishTypes[Math.floor(Math.random() * shipFishTypes.length)];
+    const randomFishName = isCargo
+      ? CARGO_SHIP_FISH.name
+      : (isGuidedActive
+          ? targetedFish
+          : shipFishTypes[Math.floor(Math.random() * shipFishTypes.length)]);
     
-    const fishInfo = getFishRewardForShip(randomFishName, selectedShip.level);
+    const fishInfo = getFishRewardForShip(randomFishName, isCargo ? undefined : selectedShip.level);
 
     // حساب نسبة الوقت المنقضي من الرحلة لإعطاء كمية صيد متناسبة بدون أي تسريع أو خصم جواهر
     const evalTime = typeof nowMs === 'number' ? nowMs : Date.now();
@@ -10228,19 +10299,24 @@ export default function App() {
       const isGuidedActive = shipCrew.includes('guide');
 
       const baseCapacity = getShipBaseCapacity(ship);
-      const shipFishTypes = ship.fishTypes && ship.fishTypes.length > 0
-        ? ship.fishTypes
-        : ['السردين'];
+      const isCargo = isCargoShipRecord(ship);
+      const shipFishTypes = isCargo
+        ? [CARGO_SHIP_FISH.name]
+        : (ship.fishTypes && ship.fishTypes.length > 0
+            ? ship.fishTypes
+            : ['السردين']);
 
       const defaultFish = shipFishTypes[shipFishTypes.length - 1] || 'السردين';
       const targetedFish = ship.expectedFish && shipFishTypes.includes(ship.expectedFish)
         ? ship.expectedFish
         : defaultFish;
-      const randomFishName = isGuidedActive
-        ? targetedFish
-        : shipFishTypes[0];
+      const randomFishName = isCargo
+        ? CARGO_SHIP_FISH.name
+        : (isGuidedActive
+            ? targetedFish
+            : shipFishTypes[0]);
 
-      const fishInfo = getFishRewardForShip(randomFishName, ship.level);
+      const fishInfo = getFishRewardForShip(randomFishName, isCargo ? undefined : ship.level);
 
       const singleCatchAmount = isLuckActive ? baseCapacity * 2 : baseCapacity;
 
@@ -10251,7 +10327,7 @@ export default function App() {
         remainingStorageSpace -= clampedShipFish;
         totalFittingFish += clampedShipFish;
         inventoryUpdates[fishInfo.fullName] = (inventoryUpdates[fishInfo.fullName] || 0) + clampedShipFish;
-        const pokedexId = resolvePokedexFishId(fishInfo.fullName, ship.level);
+        const pokedexId = resolvePokedexFishId(fishInfo.fullName, isCargo ? undefined : ship.level);
         if (pokedexId) {
           discoveredUpdates[pokedexId] = (discoveredUpdates[pokedexId] || 0) + clampedShipFish;
         }
@@ -16812,7 +16888,7 @@ export default function App() {
                       .map((spec) => {
                         const isSubmarineCard = spec.level === 32;
                         const ownedSubmarine = isSubmarineCard 
-                          ? (ships.find((s) => s.exists && s.level !== undefined && s.level >= 32 && s.level < 37) || ships.find((s) => s.exists && s.level !== undefined && s.level >= 32 && s.level <= 37))
+                          ? (ships.find((s) => s.exists && !s.isCargoShip && s.level !== undefined && s.level >= 32 && s.level < 37) || ships.find((s) => s.exists && !s.isCargoShip && s.level !== undefined && s.level >= 32 && s.level <= 37))
                           : null;
 
                         const currentLevel = ownedSubmarine ? (ownedSubmarine.level || 32) : spec.level;
@@ -16821,8 +16897,8 @@ export default function App() {
                           : spec;
 
                         const ownedCount = isSubmarineCard
-                          ? ships.filter((s) => s.exists && s.level !== undefined && s.level >= 32 && s.level <= 37).length
-                          : ships.filter(s => s.exists && s.level === spec.level).length;
+                          ? ships.filter((s) => s.exists && !s.isCargoShip && s.level !== undefined && s.level >= 32 && s.level <= 37).length
+                          : ships.filter(s => s.exists && !s.isCargoShip && s.level === spec.level).length;
                         const isEpicOrLegendary = spec.level >= 18;
                         const isLocked = isSubmarineCard ? (shipTowerLevel < 30) : (spec.level > 1 && spec.level > shipTowerLevel);
 
@@ -22622,12 +22698,13 @@ export default function App() {
               {/* Fish List */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '54vh', overflowY: 'auto', paddingLeft: '4px' }}>
                 {shipFishes.map((fishName, idx) => {
-                  const subFishInfo = getSubmarineFishInfo(typeof targetShip.level === 'number' ? targetShip.level : undefined);
+                  const targetIsCargo = isCargoShipRecord(targetShip);
+                  const subFishInfo = targetIsCargo ? null : getSubmarineFishInfo(typeof targetShip.level === 'number' ? targetShip.level : undefined);
                   const isSelected = currentTarget === fishName;
                   const emoji = subFishInfo?.emoji || getFishEmoji(fishName);
                   const priceLabel = subFishInfo
                     ? subFishInfo.priceLabel
-                    : `${getFishUnitPrice(fishName, typeof targetShip.level === 'number' ? targetShip.level : undefined)}`;
+                    : `${getFishUnitPrice(fishName, targetIsCargo ? undefined : (typeof targetShip.level === 'number' ? targetShip.level : undefined))}`;
 
                   return (
                     <div
@@ -22653,7 +22730,7 @@ export default function App() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                        {(subFishInfo?.image || getFishImageUrl(fishName, typeof targetShip.level === 'number' ? targetShip.level : undefined)) ? (
+                        {(subFishInfo?.image || getFishImageUrl(fishName, targetIsCargo ? undefined : (typeof targetShip.level === 'number' ? targetShip.level : undefined))) ? (
                           <div
                             style={{
                               width: '150px',
@@ -23079,12 +23156,15 @@ export default function App() {
       {shipDetailsModalShipId && (() => {
         const detailShip = ships.find(s => s.id === shipDetailsModalShipId);
         if (!detailShip) return null;
+        const detailIsCargo = isCargoShipRecord(detailShip);
         const shipLvl = typeof detailShip.level === 'number' ? detailShip.level : 0;
         const shipSpec = SHOP_SHIPS.find(sp => sp.level === shipLvl);
         const maxH = getShipMaxHeart(detailShip);
         const curH = typeof detailShip.heart === 'number' ? Math.max(0, Math.min(detailShip.heart, maxH)) : maxH;
-        const subFishInfo = getSubmarineFishInfo(shipLvl);
-        const fishList = detailShip.fishTypes && detailShip.fishTypes.length > 0 ? detailShip.fishTypes : (shipSpec?.fishTypes || ['سردين']);
+        const subFishInfo = detailIsCargo ? null : getSubmarineFishInfo(shipLvl);
+        const fishList = detailIsCargo
+          ? [CARGO_SHIP_FISH.name]
+          : (detailShip.fishTypes && detailShip.fishTypes.length > 0 ? detailShip.fishTypes : (shipSpec?.fishTypes || ['سردين']));
         const hasGH = Boolean(detailShip.assignedCrew?.some(c => c === 'golden_hunter' || c === 'gold_fisher'));
         const hasGuide = Boolean(detailShip.assignedCrew?.includes('guide'));
         const hasLuck = Boolean(detailShip.assignedCrew?.includes('luck'));
@@ -23116,7 +23196,9 @@ export default function App() {
                       {detailShip.name}
                     </h3>
                     <div className="text-[19px] sm:text-[21px] font-extrabold text-amber-300 mt-0.5">
-                      {shipLvl >= 32
+                      {detailIsCargo
+                        ? '🚢 سفينة شحن أسطورية'
+                        : shipLvl >= 32
                         ? `غواصة الأعماق (${getSubmarineDisplayTier(shipLvl)})`
                         : `المستوى ${shipLvl}`}
                     </div>
@@ -23179,10 +23261,10 @@ export default function App() {
                   </div>
                   <div className="flex flex-wrap gap-3">
                     {fishList.map((fName, idx) => {
-                      const fImg = subFishInfo?.image || getFishImageUrl(fName, shipLvl);
+                      const fImg = subFishInfo?.image || getFishImageUrl(fName, detailIsCargo ? undefined : shipLvl);
                       const unitP = subFishInfo
                         ? subFishInfo.minPrice
-                        : getFishUnitPrice(fName, shipLvl);
+                        : getFishUnitPrice(fName, detailIsCargo ? undefined : shipLvl);
                       const fPrice = subFishInfo
                         ? subFishInfo.priceLabel
                         : `${unitP} ذهب`;

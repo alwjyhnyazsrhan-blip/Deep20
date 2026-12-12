@@ -582,25 +582,32 @@ export default function ShipWarehouse({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             {activeShips.map((ship) => {
+              const isCargo = Boolean(ship.isCargoShip) || (typeof ship.customImage === 'string' && ship.customImage.includes('/assets/aistudio/ship-'));
               const speedL = ship.speedLevel || 1;
               const capL = ship.capacityLevel || 1;
               const defL = ship.defenseLevel || 1;
               const spec = SHOP_SHIPS.find((s) => s.level === ship.level) || SHOP_SHIPS[0];
-              const shipData = getShipDataByLevel(ship.level || 1);
+              const shipData = isCargo ? null : getShipDataByLevel(ship.level || 1);
 
-              const baseCargo = shipData?.storageCapacity || spec.cargo;
-              const totalCargo = Math.round(baseCargo * (1 + (capL - 1) * 0.15));
+              const baseCargo = isCargo ? (typeof ship.cargo === 'number' && ship.cargo > 0 ? ship.cargo : 30000) : (shipData?.storageCapacity || spec.cargo);
+              const totalCargo = isCargo ? baseCargo : Math.round(baseCargo * (1 + (capL - 1) * 0.15));
               const luckyCargo = totalCargo * 2;
+              const displayDurabilityBase = isCargo ? (ship.maxHeart || baseCargo) : spec.heart;
+              const displayDurabilityTotal = isCargo ? displayDurabilityBase : (spec.heart + (defL - 1) * 100);
+              const displayPower = isCargo ? (ship.power || 1200) : (spec.power + (defL - 1) * 4);
+              const displayFishTypes = isCargo
+                ? (ship.fishTypes && ship.fishTypes.length > 0 ? ship.fishTypes : ['سمكة الوحش العملاق'])
+                : (spec.fishTypes || []);
 
               return (
                 <div
                   key={ship.id}
                   style={{
                     background: '#150d06',
-                    border: '2px solid #ca8a04',
+                    border: isCargo ? '2px solid #a855f7' : '2px solid #ca8a04',
                     borderRadius: '16px',
                     padding: '18px',
-                    boxShadow: '0 12px 28px rgba(0,0,0,0.8)',
+                    boxShadow: isCargo ? '0 12px 28px rgba(0,0,0,0.85), 0 0 18px rgba(168,85,247,0.32)' : '0 12px 28px rgba(0,0,0,0.8)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '16px',
@@ -610,9 +617,13 @@ export default function ShipWarehouse({
                   {/* Card Title */}
                   <div style={{ borderBottom: '1px solid #3a200e', paddingBottom: '12px' }}>
                     <h4 style={{ color: '#facc15', fontSize: '24px', fontWeight: '900', margin: '0', textShadow: '0 2px 4px rgba(0,0,0,0.7)' }}>
-                      ⚓ {shipData?.name || ship.name}
+                      {isCargo ? '🚢' : '⚓'} {isCargo ? (ship.name || 'سفينة الشحن') : (shipData?.name || ship.name)}
                     </h4>
-                    {shipData?.description && (
+                    {isCargo ? (
+                      <p style={{ color: '#e9d5ff', fontSize: '16.5px', fontWeight: '700', lineHeight: '1.6', margin: '6px 0 0 0' }}>
+                        سفينة شحن أسطورية تصطاد سمكة الوحش العملاق بسعة 30,000 سمكة (60,000 مع الحظ) وتجمع 720,000 سمكة في 24 ساعة.
+                      </p>
+                    ) : shipData?.description && (
                       <p style={{ color: '#f1f5f9', fontSize: '16.5px', fontWeight: '600', lineHeight: '1.6', margin: '6px 0 0 0' }}>
                         {shipData.description}
                       </p>
@@ -638,7 +649,7 @@ export default function ShipWarehouse({
                     backgroundPosition: 'center',
                   }}>
                     <div style={{ position: 'relative', zIndex: 2, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <ShipImage level={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1} width={280} plain={true} fill={true} />
+                      <ShipImage level={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1} width={280} plain={true} fill={true} customImage={ship.customImage} />
                       {ship.assignedCrew && ship.assignedCrew.length > 0 && (
                         <ShipCrewMember assignedCrew={ship.assignedCrew} shipLevel={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1} />
                       )}
@@ -648,15 +659,15 @@ export default function ShipWarehouse({
                   {/* Current Level Badge, Fishing Timer & Assigned Crew below image */}
                   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <span style={{
-                      background: 'rgba(202, 138, 4, 0.22)',
-                      border: '1.5px solid #ca8a04',
-                      color: '#facc15',
+                      background: isCargo ? 'rgba(168, 85, 247, 0.25)' : 'rgba(202, 138, 4, 0.22)',
+                      border: isCargo ? '1.5px solid #c084fc' : '1.5px solid #ca8a04',
+                      color: isCargo ? '#f3e8ff' : '#facc15',
                       borderRadius: '10px',
                       padding: '6px 18px',
                       fontSize: '16.5px',
                       fontWeight: '900',
                     }}>
-                      المستوى الحالي: {ship.level}
+                      {isCargo ? '🚢 سفينة شحن أسطورية' : `المستوى الحالي: ${ship.level}`}
                     </span>
 
                     {(() => {
@@ -797,8 +808,8 @@ export default function ShipWarehouse({
                         <div>
                           <div style={{ color: '#f1f5f9', fontSize: '15.5px', fontWeight: '700' }}>قوة التحمل</div>
                           <div style={{ color: '#34d399', fontWeight: '900', fontSize: '18.5px', marginTop: '2px' }}>
-                            {(spec.heart + (defL - 1) * 100).toLocaleString('en-US')}{' '}
-                            <span style={{ color: '#e2e8f0', fontSize: '14.5px', fontWeight: '600' }}>(أساسي: {spec.heart.toLocaleString('en-US')})</span>
+                            {displayDurabilityTotal.toLocaleString('en-US')}{' '}
+                            <span style={{ color: '#e2e8f0', fontSize: '14.5px', fontWeight: '600' }}>(أساسي: {displayDurabilityBase.toLocaleString('en-US')})</span>
                           </div>
                         </div>
                       </div>
@@ -823,7 +834,9 @@ export default function ShipWarehouse({
                         <div>
                           <div style={{ color: '#f1f5f9', fontSize: '15.5px', fontWeight: '700' }}>معدل الصيد</div>
                           <div style={{ color: '#38bdf8', fontWeight: '900', fontSize: '17.5px', marginTop: '2px' }}>
-                            {shipData ? `${shipData.withoutCrewFill} (بدون طاقم) / ${shipData.sailor} (بحار)` : `${spec.hook.toLocaleString('en-US')} سمكة`}
+                            {isCargo
+                              ? '30,000 / ساعة (60,000 مع الحظ)'
+                              : shipData ? `${shipData.withoutCrewFill} (بدون طاقم) / ${shipData.sailor} (بحار)` : `${spec.hook.toLocaleString('en-US')} سمكة`}
                           </div>
                         </div>
                       </div>
@@ -833,12 +846,28 @@ export default function ShipWarehouse({
                         <span style={{ fontSize: '26px' }}>⚔️</span>
                         <div>
                           <div style={{ color: '#f1f5f9', fontSize: '15.5px', fontWeight: '700' }}>قوة تدمير السفن</div>
-                          <div style={{ color: '#f87171', fontWeight: '900', fontSize: '18.5px', marginTop: '2px' }}>{(spec.power + (defL - 1) * 4).toLocaleString('en-US')}</div>
+                          <div style={{ color: '#f87171', fontWeight: '900', fontSize: '18.5px', marginTop: '2px' }}>{displayPower.toLocaleString('en-US')}</div>
                         </div>
                       </div>
 
                       {/* Stat 5: Fill timings breakdown */}
-                      {shipData && (
+                      {isCargo ? (
+                        <div style={{ background: '#1c1007', border: '1px solid #4a2a12', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px', gridColumn: '1 / -1' }}>
+                          <div style={{ color: '#facc15', fontSize: '17px', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span>⏱️</span> عائد الصيد خلال 24 ساعة:
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                            <div style={{ background: 'rgba(0,0,0,0.4)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(56,189,248,0.25)' }}>
+                              <div style={{ fontSize: '15px', color: '#f1f5f9', fontWeight: '600' }}>بدون الحظ (24 ساعة):</div>
+                              <div style={{ fontSize: '17.5px', color: '#7dd3fc', fontWeight: '900', marginTop: '2px' }}>720,000 سمكة (10,080,000 🪙)</div>
+                            </div>
+                            <div style={{ background: 'rgba(0,0,0,0.4)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(52,211,153,0.3)' }}>
+                              <div style={{ fontSize: '15px', color: '#f1f5f9', fontWeight: '600' }}>مع الحظ (24 ساعة):</div>
+                              <div style={{ fontSize: '17.5px', color: '#6ee7b7', fontWeight: '900', marginTop: '2px' }}>1,440,000 سمكة (20,160,000 🪙)</div>
+                            </div>
+                          </div>
+                        </div>
+                      ) : shipData && (
                         <div style={{ background: '#1c1007', border: '1px solid #4a2a12', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px', gridColumn: '1 / -1' }}>
                           <div style={{ color: '#facc15', fontSize: '17px', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <span>⏱️</span> توقيتات رحلة الصيد والامتلاء:
@@ -871,19 +900,20 @@ export default function ShipWarehouse({
                           <span>أنواع السمك وأسعارها</span>
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px', width: '100%' }}>
-                          {spec.fishTypes && spec.fishTypes.map((fishName: string, fIdx: number) => {
-                            const subFishInfo = getSubmarineFishInfo(spec.level);
+                          {displayFishTypes.map((fishName: string, fIdx: number) => {
+                            const subFishInfo = isCargo ? null : getSubmarineFishInfo(spec.level);
                             const fPriceLabel = subFishInfo
                               ? subFishInfo.priceLabel
-                              : getFishUnitPrice(fishName, spec.level);
+                              : getFishUnitPrice(fishName, isCargo ? undefined : spec.level);
                             const fEmoji = subFishInfo?.emoji || getFishEmoji(fishName);
-                            const fImg = subFishInfo?.image || getFishImageUrl(fishName, spec.level);
+                            const fImg = subFishInfo?.image || getFishImageUrl(fishName, isCargo ? undefined : spec.level);
+                            const isGiantMonsterFish = fishName.includes('الوحش العملاق');
                             return (
                               <div
                                 key={fIdx}
                                 style={{
                                   background: 'linear-gradient(180deg, rgba(14, 116, 144, 0.25) 0%, rgba(15, 23, 42, 0.96) 100%)',
-                                  border: '1.5px solid rgba(56, 189, 248, 0.45)',
+                                  border: isGiantMonsterFish ? '1.5px solid #facc15' : '1.5px solid rgba(56, 189, 248, 0.45)',
                                   borderRadius: '12px',
                                   padding: '12px 10px',
                                   display: 'flex',
@@ -900,7 +930,9 @@ export default function ShipWarehouse({
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    background: 'radial-gradient(circle, rgba(56,189,248,0.22) 0%, rgba(2,6,23,0.45) 78%)',
+                                    background: isGiantMonsterFish
+                                      ? 'radial-gradient(circle, rgba(250,204,21,0.22) 0%, rgba(2,6,23,0.55) 78%)'
+                                      : 'radial-gradient(circle, rgba(56,189,248,0.22) 0%, rgba(2,6,23,0.45) 78%)',
                                     borderRadius: '8px',
                                     padding: '4px'
                                   }}
@@ -917,7 +949,9 @@ export default function ShipWarehouse({
                                         width: '132px',
                                         height: '78px',
                                         objectFit: 'contain',
-                                        filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.92)) drop-shadow(0 0 6px rgba(186,230,253,0.35)) contrast(1.08) saturate(1.1)'
+                                        filter: isGiantMonsterFish
+                                          ? 'drop-shadow(0 4px 10px rgba(0,0,0,0.92)) drop-shadow(0 0 8px rgba(250,204,21,0.38))'
+                                          : 'drop-shadow(0 4px 10px rgba(0,0,0,0.92)) drop-shadow(0 0 6px rgba(186,230,253,0.35)) contrast(1.08) saturate(1.1)'
                                       }}
                                     />
                                   ) : (
@@ -941,9 +975,9 @@ export default function ShipWarehouse({
 
 
                    {/* Action / Sell Row */}
-                  {(ship.level ?? 1) > 1 && (
+                  {!isCargo && (ship.level ?? 1) > 1 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', borderTop: '1px solid #3a200e', paddingTop: '10px' }}>
-                      {(ship.level ?? 0) >= 32 && (ship.level ?? 0) < 37 ? (
+                      {!isCargo && (ship.level ?? 0) >= 32 && (ship.level ?? 0) < 37 ? (
                         <button
                           onClick={() => {
                             setUpgradeSubmarineShipId(ship.id);
@@ -1051,8 +1085,8 @@ export default function ShipWarehouse({
           {SHOP_SHIPS.filter(spec => spec.level < 33).map((spec) => {
             const isSubmarineCard = spec.level === 32;
             const ownedSubmarine = isSubmarineCard 
-              ? (ships.find((s) => s.exists && s.level !== undefined && s.level >= 32 && s.level < 37) ||
-                 ships.find((s) => s.exists && s.level !== undefined && s.level >= 32 && s.level <= 37))
+              ? (ships.find((s) => s.exists && !s.isCargoShip && s.level !== undefined && s.level >= 32 && s.level < 37) ||
+                 ships.find((s) => s.exists && !s.isCargoShip && s.level !== undefined && s.level >= 32 && s.level <= 37))
               : null;
 
             const currentLevel = ownedSubmarine ? (ownedSubmarine.level || 32) : spec.level;
@@ -1065,8 +1099,8 @@ export default function ShipWarehouse({
               ? shipTowerLevel < 30
               : (spec.level > 1 && spec.level > shipTowerLevel);
             const ownedCount = isSubmarineCard
-              ? ships.filter((s) => s.exists && s.level !== undefined && s.level >= 32 && s.level <= 37).length
-              : ships.filter((s) => s.exists && s.level === spec.level).length;
+              ? ships.filter((s) => s.exists && !s.isCargoShip && s.level !== undefined && s.level >= 32 && s.level <= 37).length
+              : ships.filter((s) => s.exists && !s.isCargoShip && s.level === spec.level).length;
             const isOwned = ownedCount > 0;
             const isMaxOwned = ownedCount >= 3;
 

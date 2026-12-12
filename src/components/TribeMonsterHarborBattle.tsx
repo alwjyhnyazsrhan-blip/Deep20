@@ -1179,6 +1179,7 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
               width={240}
               plain={true}
               fill={true}
+              customImage={selectedShip.customImage}
             />
             {isShipDestroyed && (
               <>

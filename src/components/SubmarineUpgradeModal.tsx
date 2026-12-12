@@ -36,7 +36,7 @@ export const SubmarineUpgradeModal: React.FC<SubmarineUpgradeModalProps> = ({
   onClose,
 }) => {
   const ownedSubmarines = useMemo(
-    () => ships.filter((s) => s.exists && typeof s.level === 'number' && s.level >= 32 && s.level <= 37),
+    () => ships.filter((s) => s.exists && !s.isCargoShip && typeof s.level === 'number' && s.level >= 32 && s.level <= 37),
     [ships]
   );
 

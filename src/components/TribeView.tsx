@@ -4735,7 +4735,7 @@ export default function TribeView({
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
                                   <div style={{ width: '70px', height: '66px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                    <ShipImage level={typeof norm.level === 'number' ? norm.level : 1} width={70} plain />
+                                    <ShipImage level={typeof norm.level === 'number' ? norm.level : 1} width={70} plain customImage={norm.customImage} />
                                   </div>
                                   <div style={{ minWidth: 0 }}>
                                     <div style={{ fontSize: '22px', fontWeight: '900', color: '#ffffff' }}>

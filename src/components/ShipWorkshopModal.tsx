@@ -193,7 +193,7 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
                 {/* Boat Silhouette / Render */}
                 <div className="w-[106px] h-[70px] sm:w-[124px] sm:h-[88px] flex-shrink-0 flex items-center justify-center overflow-hidden">
                   {activeShip.level && activeShip.level > 0 ? (
-                    <ShipImage level={activeShip.level} width={110} plain={true} fill={true} />
+                    <ShipImage level={activeShip.level} width={110} plain={true} fill={true} customImage={activeShip.customImage} />
                   ) : (
                     <img 
                       src="/assets/workshop_boat_crop.png" 

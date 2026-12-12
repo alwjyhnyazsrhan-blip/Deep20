@@ -1236,6 +1236,10 @@ export const FISH_REWARD_DATA: Record<string, FishRewardItem> = {
   'سييطي عميق': { fullName: 'سبيطي عميق 🐠', valPerFish: 13, emoji: '🐠', image: '/fish/deep_subaity.png' },
   'أبو الشص': { fullName: 'أبو الشص 🏮', valPerFish: 14, emoji: '🏮', image: '/fish/angler_abushas.png' },
 
+  // سمكة سفن الشحن الحصرية
+  'سمكة الوحش العملاق': { fullName: 'سمكة الوحش العملاق', valPerFish: 14, emoji: '🦁', image: '/assets/aistudio/giant_monster_fish_transparent.png' },
+  'الوحش العملاق': { fullName: 'سمكة الوحش العملاق', valPerFish: 14, emoji: '🦁', image: '/assets/aistudio/giant_monster_fish_transparent.png' },
+
   // المستوى 14
   'أخطبوط': { fullName: 'أخطبوط 🐙', valPerFish: 14, emoji: '🐙', image: '/fish/octopus.png' },
   'الأخطبوط': { fullName: 'أخطبوط 🐙', valPerFish: 14, emoji: '🐙', image: '/fish/octopus.png' },
@@ -1406,6 +1410,9 @@ const LOW_LEVEL_SHARED_FISH: Record<string, { valPerFish: number; fullName: stri
 export const getFishRewardForShip = (fishName: string, shipLevel?: number): FishRewardItem => {
   const trimmed = (fishName || '').trim();
   const noAl = trimmed.replace(/^ال/, '').trim();
+  if (trimmed.includes('الوحش العملاق')) {
+    return FISH_REWARD_DATA['سمكة الوحش العملاق'];
+  }
   if (typeof shipLevel === 'number' && shipLevel >= 32) {
     return rollSubmarineFishCatch(shipLevel);
   }
@@ -1422,11 +1429,14 @@ export const getFishRewardForShip = (fishName: string, shipLevel?: number): Fish
 };
 
 export const getFishUnitPrice = (fishName: string, shipLevel?: number): number => {
+  const trimmed = (fishName || '').trim();
+  if (trimmed.includes('الوحش العملاق')) {
+    return FISH_REWARD_DATA['سمكة الوحش العملاق'].valPerFish;
+  }
   if (typeof shipLevel === 'number' && shipLevel >= 32) {
     const subInfo = getSubmarineFishInfo(shipLevel);
     if (subInfo) return subInfo.minPrice;
   }
-  const trimmed = (fishName || '').trim();
   const noAl = trimmed.replace(/^ال/, '').trim();
   if (typeof shipLevel === 'number' && shipLevel >= 1 && shipLevel <= 10 && LOW_LEVEL_SHARED_FISH[noAl]) {
     return LOW_LEVEL_SHARED_FISH[noAl].valPerFish;
@@ -1438,6 +1448,9 @@ export const getFishUnitPrice = (fishName: string, shipLevel?: number): number =
 export const getFishImageUrl = (fishName?: string, shipLevel?: number): string | undefined => {
   if (!fishName) return undefined;
   const trimmed = fishName.trim();
+  if (trimmed.includes('الوحش العملاق')) {
+    return FISH_REWARD_DATA['سمكة الوحش العملاق'].image;
+  }
   const inlinePriceMatch = trimmed.match(/\((\d+)\s*🪙?\)/);
   const inlinePrice = inlinePriceMatch ? Number(inlinePriceMatch[1]) : undefined;
   const stripped = trimmed
@@ -1582,11 +1595,31 @@ export const FLEET_POKEDEX_CATALOG: FleetPokedexFish[] = (() => {
     }
   }
 
+  // سمكة سفن الشحن الحصرية
+  entries.push({
+    id: 'giant_monster_fish',
+    name: 'سمكة الوحش العملاق',
+    shipName: 'سفن الشحن الأسطورية',
+    rarity: 'legendary',
+    rarityLabel: 'حصري لسفن الشحن',
+    rarityColor: '#facc15',
+    bgGradient: 'linear-gradient(135deg, #27272a, #09090b)',
+    priceGold: 14,
+    minLevel: 1,
+    habitat: 'أسطول سفن الشحن الخاصة',
+    emoji: '🦁',
+    image: '/assets/aistudio/giant_monster_fish_transparent.png',
+    description: 'سمكة الوحش العملاق الحصرية التي تصطادها سفن الشحن بسعر 14 للسمكة الواحدة وبسعة 30,000 سمكة (60,000 مع الحظ).',
+  });
+
   return entries;
 })();
 
 export const resolvePokedexFishId = (fishName?: string, shipLevel?: number): string | null => {
   if (!fishName) return null;
+  if (fishName.includes('الوحش العملاق')) {
+    return 'giant_monster_fish';
+  }
   const img = getFishImageUrl(fishName, shipLevel);
   if (img) {
     const byImg = FLEET_POKEDEX_CATALOG.find((entry) => entry.image === img);

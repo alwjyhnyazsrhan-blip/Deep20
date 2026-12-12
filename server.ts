@@ -184,6 +184,13 @@ async function startServer() {
         });
       }
 
+      if (pkg.price <= 0) {
+        return res.status(400).json({
+          success: false,
+          error: "هذه الباقة مجانية ويمكن استلامها مباشرة من المتجر دون دفع.",
+        });
+      }
+
       const amountHalalas = Math.round(pkg.price * 100);
       const orderId = `ord_${crypto.randomUUID()}`;
       const origin = resolveSafeOrigin(req);
