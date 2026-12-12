@@ -15212,7 +15212,7 @@ export default function App() {
                               title={`جاري تنفيذ سرقة ضد @${ship.stealTargetName || 'قبطان'} — اضغط لإيقاف السرقة أو الاستمرار`}
                               className="cursor-pointer hover:scale-105 transition-transform absolute left-1/2 flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-black border-2 shadow-lg whitespace-nowrap z-35 bg-gradient-to-r from-amber-600 to-orange-600 text-white border-amber-200 shadow-amber-500/50 animate-pulse"
                               style={{
-                                bottom: getShipFishingTimerState(ship, timerNow).isFishing ? 'calc(100% + 12px)' : 'calc(100% - 46px)',
+                                bottom: getShipFishingTimerState(ship, timerNow).isFishing ? 'calc(100% + 50px)' : 'calc(100% - 8px)',
                                 transform: `translateX(-50%) scaleX(${ship.scaleX < 0 ? -1 : 1})`,
                               }}
                             >
@@ -15249,7 +15249,7 @@ export default function App() {
                                   : 'bg-amber-950/95 text-amber-200 border-amber-400/90 shadow-amber-500/40 animate-pulse'
                               }`}
                               style={{
-                                bottom: getShipFishingTimerState(ship, timerNow).isFishing ? 'calc(100% - 48px)' : 'calc(100% - 82px)',
+                                bottom: getShipFishingTimerState(ship, timerNow).isFishing ? 'calc(100% - 10px)' : 'calc(100% - 44px)',
                                 transform: `translateX(-50%) scaleX(${ship.scaleX < 0 ? -1 : 1})`,
                               }}
                             >
@@ -15287,9 +15287,9 @@ export default function App() {
                                   const hasGH = ship.assignedCrew.includes('golden_hunter') || ship.assignedCrew.includes('gold_fisher');
                                   const fishingActive = getShipFishingTimerState(ship, timerNow).isFishing;
                                   if (hasGH) {
-                                    return fishingActive ? 'calc(100% - 20px)' : 'calc(100% - 54px)';
+                                    return fishingActive ? 'calc(100% + 18px)' : 'calc(100% - 16px)';
                                   }
-                                  return fishingActive ? 'calc(100% - 48px)' : 'calc(100% - 82px)';
+                                  return fishingActive ? 'calc(100% - 10px)' : 'calc(100% - 44px)';
                                 })(),
                                 transform: `translateX(-50%) scaleX(${ship.scaleX < 0 ? -1 : 1})`,
                               }}
@@ -15417,7 +15417,7 @@ export default function App() {
                             ? 0
                             : (curH >= maxH ? 100 : Math.max(1, Math.min(99, Math.round((curH / maxH) * 100))));
 
-                          const bottomOffset = 'calc(100% - 116px)';
+                          const bottomOffset = 'calc(100% - 78px)';
 
                           let fishingPct = 0;
                           if (!isShipDestroyed && ship.status === 'fishing') {
@@ -19232,7 +19232,7 @@ export default function App() {
                             maxHeart={maxHeart}
                             isDestroyed={isShipDestroyed}
                             scaleX={shipScaleX}
-                            bottomOffset="calc(100% - 116px)"
+                            bottomOffset="calc(100% - 78px)"
                           />
                         );
                       })()}
@@ -19284,7 +19284,7 @@ export default function App() {
                       {/* Floating Name Overlay */}
                       <span style={{
                         position: 'absolute',
-                        bottom: 'calc(100% - 80px)',
+                        bottom: 'calc(100% - 42px)',
                         left: '50%',
                         transform: `translateX(-50%) scaleX(${shipScaleX < 0 ? -1 : 1})`, // Keep text readable even when ship is flipped left
                         background: 'rgba(15, 10, 5, 0.95)',
