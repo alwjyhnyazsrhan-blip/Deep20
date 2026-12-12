@@ -18,7 +18,7 @@ interface TopBarHudProps {
   isOnline: boolean;
   onOpenProfile: () => void;
   onOpenShop: () => void;
-  onOpenFishStorage: () => void;
+  onOpenFishStorage?: () => void;
   onOpenWarLog: () => void;
   onClickShipSlot: (shipId?: string) => void;
   onClickOfflineBanner: () => void;
@@ -434,23 +434,25 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
           }}
         />
 
-        <button
-          type="button"
-          onClick={onOpenFishStorage}
-          title="سجل أنواع سمك ملوك الأعماق"
-          aria-label="سجل أنواع سمك ملوك الأعماق"
-          style={{
-            position: 'absolute',
-            left: '72.5%',
-            top: '62%',
-            width: '26%',
-            height: '28%',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer',
-            zIndex: 4,
-          }}
-        />
+        {onOpenFishStorage && (
+          <button
+            type="button"
+            onClick={onOpenFishStorage}
+            title={`الأسماك المكتشفة: ${formattedFish}`}
+            aria-label={`الأسماك المكتشفة: ${formattedFish}`}
+            style={{
+              position: 'absolute',
+              left: '72.5%',
+              top: '62%',
+              width: '26%',
+              height: '28%',
+              background: 'transparent',
+              border: 'none',
+              cursor: 'pointer',
+              zIndex: 4,
+            }}
+          />
+        )}
       </div>
 
       {/* Floating Right-Side Alerts Tile ("التنبيهات") */}
