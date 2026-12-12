@@ -278,7 +278,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }}
     >
       {/* Top Illustrated Ocean & Crowned Shark Banner */}
-      <div className="relative w-full shrink-0">
+      <div className="relative mx-auto w-full max-w-[924px] shrink-0">
         <img
           src="/assets/aistudio/settings_hero_top.jpg"
           alt="ملوك الأعماق"
@@ -305,10 +305,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* Main Content Container */}
-      <div dir="rtl" className="relative z-10 mx-auto flex w-full max-w-[972px] flex-1 flex-col px-6 pb-4">
+      <div dir="rtl" className="relative z-10 mx-auto flex w-full max-w-[924px] flex-1 flex-col px-6 pb-3">
         {/* Ornate Navy & Gold Settings Frame */}
         <div
-          className="relative -mt-4 flex w-full flex-col rounded-[36px] border-[4.5px] border-[#EAB84B] px-7 pt-14 pb-9"
+          className="relative -mt-4 flex w-full flex-col rounded-[34px] border-[4px] border-[#EAB84B] px-6 pt-13 pb-8"
           style={{
             background:
               'linear-gradient(180deg, rgba(7,34,69,0.97) 0%, rgba(4,24,52,0.98) 55%, rgba(3,18,40,0.99) 100%)',
@@ -319,25 +319,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* Decorative Gold Corner Ornaments */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-[-6px] right-[-6px] h-8 w-8 rounded-tr-[24px] border-t-[6px] border-r-[6px] border-[#FDE047]"
+            className="pointer-events-none absolute top-[-6px] right-[-6px] h-7 w-7 rounded-tr-[22px] border-t-[6px] border-r-[6px] border-[#FDE047]"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-[-6px] left-[-6px] h-8 w-8 rounded-tl-[24px] border-t-[6px] border-l-[6px] border-[#FDE047]"
+            className="pointer-events-none absolute top-[-6px] left-[-6px] h-7 w-7 rounded-tl-[22px] border-t-[6px] border-l-[6px] border-[#FDE047]"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-[-6px] right-[-6px] h-8 w-8 rounded-br-[24px] border-b-[6px] border-r-[6px] border-[#FDE047]"
+            className="pointer-events-none absolute bottom-[-6px] right-[-6px] h-7 w-7 rounded-br-[22px] border-b-[6px] border-r-[6px] border-[#FDE047]"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-[-6px] left-[-6px] h-8 w-8 rounded-bl-[24px] border-b-[6px] border-l-[6px] border-[#FDE047]"
+            className="pointer-events-none absolute bottom-[-6px] left-[-6px] h-7 w-7 rounded-bl-[22px] border-b-[6px] border-l-[6px] border-[#FDE047]"
           />
 
           {/* Overlapping Top Title Plaque: الإعدادات */}
           <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2">
             <div
-              className="flex h-[88px] min-w-[430px] items-center justify-center gap-4 rounded-full border-[4px] border-[#F4C44E] px-12"
+              className="flex h-[84px] min-w-[408px] items-center justify-center gap-3.5 rounded-full border-[4px] border-[#F4C44E] px-11"
               style={{
                 background:
                   'linear-gradient(180deg, #5A3E18 0%, #38250D 52%, #241707 100%)',
@@ -345,11 +345,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   '0 8px 22px rgba(0,0,0,0.78), inset 0 2px 0 rgba(254,240,138,0.55)',
               }}
             >
-              <span className="text-[44px] font-black tracking-wide text-[#FCD34D] drop-shadow-[0_3px_6px_rgba(0,0,0,0.9)]">
+              <span className="text-[42px] font-black tracking-wide text-[#FCD34D] drop-shadow-[0_3px_6px_rgba(0,0,0,0.9)]">
                 الإعدادات
               </span>
               <Settings
-                size={46}
+                size={44}
                 strokeWidth={2.5}
                 className="shrink-0 text-[#FBBF24] drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
               />
@@ -357,22 +357,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {/* ==================== SECTION 1: معلومات الحساب ==================== */}
-          <section className="mt-4 w-full">
+          <section className="mt-3.5 w-full">
             {/* Right-aligned ornate tab header */}
             <div className="flex justify-start">
               <div
-                className="relative z-10 -mb-[3px] inline-flex items-center gap-3.5 rounded-t-[24px] border-t-[3px] border-x-[3px] border-[#D9A73E] px-7 py-3"
+                className="relative z-10 -mb-[3px] inline-flex items-center gap-3 rounded-t-[22px] border-t-[3px] border-x-[3px] border-[#D9A73E] px-6 py-2.5"
                 style={{
                   background:
                     'linear-gradient(180deg, #0B2E59 0%, #061D3B 100%)',
                 }}
               >
                 <User
-                  size={38}
+                  size={36}
                   strokeWidth={2.5}
                   className="shrink-0 text-[#FACC15] fill-[#FACC15]/90"
                 />
-                <h2 className="m-0 text-[34px] font-black text-[#F8D062] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
+                <h2 className="m-0 text-[32px] font-black text-[#F8D062] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
                   معلومات الحساب
                 </h2>
               </div>
@@ -380,7 +380,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {/* Account Info Card */}
             <div
-              className="relative flex w-full items-center justify-between gap-6 rounded-b-[28px] rounded-tl-[28px] border-[3px] border-[#D9A73E] px-7 py-6"
+              className="relative flex w-full items-center justify-between gap-5 rounded-b-[26px] rounded-tl-[26px] border-[3px] border-[#D9A73E] px-6 py-5"
               style={{
                 background:
                   'linear-gradient(180deg, rgba(6,28,58,0.92) 0%, rgba(4,20,44,0.96) 100%)',
@@ -394,31 +394,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={handleCopyPlayerId}
                   title="اضغط لنسخ معرّف اللاعب"
-                  className="group flex w-full items-center justify-between gap-4 rounded-[18px] px-2 py-3 text-right transition-colors hover:bg-white/5 active:scale-[0.995] cursor-pointer"
+                  className="group flex w-full items-center justify-between gap-4 rounded-[16px] px-2 py-2.5 text-right transition-colors hover:bg-white/5 active:scale-[0.995] cursor-pointer"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-5">
-                    <div className="flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-[18px] bg-[#0B2D57] border-[2px] border-[#EAB84B]/60 text-[#FACC15]">
-                      <User size={40} strokeWidth={2.4} className="fill-[#FACC15]/85" />
+                  <div className="flex min-w-0 flex-1 items-center gap-4">
+                    <div className="flex h-[64px] w-[64px] shrink-0 items-center justify-center rounded-[16px] bg-[#0B2D57] border-[2px] border-[#EAB84B]/60 text-[#FACC15]">
+                      <User size={38} strokeWidth={2.4} className="fill-[#FACC15]/85" />
                     </div>
                     <div className="min-w-0 flex-1 text-right">
                       <div className="flex items-center gap-3">
-                        <span className="text-[31px] font-black leading-tight text-white">
+                        <span className="text-[29px] font-black leading-tight text-white">
                           معرّف اللاعب
                         </span>
-                        <span className="inline-flex items-center gap-1.5 text-[22px] font-extrabold text-[#FDE047] opacity-85 group-hover:opacity-100">
+                        <span className="inline-flex items-center gap-1.5 text-[21px] font-extrabold text-[#FDE047] opacity-85 group-hover:opacity-100">
                           {copiedId ? (
                             <>
-                              <Check size={24} strokeWidth={3} className="text-[#4ADE80]" />
+                              <Check size={23} strokeWidth={3} className="text-[#4ADE80]" />
                               <span className="text-[#4ADE80]">تم النسخ</span>
                             </>
                           ) : (
-                            <Copy size={22} strokeWidth={2.4} />
+                            <Copy size={21} strokeWidth={2.4} />
                           )}
                         </span>
                       </div>
                       <div
                         dir="ltr"
-                        className="mt-1.5 break-all text-right font-mono text-[27px] font-bold leading-snug tabular-nums text-[#E2F0FF] select-text"
+                        className="mt-1 break-all text-right font-mono text-[26px] font-bold leading-snug tabular-nums text-[#E2F0FF] select-text"
                       >
                         {resolvedPlayerId || '—'}
                       </div>
@@ -436,17 +436,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
 
                 {/* Row 2: البريد الإلكتروني */}
-                <div className="flex w-full items-center gap-5 px-2 py-3">
-                  <div className="flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-[18px] bg-[#0B2D57] border-[2px] border-[#EAB84B]/60 text-[#FACC15]">
-                    <Mail size={38} strokeWidth={2.4} />
+                <div className="flex w-full items-center gap-4 px-2 py-2.5">
+                  <div className="flex h-[64px] w-[64px] shrink-0 items-center justify-center rounded-[16px] bg-[#0B2D57] border-[2px] border-[#EAB84B]/60 text-[#FACC15]">
+                    <Mail size={36} strokeWidth={2.4} />
                   </div>
                   <div className="min-w-0 flex-1 text-right">
-                    <div className="text-[31px] font-black leading-tight text-white">
+                    <div className="text-[29px] font-black leading-tight text-white">
                       البريد الإلكتروني
                     </div>
                     <div
                       dir="ltr"
-                      className="mt-1.5 break-all text-right text-[28px] font-bold leading-snug text-[#E2F0FF] select-text"
+                      className="mt-1 break-all text-right text-[26px] font-bold leading-snug text-[#E2F0FF] select-text"
                     >
                       {resolvedEmail || 'غير مرتبط ببريد إلكتروني'}
                     </div>
@@ -460,29 +460,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   src="/assets/aistudio/settings_crown_shield.png"
                   alt="شعار القائد"
                   referrerPolicy="no-referrer"
-                  className="h-[192px] w-auto object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.8)]"
+                  className="h-[182px] w-auto object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.8)]"
                 />
               </div>
             </div>
           </section>
 
           {/* ==================== SECTION 2: اللغة والواجهة ==================== */}
-          <section ref={dropdownContainerRef} className="mt-7 w-full">
+          <section ref={dropdownContainerRef} className="mt-6 w-full">
             {/* Right-aligned ornate tab header */}
             <div className="flex justify-start">
               <div
-                className="relative z-10 -mb-[3px] inline-flex items-center gap-3.5 rounded-t-[24px] border-t-[3px] border-x-[3px] border-[#D9A73E] px-7 py-3"
+                className="relative z-10 -mb-[3px] inline-flex items-center gap-3 rounded-t-[22px] border-t-[3px] border-x-[3px] border-[#D9A73E] px-6 py-2.5"
                 style={{
                   background:
                     'linear-gradient(180deg, #0B2E59 0%, #061D3B 100%)',
                 }}
               >
                 <Palette
-                  size={38}
+                  size={36}
                   strokeWidth={2.4}
                   className="shrink-0 text-[#FACC15]"
                 />
-                <h2 className="m-0 text-[34px] font-black text-[#F8D062] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
+                <h2 className="m-0 text-[32px] font-black text-[#F8D062] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
                   اللغة والواجهة
                 </h2>
               </div>
@@ -490,7 +490,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {/* Language & Interface Box */}
             <div
-              className="flex w-full flex-col gap-5 rounded-b-[28px] rounded-tl-[28px] border-[3px] border-[#D9A73E] px-7 py-6"
+              className="flex w-full flex-col gap-4 rounded-b-[26px] rounded-tl-[26px] border-[3px] border-[#D9A73E] px-6 py-5"
               style={{
                 background:
                   'linear-gradient(180deg, rgba(6,28,58,0.92) 0%, rgba(4,20,44,0.96) 100%)',
@@ -498,10 +498,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }}
             >
               {/* Row 1: لغة اللعبة */}
-              <div className="flex items-center justify-between gap-6">
+              <div className="flex items-center justify-between gap-5">
                 <div className="flex items-center gap-4">
-                  <Globe size={44} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
-                  <span className="text-[34px] font-black text-white whitespace-nowrap">
+                  <Globe size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
+                  <span className="text-[32px] font-black text-white whitespace-nowrap">
                     لغة اللعبة
                   </span>
                 </div>
@@ -513,7 +513,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       setOpenDropdown((prev) => (prev === 'language' ? null : 'language'))
                     }
                     aria-expanded={openDropdown === 'language'}
-                    className="flex h-[82px] min-w-[360px] items-center justify-between rounded-full border-[3.5px] border-[#FEF08A] px-7 text-[33px] font-black text-[#1E1202] transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer"
+                    className="flex h-[78px] min-w-[342px] items-center justify-between rounded-full border-[3.5px] border-[#FEF08A] px-6 text-[31px] font-black text-[#1E1202] transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer"
                     style={{
                       background:
                         'linear-gradient(180deg, #FEF08A 0%, #FACC15 45%, #CA8A04 100%)',
@@ -523,7 +523,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     <span className="flex-1 text-center">{currentLanguageLabel}</span>
                     <ChevronDown
-                      size={36}
+                      size={34}
                       strokeWidth={3}
                       className={`shrink-0 text-[#1E1202] transition-transform duration-150 ${
                         openDropdown === 'language' ? 'rotate-180' : ''
@@ -532,7 +532,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
 
                   {openDropdown === 'language' && (
-                    <div className="absolute left-0 top-[92px] z-30 w-full overflow-hidden rounded-[22px] border-[3px] border-[#FACC15] bg-[#061C3A] shadow-[0_14px_34px_rgba(0,0,0,0.85)]">
+                    <div className="absolute left-0 top-[86px] z-30 w-full overflow-hidden rounded-[20px] border-[3px] border-[#FACC15] bg-[#061C3A] shadow-[0_14px_34px_rgba(0,0,0,0.85)]">
                       {LANGUAGE_OPTIONS.map((opt) => {
                         const isSelected = selectedLang === opt.value;
                         return (
@@ -540,14 +540,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             key={opt.value}
                             type="button"
                             onClick={() => handleSelectLanguage(opt.value)}
-                            className={`flex w-full items-center justify-between px-6 py-4 text-[30px] font-black transition-colors cursor-pointer ${
+                            className={`flex w-full items-center justify-between px-6 py-3.5 text-[28px] font-black transition-colors cursor-pointer ${
                               isSelected
                                 ? 'bg-[#EAB308]/25 text-[#FDE047]'
                                 : 'text-white hover:bg-white/10'
                             }`}
                           >
                             <span>{opt.label}</span>
-                            {isSelected && <Check size={30} strokeWidth={3} className="text-[#FDE047]" />}
+                            {isSelected && <Check size={28} strokeWidth={3} className="text-[#FDE047]" />}
                           </button>
                         );
                       })}
@@ -557,10 +557,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               {/* Row 2: جودة الرسوم */}
-              <div className="flex items-center justify-between gap-6">
+              <div className="flex items-center justify-between gap-5">
                 <div className="flex items-center gap-4">
-                  <Monitor size={44} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
-                  <span className="text-[34px] font-black text-white whitespace-nowrap">
+                  <Monitor size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
+                  <span className="text-[32px] font-black text-white whitespace-nowrap">
                     جودة الرسوم
                   </span>
                 </div>
@@ -572,7 +572,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       setOpenDropdown((prev) => (prev === 'graphics' ? null : 'graphics'))
                     }
                     aria-expanded={openDropdown === 'graphics'}
-                    className="flex h-[82px] min-w-[360px] items-center justify-between rounded-full border-[3.5px] border-[#FEF08A] px-7 text-[33px] font-black text-[#1E1202] transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer"
+                    className="flex h-[78px] min-w-[342px] items-center justify-between rounded-full border-[3.5px] border-[#FEF08A] px-6 text-[31px] font-black text-[#1E1202] transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer"
                     style={{
                       background:
                         'linear-gradient(180deg, #FEF08A 0%, #FACC15 45%, #CA8A04 100%)',
@@ -582,7 +582,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     <span className="flex-1 text-center">{currentGraphicsLabel}</span>
                     <ChevronDown
-                      size={36}
+                      size={34}
                       strokeWidth={3}
                       className={`shrink-0 text-[#1E1202] transition-transform duration-150 ${
                         openDropdown === 'graphics' ? 'rotate-180' : ''
@@ -591,7 +591,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
 
                   {openDropdown === 'graphics' && (
-                    <div className="absolute left-0 top-[92px] z-30 w-full overflow-hidden rounded-[22px] border-[3px] border-[#FACC15] bg-[#061C3A] shadow-[0_14px_34px_rgba(0,0,0,0.85)]">
+                    <div className="absolute left-0 top-[86px] z-30 w-full overflow-hidden rounded-[20px] border-[3px] border-[#FACC15] bg-[#061C3A] shadow-[0_14px_34px_rgba(0,0,0,0.85)]">
                       {GRAPHICS_OPTIONS.map((opt) => {
                         const isSelected = graphicsQuality === opt.value;
                         return (
@@ -599,14 +599,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             key={opt.value}
                             type="button"
                             onClick={() => handleSelectGraphics(opt.value)}
-                            className={`flex w-full items-center justify-between px-6 py-4 text-[30px] font-black transition-colors cursor-pointer ${
+                            className={`flex w-full items-center justify-between px-6 py-3.5 text-[28px] font-black transition-colors cursor-pointer ${
                               isSelected
                                 ? 'bg-[#EAB308]/25 text-[#FDE047]'
                                 : 'text-white hover:bg-white/10'
                             }`}
                           >
                             <span>{opt.label}</span>
-                            {isSelected && <Check size={30} strokeWidth={3} className="text-[#FDE047]" />}
+                            {isSelected && <Check size={28} strokeWidth={3} className="text-[#FDE047]" />}
                           </button>
                         );
                       })}
@@ -618,12 +618,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* ==================== 3 GLOSSY METALLIC ACTION BUTTONS ==================== */}
-          <div className="mx-auto mt-8 flex w-[82%] flex-col gap-5">
+          <div className="mx-auto mt-7 flex w-[82%] flex-col gap-4">
             {/* Button 1: Blue Glossy — تغيير كلمة المرور */}
             <button
               type="button"
               onClick={openPasswordModal}
-              className="relative flex h-[96px] w-full items-center justify-center gap-5 overflow-hidden rounded-full border-[4px] border-[#F3C85A] px-8 text-[36px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] cursor-pointer"
+              className="relative flex h-[90px] w-full items-center justify-center gap-4 overflow-hidden rounded-full border-[4px] border-[#F3C85A] px-7 text-[34px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] cursor-pointer"
               style={{
                 background:
                   'linear-gradient(180deg, #3B82F6 0%, #1D4ED8 46%, #1E40AF 52%, #172554 100%)',
@@ -632,7 +632,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }}
             >
               <Lock
-                size={42}
+                size={40}
                 strokeWidth={2.6}
                 className="shrink-0 text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
               />
@@ -645,7 +645,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={() => setActiveModal('logout')}
-              className="relative flex h-[96px] w-full items-center justify-center gap-5 overflow-hidden rounded-full border-[4px] border-[#F3C85A] px-8 text-[36px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] cursor-pointer"
+              className="relative flex h-[90px] w-full items-center justify-center gap-4 overflow-hidden rounded-full border-[4px] border-[#F3C85A] px-7 text-[34px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] cursor-pointer"
               style={{
                 background:
                   'linear-gradient(180deg, #4ADE80 0%, #16A34A 46%, #15803D 52%, #14532D 100%)',
@@ -654,7 +654,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }}
             >
               <RefreshCw
-                size={42}
+                size={40}
                 strokeWidth={2.7}
                 className="shrink-0 text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
               />
@@ -667,7 +667,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={() => setActiveModal('delete')}
-              className="relative flex h-[96px] w-full items-center justify-center gap-5 overflow-hidden rounded-full border-[4px] border-[#F3C85A] px-8 text-[36px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] cursor-pointer"
+              className="relative flex h-[90px] w-full items-center justify-center gap-4 overflow-hidden rounded-full border-[4px] border-[#F3C85A] px-7 text-[34px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] cursor-pointer"
               style={{
                 background:
                   'linear-gradient(180deg, #F87171 0%, #DC2626 46%, #B91C1C 52%, #7F1D1D 100%)',
@@ -676,7 +676,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }}
             >
               <Trash2
-                size={42}
+                size={40}
                 strokeWidth={2.6}
                 className="shrink-0 text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
               />
@@ -688,39 +688,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* ==================== GOLD WARNING BANNER ==================== */}
           <div
-            className="mx-auto mt-7 flex w-[92%] items-center justify-between gap-5 rounded-[24px] border-[3px] border-[#D9A73E] px-7 py-5"
+            className="mx-auto mt-6 flex w-[92%] items-center justify-between gap-4 rounded-[22px] border-[3px] border-[#D9A73E] px-6 py-4"
             style={{
               background:
                 'linear-gradient(180deg, rgba(4,20,42,0.96) 0%, rgba(2,13,28,0.98) 100%)',
               boxShadow: 'inset 0 2px 12px rgba(0,0,0,0.6)',
             }}
           >
-            <div className="flex h-[74px] w-[74px] shrink-0 items-center justify-center">
+            <div className="flex h-[68px] w-[68px] shrink-0 items-center justify-center">
               <AlertTriangle
-                size={64}
+                size={60}
                 strokeWidth={2.2}
                 className="text-[#1A1002] fill-[#FACC15] drop-shadow-[0_4px_10px_rgba(250,204,21,0.45)]"
               />
             </div>
-            <p className="m-0 flex-1 text-center text-[29px] font-black leading-relaxed text-[#FDE68A]">
+            <p className="m-0 flex-1 text-center text-[27px] font-black leading-relaxed text-[#FDE68A]">
               حذف الحساب نهائي ولا يمكن استرجاعه
               <br />
               وتأكد من حفظ بياناتك قبل الحذف
             </p>
-            <div className="w-[24px] shrink-0" aria-hidden="true" />
+            <div className="w-[20px] shrink-0" aria-hidden="true" />
           </div>
         </div>
       </div>
 
       {/* ==================== BOTTOM OCEAN FLOOR & GOLD BACK BUTTON ==================== */}
-      <footer className="relative mt-auto flex min-h-[200px] w-full shrink-0 items-center justify-center px-6 pt-4 pb-8">
+      <footer className="relative mx-auto mt-auto flex min-h-[186px] w-full max-w-[924px] shrink-0 items-center justify-center px-6 pt-3 pb-7">
         {/* Bottom-left golden treasure chest artwork */}
         <img
           src="/assets/aistudio/settings_bottom_chest.png"
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="pointer-events-none absolute bottom-0 left-0 z-0 w-[250px] object-contain select-none"
+          className="pointer-events-none absolute bottom-0 left-0 z-0 w-[236px] object-contain select-none"
         />
 
         {/* Bottom-right pirate skull & corals artwork */}
@@ -729,7 +729,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="pointer-events-none absolute bottom-0 right-0 z-0 w-[265px] object-contain select-none"
+          className="pointer-events-none absolute bottom-0 right-0 z-0 w-[250px] object-contain select-none"
         />
 
         {/* Center Ornate Gold Back CTA */}
@@ -737,7 +737,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           type="button"
           onClick={onClose}
           dir="rtl"
-          className="relative z-10 flex h-[104px] min-w-[400px] items-center justify-center gap-4 rounded-[26px] border-[4.5px] border-[#FEF08A] px-12 text-[44px] font-black text-[#1B1002] transition-all hover:brightness-105 active:scale-95 cursor-pointer"
+          className="relative z-10 flex h-[98px] min-w-[380px] items-center justify-center gap-4 rounded-[24px] border-[4px] border-[#FEF08A] px-11 text-[41px] font-black text-[#1B1002] transition-all hover:brightness-105 active:scale-95 cursor-pointer"
           style={{
             background:
               'linear-gradient(180deg, #FEF08A 0%, #FACC15 44%, #D97706 100%)',
@@ -746,7 +746,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           }}
         >
           <span>عودة</span>
-          <ArrowLeft size={46} strokeWidth={3.2} className="shrink-0 text-[#1B1002]" />
+          <ArrowLeft size={44} strokeWidth={3.2} className="shrink-0 text-[#1B1002]" />
         </button>
       </footer>
 
