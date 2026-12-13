@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  BatteryCharging,
   Check,
   ChevronDown,
   Copy,
   Eye,
   EyeOff,
+  Film,
   Globe,
   Lock,
   Mail,
@@ -26,6 +28,10 @@ interface SettingsViewProps {
   userEmail?: string;
   language?: string;
   setLanguage?: (lang: string) => void;
+  disableAnimatedBackground?: boolean;
+  setDisableAnimatedBackground?: (val: boolean) => void;
+  powerSaver?: boolean;
+  setPowerSaver?: (val: boolean) => void;
   handleSendPasswordReset: () => Promise<void> | void;
   handleLogout: () => Promise<void> | void;
   handleDeleteAccountPermanently: () => Promise<void> | void;
@@ -54,6 +60,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   userEmail,
   language = 'ar',
   setLanguage,
+  disableAnimatedBackground = false,
+  setDisableAnimatedBackground,
+  powerSaver = false,
+  setPowerSaver,
   handleSendPasswordReset,
   handleLogout,
   handleDeleteAccountPermanently,
@@ -613,6 +623,128 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Row 3: الخلفية المتحركة */}
+              <div className="flex items-center justify-between gap-5">
+                <div className="flex items-center gap-4">
+                  <Film size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
+                  <span className="text-[32px] font-black text-white whitespace-nowrap">
+                    الخلفية المتحركة
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!disableAnimatedBackground}
+                  onClick={() => {
+                    const nextDisable = !disableAnimatedBackground;
+                    setDisableAnimatedBackground?.(nextDisable);
+                    showToast(
+                      nextDisable ? 'تم إيقاف الخلفية المتحركة' : 'تم تفعيل الخلفية المتحركة',
+                      'success'
+                    );
+                  }}
+                  className="flex h-[78px] min-w-[342px] items-center justify-between rounded-full border-[3.5px] px-6 text-[31px] font-black transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer"
+                  style={
+                    !disableAnimatedBackground
+                      ? {
+                          borderColor: '#86EFAC',
+                          color: '#FFFFFF',
+                          background:
+                            'linear-gradient(180deg, #4ADE80 0%, #16A34A 48%, #15803D 100%)',
+                          boxShadow:
+                            '0 6px 16px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.45)',
+                        }
+                      : {
+                          borderColor: '#94A3B8',
+                          color: '#E2E8F0',
+                          background:
+                            'linear-gradient(180deg, #334155 0%, #1E293B 55%, #0F172A 100%)',
+                          boxShadow:
+                            '0 6px 16px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.18)',
+                        }
+                  }
+                >
+                  <span className="flex-1 text-center drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]">
+                    {!disableAnimatedBackground ? 'مفعّلة' : 'متوقفة'}
+                  </span>
+                  <span
+                    className={`flex h-[42px] w-[78px] shrink-0 items-center rounded-full border-[2.5px] p-1 transition-all ${
+                      !disableAnimatedBackground
+                        ? 'justify-start border-[#FEF08A] bg-[#14532D]'
+                        : 'justify-end border-slate-400 bg-slate-900'
+                    }`}
+                  >
+                    <span
+                      className={`h-[30px] w-[30px] rounded-full shadow-md transition-all ${
+                        !disableAnimatedBackground ? 'bg-[#FEF08A]' : 'bg-slate-300'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+
+              {/* Row 4: وضع توفير الطاقة */}
+              <div className="flex items-center justify-between gap-5">
+                <div className="flex items-center gap-4">
+                  <BatteryCharging size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
+                  <span className="text-[32px] font-black text-white whitespace-nowrap">
+                    توفير الطاقة
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={powerSaver}
+                  onClick={() => {
+                    const nextPowerSaver = !powerSaver;
+                    setPowerSaver?.(nextPowerSaver);
+                    showToast(
+                      nextPowerSaver ? 'تم تفعيل وضع توفير الطاقة' : 'تم إيقاف وضع توفير الطاقة',
+                      'success'
+                    );
+                  }}
+                  className="flex h-[78px] min-w-[342px] items-center justify-between rounded-full border-[3.5px] px-6 text-[31px] font-black transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer"
+                  style={
+                    powerSaver
+                      ? {
+                          borderColor: '#86EFAC',
+                          color: '#FFFFFF',
+                          background:
+                            'linear-gradient(180deg, #4ADE80 0%, #16A34A 48%, #15803D 100%)',
+                          boxShadow:
+                            '0 6px 16px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.45)',
+                        }
+                      : {
+                          borderColor: '#94A3B8',
+                          color: '#E2E8F0',
+                          background:
+                            'linear-gradient(180deg, #334155 0%, #1E293B 55%, #0F172A 100%)',
+                          boxShadow:
+                            '0 6px 16px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.18)',
+                        }
+                  }
+                >
+                  <span className="flex-1 text-center drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]">
+                    {powerSaver ? 'مفعّل' : 'متوقف'}
+                  </span>
+                  <span
+                    className={`flex h-[42px] w-[78px] shrink-0 items-center rounded-full border-[2.5px] p-1 transition-all ${
+                      powerSaver
+                        ? 'justify-start border-[#FEF08A] bg-[#14532D]'
+                        : 'justify-end border-slate-400 bg-slate-900'
+                    }`}
+                  >
+                    <span
+                      className={`h-[30px] w-[30px] rounded-full shadow-md transition-all ${
+                        powerSaver ? 'bg-[#FEF08A]' : 'bg-slate-300'
+                      }`}
+                    />
+                  </span>
+                </button>
               </div>
             </div>
           </section>

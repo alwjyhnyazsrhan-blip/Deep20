@@ -16282,6 +16282,10 @@ export default function App() {
           userEmail={auth.currentUser?.email || ''}
           language={language}
           setLanguage={setLanguage}
+          disableAnimatedBackground={disableAnimatedBackground}
+          setDisableAnimatedBackground={setDisableAnimatedBackground}
+          powerSaver={powerSaver}
+          setPowerSaver={setPowerSaver}
           handleSendPasswordReset={handleSendPasswordReset}
           handleLogout={handleLogout}
           handleDeleteAccountPermanently={handleDeleteAccountPermanently}
