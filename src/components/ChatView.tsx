@@ -427,7 +427,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return true;
     }
 
-    return true; // General tab
+    // General tab: Strictly player chat messages sent by players in general channel
+    const ch = String(msg.channel || 'general').toLowerCase();
+    if (ch && ch !== 'general') return false;
+    if (isAttackChatMessage(msg) || isTribeChatMessage(msg)) return false;
+
+    // Exclude automated system announcements, broadcast alerts, or empty text
+    const sender = String(msg.sender || '').trim().toLowerCase();
+    const text = String(msg.text || '').trim();
+    if (!text) return false;
+
+    const systemSenders = ['نظام', 'الإدارة', 'القوات الصاروخية', 'رسالة التفجير', 'قنبلة الموت الأسود', 'السارق', 'بث عام', 'broadcast'];
+    if (systemSenders.some(sys => sender.includes(sys))) return false;
+
+    return true; // Genuine player messages only
   });
 
   const handleFormSubmit = (e: React.FormEvent) => {
@@ -1054,20 +1067,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       boxShadow: '0 2px 10px rgba(0, 0, 0, 0.4)',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
                       <div
                         style={{
-                          width: '62px',
-                          height: '62px',
+                          width: '84px',
+                          height: '84px',
                           borderRadius: '50%',
-                          border: '2.5px solid #38bdf8',
+                          border: '3px solid #38bdf8',
                           background: '#031728',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           overflow: 'hidden',
                           flexShrink: 0,
-                          fontSize: '30px',
+                          fontSize: '38px',
                         }}
                       >
                         {isImgAv ? (
@@ -1082,35 +1095,35 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         )}
                       </div>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: '22px', fontWeight: '900', color: '#f8fafc' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '27px', fontWeight: '900', color: '#ffffff', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>
                             @{friendPlayer.resolvedName}
                           </span>
                           {details.level !== null && details.level !== undefined && (
                             <span
                               style={{
                                 background: '#0b3366',
-                                border: '1px solid #38bdf8',
+                                border: '1.5px solid #38bdf8',
                                 borderRadius: '9999px',
-                                padding: '1px 9px',
-                                fontSize: '15px',
+                                padding: '3px 12px',
+                                fontSize: '18px',
                                 fontWeight: '900',
                                 color: '#fde047',
                               }}
                             >
-                              م. {details.level}
+                              مستوى {details.level}
                             </span>
                           )}
                         </div>
                         {friendPlayer.tribeName && (
-                          <div style={{ fontSize: '16px', fontWeight: '700', color: '#7dd3fc', marginTop: '2px' }}>
-                            🏴‍☠️ {friendPlayer.tribeName}
+                          <div style={{ fontSize: '19px', fontWeight: '800', color: '#7dd3fc', marginTop: '4px' }}>
+                            🏴‍☠️ القبيلة: {friendPlayer.tribeName}
                           </div>
                         )}
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         onClick={() => {
@@ -1119,14 +1132,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         }}
                         style={{
                           background: 'linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%)',
-                          border: '1.5px solid #c4b5fd',
+                          border: '2px solid #c4b5fd',
                           color: '#ffffff',
-                          borderRadius: '10px',
-                          padding: '8px 14px',
-                          fontSize: '18px',
+                          borderRadius: '12px',
+                          padding: '10px 18px',
+                          fontSize: '21px',
                           fontWeight: '900',
                           cursor: 'pointer',
                           fontFamily: 'inherit',
+                          boxShadow: '0 4px 12px rgba(109, 40, 217, 0.4)',
                         }}
                       >
                         💬 رسالة خاصة
@@ -1137,22 +1151,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           onClick={() => onVisitFriendHarbor(friendPlayer)}
                           style={{
                             background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
-                            border: '1.5px solid #7dd3fc',
+                            border: '2px solid #7dd3fc',
                             color: '#ffffff',
-                            borderRadius: '10px',
-                            padding: '8px 14px',
-                            fontSize: '18px',
+                            borderRadius: '12px',
+                            padding: '10px 18px',
+                            fontSize: '21px',
                             fontWeight: '900',
                             cursor: 'pointer',
                             fontFamily: 'inherit',
+                            boxShadow: '0 4px 12px rgba(3, 105, 161, 0.4)',
                           }}
                         >
-                          ⚓ زيارة
+                          ⚓ زيارة الميناء
                         </button>
                       )}
                       {onRemoveFriend && (
                         confirmRemoveUid === friendPlayer.canonicalUid ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <button
                               type="button"
                               onClick={async () => {
@@ -1161,11 +1176,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               }}
                               style={{
                                 background: 'linear-gradient(180deg, #dc2626 0%, #991b1b 100%)',
-                                border: '1.5px solid #f87171',
+                                border: '2px solid #f87171',
                                 color: '#ffffff',
-                                borderRadius: '10px',
-                                padding: '8px 12px',
-                                fontSize: '16px',
+                                borderRadius: '12px',
+                                padding: '10px 16px',
+                                fontSize: '19px',
                                 fontWeight: '900',
                                 cursor: 'pointer',
                                 fontFamily: 'inherit',
@@ -1179,11 +1194,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               onClick={() => setConfirmRemoveUid(null)}
                               style={{
                                 background: 'rgba(51, 65, 85, 0.9)',
-                                border: '1.5px solid #94a3b8',
+                                border: '2px solid #94a3b8',
                                 color: '#e2e8f0',
-                                borderRadius: '10px',
-                                padding: '8px 12px',
-                                fontSize: '16px',
+                                borderRadius: '12px',
+                                padding: '10px 16px',
+                                fontSize: '19px',
                                 fontWeight: '900',
                                 cursor: 'pointer',
                                 fontFamily: 'inherit',
@@ -1198,14 +1213,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             onClick={() => setConfirmRemoveUid(friendPlayer.canonicalUid)}
                             style={{
                               background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
-                              border: '1.5px solid #fca5a5',
+                              border: '2px solid #fca5a5',
                               color: '#ffffff',
-                              borderRadius: '10px',
-                              padding: '8px 14px',
-                              fontSize: '18px',
+                              borderRadius: '12px',
+                              padding: '10px 18px',
+                              fontSize: '21px',
                               fontWeight: '900',
                               cursor: 'pointer',
                               fontFamily: 'inherit',
+                              boxShadow: '0 4px 12px rgba(185, 28, 28, 0.4)',
                             }}
                           >
                             ❌ إزالة صديق
