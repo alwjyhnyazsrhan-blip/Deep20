@@ -358,7 +358,7 @@ export default function PirateShop({
       if (Array.isArray(rewardData.givesCargoShips) && rewardData.givesCargoShips.length > 0) {
         const defaultSlots = [
           { id: 's1', left: '27%', top: '41%' },
-          { id: 's2', left: '26%', top: '55%' },
+          { id: 's2', left: '26%', top: '53%' },
           { id: 's3', left: '29%', top: '65%' },
         ];
         const baseShips = Array.isArray(ships) && ships.length > 0 ? [...ships] : [];

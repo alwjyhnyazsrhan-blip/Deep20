@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { 
   Send, 
   Smile, 
@@ -117,7 +117,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [showMegaphoneModal, setShowMegaphoneModal] = useState(false);
   const [megaphoneText, setMegaphoneText] = useState('');
   const [showReportModal, setShowReportModal] = useState(false);
-  const [selectedWhisperPlayerId, setSelectedWhisperPlayerId] = useState<string>(initialPrivatePlayerId);
+  const [selectedWhisperPlayerId, setSelectedWhisperPlayerId] = useState<string>(() => {
+    if (initialPrivatePlayerId) return initialPrivatePlayerId;
+    try {
+      const saved = localStorage.getItem('last_private_chat_uid');
+      if (saved) return saved;
+    } catch {}
+    return '';
+  });
 
   // Blocked users (in-memory session list)
   const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
@@ -141,10 +148,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
       if (initialPrivatePlayerId) {
         const resolver = resolveCanonicalUidRef.current;
         const canonical = resolver ? resolver(initialPrivatePlayerId) : initialPrivatePlayerId;
-        setSelectedWhisperPlayerId(canonical || initialPrivatePlayerId);
+        const resolvedId = canonical || initialPrivatePlayerId;
+        setSelectedWhisperPlayerId(resolvedId);
+        try {
+          localStorage.setItem('last_private_chat_uid', resolvedId);
+          if (initialPrivatePlayerName) {
+            localStorage.setItem('last_private_chat_name', initialPrivatePlayerName);
+          }
+        } catch {}
       }
     }
-  }, [launchNonce, initialTab, initialPrivatePlayerId]);
+  }, [launchNonce, initialTab, initialPrivatePlayerId, initialPrivatePlayerName]);
 
   useEffect(() => {
     if (activeTab === 'private') {
@@ -301,11 +315,83 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return Array.from(byUid.values());
   })();
 
+  // Extract all distinct recent conversation partners in order of most recent message
+  const recentConversationPartners = useMemo(() => {
+    const list: Array<{ uid: string; name: string; lastTime: number }> = [];
+    const seen = new Set<string>();
+
+    const privList = Array.isArray(privateChatMessages) ? privateChatMessages : [];
+    for (let i = privList.length - 1; i >= 0; i--) {
+      const msg = privList[i];
+      const isMsgMe = Boolean(msg.isMe || (currentUid && normalizeUid(msg.userId || msg.senderId) === currentUid));
+      const peerUid = normalizeUid(isMsgMe ? msg.recipientId : (msg.senderId || msg.userId));
+      const peerName = String(isMsgMe ? (msg.recipientName || '') : (msg.sender || '')).trim();
+
+      if (!peerUid || !peerName || peerUid.startsWith('rival_') || (currentUid && peerUid === currentUid)) continue;
+
+      if (!seen.has(peerUid)) {
+        seen.add(peerUid);
+        list.push({
+          uid: peerUid,
+          name: peerName,
+          lastTime: msg.createdAt ? new Date(msg.createdAt).getTime() : 0,
+        });
+      }
+    }
+
+    // Also include any friend players if not already in list
+    for (const friend of realFriendPlayers) {
+      if (!seen.has(friend.canonicalUid)) {
+        seen.add(friend.canonicalUid);
+        list.push({
+          uid: friend.canonicalUid,
+          name: friend.resolvedName,
+          lastTime: 0,
+        });
+      }
+    }
+
+    return list;
+  }, [privateChatMessages, currentUid, realFriendPlayers]);
+
   const validWhisperTargets = Array.from(targetMap.values());
 
   const normalizedSelectedWhisperId = normalizeUid(selectedWhisperPlayerId);
-  const selectedWhisperTarget =
-    validWhisperTargets.find((p) => p.uid === normalizedSelectedWhisperId || p.uid === selectedWhisperPlayerId) || null;
+
+  // Resolved active whisper target:
+  // 1) Explicitly selected valid target
+  // 2) Or most recent conversation partner
+  // 3) Or first friend / whisper target
+  const selectedWhisperTarget = useMemo(() => {
+    if (selectedWhisperPlayerId) {
+      const found = validWhisperTargets.find((p) => p.uid === normalizedSelectedWhisperId || p.uid === selectedWhisperPlayerId);
+      if (found) return found;
+      const rec = recentConversationPartners.find((p) => p.uid === normalizedSelectedWhisperId || p.uid === selectedWhisperPlayerId);
+      if (rec) return { uid: rec.uid, name: rec.name };
+    }
+    if (recentConversationPartners.length > 0) {
+      return { uid: recentConversationPartners[0].uid, name: recentConversationPartners[0].name };
+    }
+    if (validWhisperTargets.length > 0) {
+      return validWhisperTargets[0];
+    }
+    return null;
+  }, [selectedWhisperPlayerId, normalizedSelectedWhisperId, validWhisperTargets, recentConversationPartners]);
+
+  // Keep selectedWhisperPlayerId automatically in sync with the resolved active target so it's always set
+  useEffect(() => {
+    if (activeTab === 'private' && selectedWhisperTarget?.uid) {
+      if (!selectedWhisperPlayerId || selectedWhisperPlayerId !== selectedWhisperTarget.uid) {
+        setSelectedWhisperPlayerId(selectedWhisperTarget.uid);
+        try {
+          localStorage.setItem('last_private_chat_uid', selectedWhisperTarget.uid);
+          localStorage.setItem('last_private_chat_name', selectedWhisperTarget.name);
+        } catch {}
+      }
+    }
+  }, [activeTab, selectedWhisperTarget, selectedWhisperPlayerId]);
+
+  const activeTargetUid = selectedWhisperTarget?.uid || normalizedSelectedWhisperId;
 
   // Real Supabase messages only (never mix global messages into private chat, zero fake/demo/default data)
   const baseMessages = activeTab === 'private'
@@ -313,8 +399,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     : (Array.isArray(chatMessages) ? chatMessages : []);
 
   const selectedDmChannel =
-    activeTab === 'private' && currentUid && normalizedSelectedWhisperId
-      ? buildPrivateChannel(currentUid, normalizedSelectedWhisperId)
+    activeTab === 'private' && currentUid && activeTargetUid
+      ? buildPrivateChannel(currentUid, activeTargetUid)
       : '';
 
   // Filter messages based on active tab
@@ -328,11 +414,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (activeTab === 'private') {
       // Strictly real private messages only
       if (msg.channel !== 'private' || !msg.dmChannel) return false;
-      if (selectedDmChannel && normalizedSelectedWhisperId) {
-        if (msg.dmChannel === selectedDmChannel) return true;
+      if (activeTargetUid) {
+        const canonicalTarget = normalizeUid(activeTargetUid);
         const msgSenderCanonical = normalizeUid(msg.senderId || msg.userId);
         const msgRecipientCanonical = normalizeUid(msg.recipientId);
-        return msgSenderCanonical === normalizedSelectedWhisperId || msgRecipientCanonical === normalizedSelectedWhisperId;
+        if (msgSenderCanonical === canonicalTarget || msgRecipientCanonical === canonicalTarget) {
+          return true;
+        }
+        if (selectedDmChannel && msg.dmChannel === selectedDmChannel) return true;
+        return false;
       }
       return true;
     }
@@ -346,11 +436,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
       const trimmed = chatInput.trim();
       if (!trimmed) return;
       if (!selectedWhisperTarget) {
-        showToast?.('يرجى اختيار لاعب حقيقي من القائمة أولاً لبدء محادثة خاصة', 'error');
+        showToast?.('يرجى اختيار قبطان من القائمة لبدء محادثة خاصة', 'error');
         return;
       }
       if (sendPrivateChatMessage) {
         void sendPrivateChatMessage(selectedWhisperTarget.uid, selectedWhisperTarget.name, trimmed);
+        try {
+          localStorage.setItem('last_private_chat_uid', selectedWhisperTarget.uid);
+          localStorage.setItem('last_private_chat_name', selectedWhisperTarget.name);
+        } catch {}
       }
       return;
     }
@@ -646,43 +740,118 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <div
             style={{
               padding: '10px 14px',
-              background: 'rgba(10, 38, 74, 0.9)',
-              borderRadius: '10px',
+              background: 'linear-gradient(180deg, rgba(8, 28, 58, 0.96) 0%, rgba(4, 18, 38, 0.98) 100%)',
+              borderRadius: '12px',
               border: '1.5px solid #2b8be6',
               marginBottom: '8px',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              fontSize: '20px',
-              fontWeight: '700',
-              color: '#bae6fd',
+              flexDirection: 'column',
+              gap: '8px',
               flexShrink: 0,
             }}
           >
-            <span>💬 المحادثات الخاصة المباشرة بين القادة</span>
-            {validWhisperTargets.length > 0 && (
-              <select
-                value={selectedWhisperPlayerId}
-                onChange={(e) => setSelectedWhisperPlayerId(e.target.value)}
+            {/* Top row: Active partner indicator + Captain changer */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '20px', color: '#bae6fd', fontWeight: '700' }}>💬 الدردشة مع:</span>
+                {selectedWhisperTarget ? (
+                  <span style={{ fontSize: '22px', fontWeight: '900', color: '#fde047', background: 'rgba(234, 179, 8, 0.2)', padding: '2px 12px', borderRadius: '8px', border: '1px solid #ca8a04', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
+                    @{selectedWhisperTarget.name}
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '18px', color: '#94a3b8' }}>لا توجد محادثة محددة</span>
+                )}
+              </div>
+
+              {/* Quick Dropdown for picking a new or other captain */}
+              {validWhisperTargets.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <select
+                    value={selectedWhisperTarget?.uid || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val) {
+                        const t = targetMap.get(val);
+                        setSelectedWhisperPlayerId(val);
+                        try {
+                          localStorage.setItem('last_private_chat_uid', val);
+                          if (t?.name) localStorage.setItem('last_private_chat_name', t.name);
+                        } catch {}
+                      }
+                    }}
+                    style={{
+                      background: '#051b36',
+                      color: '#fde047',
+                      border: '1.5px solid #2b8be6',
+                      borderRadius: '8px',
+                      padding: '5px 12px',
+                      fontFamily: 'inherit',
+                      fontSize: '17px',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="">+ محادثة مع قبطان آخر...</option>
+                    {validWhisperTargets.map(p => (
+                      <option key={p.uid} value={p.uid}>
+                        @{p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Quick Conversation Switcher Chips if multiple partners exist */}
+            {recentConversationPartners.length > 1 && (
+              <div
                 style={{
-                  background: '#051b36',
-                  color: '#fde047',
-                  border: '1.5px solid #2b8be6',
-                  borderRadius: '8px',
-                  padding: '6px 14px',
-                  fontFamily: 'inherit',
-                  fontSize: '19px',
-                  fontWeight: '700',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  overflowX: 'auto',
+                  paddingBottom: '2px',
+                  WebkitOverflowScrolling: 'touch',
                 }}
               >
-                <option value="">اختر لاعباً للمحادثة الخاصة</option>
-                {validWhisperTargets.map(p => (
-                  <option key={p.uid} value={p.uid}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                <span style={{ fontSize: '14px', color: '#7dd3fc', fontWeight: 'bold', flexShrink: 0 }}>
+                  المحادثات الأخيرة:
+                </span>
+                {recentConversationPartners.map((peer) => {
+                  const isActive = selectedWhisperTarget?.uid === peer.uid;
+                  return (
+                    <button
+                      key={peer.uid}
+                      type="button"
+                      onClick={() => {
+                        setSelectedWhisperPlayerId(peer.uid);
+                        try {
+                          localStorage.setItem('last_private_chat_uid', peer.uid);
+                          localStorage.setItem('last_private_chat_name', peer.name);
+                        } catch {}
+                      }}
+                      style={{
+                        background: isActive
+                          ? 'linear-gradient(180deg, #ca8a04 0%, #854d0e 100%)'
+                          : 'rgba(15, 35, 65, 0.9)',
+                        color: isActive ? '#ffffff' : '#93c5fd',
+                        border: isActive ? '1.5px solid #fef08a' : '1px solid #1e4976',
+                        borderRadius: '9999px',
+                        padding: '3px 12px',
+                        fontSize: '15px',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      @{peer.name} {isActive ? '✓' : ''}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}
@@ -1090,8 +1259,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <p style={{ margin: 0, fontSize: '21px', color: '#cbd5e1', fontWeight: '700' }}>
                 {activeTab === 'private'
                   ? selectedWhisperTarget
-                    ? `لا توجد رسائل خاصة مع ${selectedWhisperTarget.name} حتى الآن.`
-                    : 'اختر لاعباً من القائمة في الأعلى لبدء محادثة خاصة.'
+                    ? `لا توجد رسائل سابقة مع @${selectedWhisperTarget.name} — اكتب رسالتك في الأسفل لبدء المحادثة مباشرة!`
+                    : 'اختر لاعباً من الأعلى لبدء محادثة خاصة.'
                   : 'اكتب رسالتك في الأسفل وكن أول من يبدأ الحديث!'}
               </p>
             </div>
@@ -1282,7 +1451,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             type="button"
                             onClick={() => {
                               const peer = normalizeUid(msg.senderId || msg.userId);
-                              if (peer) setSelectedWhisperPlayerId(peer);
+                              const peerName = String(msg.sender || '').trim();
+                              if (peer) {
+                                setSelectedWhisperPlayerId(peer);
+                                try {
+                                  localStorage.setItem('last_private_chat_uid', peer);
+                                  if (peerName) localStorage.setItem('last_private_chat_name', peerName);
+                                } catch {}
+                                showToast?.(`تم توجيه الرد إلى @${peerName || 'القبطان'}`);
+                              }
                             }}
                             style={{
                               background: 'linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%)',
@@ -1605,7 +1782,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 activeTab === 'private'
                   ? selectedWhisperTarget
                     ? `رسالة خاصة إلى @${selectedWhisperTarget.name}...`
-                    : 'اختر لاعباً من الأعلى لبدء محادثة خاصة...'
+                    : 'اكتب رسالتك الخاصة هنا...'
                   : 'اكتب رسالتك هنا ...'
               }
               value={chatInput}

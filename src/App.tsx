@@ -596,7 +596,7 @@ export default function App() {
   const DEFAULT_SHIP_TOWER_LEVEL = 1;
   const DEFAULT_SHIPS: ShipState[] = [
     { id: 's1', name: 'قارب', status: 'docked', left: '27%', top: '41%', scaleX: 1, moving: false, exists: true, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-    { id: 's2', name: 'قارب', status: 'docked', left: '26%', top: '55%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
+    { id: 's2', name: 'قارب', status: 'docked', left: '26%', top: '53%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
     { id: 's3', name: 'قارب', status: 'docked', left: '29%', top: '65%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
   ];
   const DEFAULT_CREW: CrewMember[] = [
@@ -4663,7 +4663,7 @@ export default function App() {
     // Default starter ship fallback (1 Level 1 boat)
     return [
       { id: 's1', name: 'قارب', status: 'docked', left: '27%', top: '41%', scaleX: 1, moving: false, exists: true, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-      { id: 's2', name: 'قارب', status: 'docked', left: '26%', top: '55%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
+      { id: 's2', name: 'قارب', status: 'docked', left: '26%', top: '53%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
       { id: 's3', name: 'قارب', status: 'docked', left: '29%', top: '65%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
     ];
   };
@@ -24533,11 +24533,17 @@ export default function App() {
         <div 
           className={`nav-item nav-item-chat ${activeTab === 'chat' ? 'active' : ''}`} 
           onClick={() => {
+            const savedChatUid = (() => {
+              try { return localStorage.getItem('last_private_chat_uid') || undefined; } catch { return undefined; }
+            })();
+            const savedChatName = (() => {
+              try { return localStorage.getItem('last_private_chat_name') || undefined; } catch { return undefined; }
+            })();
             setChatLaunchOptions((prev) => ({
               tab: unreadPrivateCount > 0 ? 'private' : 'general',
               nonce: Date.now(),
-              playerId: unreadPrivateCount > 0 ? prev.playerId : undefined,
-              playerName: unreadPrivateCount > 0 ? prev.playerName : undefined,
+              playerId: prev.playerId || savedChatUid,
+              playerName: prev.playerName || savedChatName,
             }));
             setActiveTab('chat');
           }} 

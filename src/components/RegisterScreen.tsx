@@ -135,7 +135,7 @@ export default function RegisterScreen({ onSuccess, onNavigateToLogin, onNavigat
             shipTowerUpgrade: null,
             ships: [
               { id: 's1', name: 'قارب', status: 'docked', left: '45%', top: '38%', scaleX: 1, moving: false, exists: true, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-              { id: 's2', name: 'قارب', status: 'docked', left: '45%', top: '49%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
+              { id: 's2', name: 'قارب', status: 'docked', left: '45%', top: '47%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
               { id: 's3', name: 'قارب', status: 'docked', left: '45%', top: '56%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
             ],
             crew: [
