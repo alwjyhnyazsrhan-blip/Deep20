@@ -22,7 +22,7 @@ import {
   Crown, 
   Gift 
 } from 'lucide-react';
-import { isAttackChatMessage, buildPrivateChannel } from '../utils/chatFilter';
+import { isAttackChatMessage, isTribeChatMessage, buildPrivateChannel } from '../utils/chatFilter';
 
 export interface ChatMessage {
   id: string;
@@ -316,8 +316,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   // Filter messages based on active tab
   const filteredMessages = baseMessages.filter(msg => {
-    // Attack messages are never shown in chat per user request
-    if (isAttackChatMessage(msg)) return false;
+    // Attack messages and tribe chat messages are never shown in general chat
+    if (isAttackChatMessage(msg) || isTribeChatMessage(msg)) return false;
 
     // Check block list
     if (blockedUsers.some(b => msg.sender.includes(b))) return false;

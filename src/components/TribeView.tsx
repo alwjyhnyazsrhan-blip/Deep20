@@ -5517,9 +5517,7 @@ export default function TribeView({
                 } catch (err) {
                   console.error('[Supabase Tribe Chat Send Error]:', err);
                   if (showToast) showToast('⚠️ تعذر إرسال رسالة القبيلة إلى الخادم!', 'error');
-                }
-                if (sendChatMessage) {
-                  sendChatMessage(`قبيلة [${currentTribe.name}]`, currentTribe.emblem || '👑', `@${username}: ${msg}`);
+                  return;
                 }
                 if (showToast) showToast('📣 تم إرسال رسالة القبيلة بنجاح!', 'success');
               };

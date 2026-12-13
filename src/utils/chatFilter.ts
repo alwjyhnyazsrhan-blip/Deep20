@@ -62,6 +62,38 @@ export const isAttackChatMessage = (
 };
 
 /**
+ * Utility to identify tribe chat messages so they never appear in General Chat.
+ */
+export const isTribeChatMessage = (
+  senderOrMsg?: string | { sender?: string; userName?: string; channel?: string },
+  channelInput?: string
+): boolean => {
+  let sender = '';
+  let channel = String(channelInput || '');
+
+  if (typeof senderOrMsg === 'object' && senderOrMsg !== null) {
+    sender = String(senderOrMsg.sender || senderOrMsg.userName || '');
+    if (!channel && senderOrMsg.channel) {
+      channel = String(senderOrMsg.channel);
+    }
+  } else {
+    sender = String(senderOrMsg || '');
+  }
+
+  const ch = channel.trim().toLowerCase();
+  if (ch === 'tribe' || ch.startsWith('tribe_')) {
+    return true;
+  }
+
+  const s = sender.trim();
+  if (/^قبيلة\s*\[/.test(s)) {
+    return true;
+  }
+
+  return false;
+};
+
+/**
  * Builds a deterministic Supabase `chats.channel` identifier for a private 1-to-1
  * conversation between two real authenticated player UIDs.
  */
