@@ -597,7 +597,7 @@ export default function App() {
   const DEFAULT_SHIPS: ShipState[] = [
     { id: 's1', name: 'قارب', status: 'docked', left: '27%', top: '41%', scaleX: 1, moving: false, exists: true, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
     { id: 's2', name: 'قارب', status: 'docked', left: '26%', top: '55%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-    { id: 's3', name: 'قارب', status: 'docked', left: '29%', top: '69%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
+    { id: 's3', name: 'قارب', status: 'docked', left: '29%', top: '65%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
   ];
   const DEFAULT_CREW: CrewMember[] = [
     { id: 'c1', name: 'القبطان صخر', role: 'قبطان البحار', power: 30, cost: 150, avatar: '👨‍✈️', hired: false },
@@ -4664,7 +4664,7 @@ export default function App() {
     return [
       { id: 's1', name: 'قارب', status: 'docked', left: '27%', top: '41%', scaleX: 1, moving: false, exists: true, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
       { id: 's2', name: 'قارب', status: 'docked', left: '26%', top: '55%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-      { id: 's3', name: 'قارب', status: 'docked', left: '29%', top: '69%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
+      { id: 's3', name: 'قارب', status: 'docked', left: '29%', top: '65%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
     ];
   };
 
@@ -13422,6 +13422,43 @@ export default function App() {
     }
   };
 
+  const handleRemoveFriend = async (friendPlayerOrId: any) => {
+    const authUser = auth.currentUser || currentUser;
+    const targetId = typeof friendPlayerOrId === 'string'
+      ? (resolveCanonicalUid(friendPlayerOrId) || friendPlayerOrId)
+      : (resolveCanonicalUid(friendPlayerOrId?.canonicalUid || friendPlayerOrId?.userId || friendPlayerOrId?.id) || '');
+    const targetName = typeof friendPlayerOrId === 'object'
+      ? (friendPlayerOrId.resolvedName || friendPlayerOrId.username || friendPlayerOrId.name)
+      : targetId;
+
+    if (!targetId) return;
+
+    try {
+      const currentList = friendsRef.current.length > 0 ? friendsRef.current : friends;
+      const updatedFriends = currentList.filter((f) => {
+        const canonicalF = resolveCanonicalUid(f) || f;
+        return canonicalF !== targetId;
+      });
+
+      friendsRef.current = updatedFriends;
+      setFriends(updatedFriends);
+
+      // Persist to user document in Supabase
+      if (authUser?.uid) {
+        await runSerializedUserDocOp(authUser.uid, () =>
+          upsertUserDoc(authUser.uid, {
+            friends: updatedFriends,
+          })
+        );
+      }
+
+      showToast(`❌ تمت إزالة @${targetName || 'القبطان'} من قائمة الأصدقاء`, 'info');
+    } catch (err: any) {
+      console.error("Error removing friend:", err);
+      showToast("حدث خطأ أثناء إزالة الصديق!", "error");
+    }
+  };
+
   const handleSendGiftToFriend = (friendPlayer: any) => {
     const liveGold = goldRef.current;
     if (liveGold < 500) {
@@ -17836,6 +17873,7 @@ export default function App() {
           friendRequests={friendRequests}
           onAcceptFriendRequest={handleAcceptFriendRequest}
           onDeclineFriendRequest={handleDeclineFriendRequest}
+          onRemoveFriend={handleRemoveFriend}
           onVisitFriendHarbor={(friendPlayer) => {
             setActiveTab('harbor');
             setInspectedPlayerShipVisit(true);
@@ -17943,6 +17981,11 @@ export default function App() {
                           }}
                           style={{ background: '#0284c7', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 14px', fontSize: '13px', cursor: 'pointer', fontWeight: '900' }}>
                           زيارة الميناء ⚓
+                        </button>
+                        <button 
+                          onClick={() => handleRemoveFriend(friend)}
+                          style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 14px', fontSize: '13px', cursor: 'pointer', fontWeight: '900' }}>
+                          إزالة صديق ❌
                         </button>
                       </div>
                     </div>

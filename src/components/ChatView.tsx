@@ -62,6 +62,7 @@ interface ChatViewProps {
   friendRequests?: any[];
   onAcceptFriendRequest?: (req: any) => void | Promise<void>;
   onDeclineFriendRequest?: (req: any) => void | Promise<void>;
+  onRemoveFriend?: (player: any) => void | Promise<void>;
   onVisitFriendHarbor?: (player: any) => void;
   onSendGiftToFriend?: (player: any) => void;
   tribeId?: string | null;
@@ -93,6 +94,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   friendRequests = [],
   onAcceptFriendRequest,
   onDeclineFriendRequest,
+  onRemoveFriend,
   onVisitFriendHarbor,
   onSendGiftToFriend,
   initialTab = 'general',
@@ -105,6 +107,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 }) => {
   // 3 Top Tabs: العام | الخاص | الأصدقاء
   const [activeTab, setActiveTab] = useState<'general' | 'private' | 'friends'>(initialTab);
+  const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showActionMenu, setShowActionMenu] = useState(false);
   const [internalMuted, setInternalMuted] = useState(isMuted);
@@ -978,24 +981,67 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           ⚓ زيارة
                         </button>
                       )}
-                      {onSendGiftToFriend && (
-                        <button
-                          type="button"
-                          onClick={() => onSendGiftToFriend(friendPlayer)}
-                          style={{
-                            background: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)',
-                            border: '1.5px solid #fde68a',
-                            color: '#ffffff',
-                            borderRadius: '10px',
-                            padding: '8px 14px',
-                            fontSize: '18px',
-                            fontWeight: '900',
-                            cursor: 'pointer',
-                            fontFamily: 'inherit',
-                          }}
-                        >
-                          🎁 هدية
-                        </button>
+                      {onRemoveFriend && (
+                        confirmRemoveUid === friendPlayer.canonicalUid ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setConfirmRemoveUid(null);
+                                await onRemoveFriend(friendPlayer);
+                              }}
+                              style={{
+                                background: 'linear-gradient(180deg, #dc2626 0%, #991b1b 100%)',
+                                border: '1.5px solid #f87171',
+                                color: '#ffffff',
+                                borderRadius: '10px',
+                                padding: '8px 12px',
+                                fontSize: '16px',
+                                fontWeight: '900',
+                                cursor: 'pointer',
+                                fontFamily: 'inherit',
+                              }}
+                              title="تأكيد إزالة الصديق"
+                            >
+                              تأكيد الإزالة ⚠️
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveUid(null)}
+                              style={{
+                                background: 'rgba(51, 65, 85, 0.9)',
+                                border: '1.5px solid #94a3b8',
+                                color: '#e2e8f0',
+                                borderRadius: '10px',
+                                padding: '8px 12px',
+                                fontSize: '16px',
+                                fontWeight: '900',
+                                cursor: 'pointer',
+                                fontFamily: 'inherit',
+                              }}
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveUid(friendPlayer.canonicalUid)}
+                            style={{
+                              background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+                              border: '1.5px solid #fca5a5',
+                              color: '#ffffff',
+                              borderRadius: '10px',
+                              padding: '8px 14px',
+                              fontSize: '18px',
+                              fontWeight: '900',
+                              cursor: 'pointer',
+                              fontFamily: 'inherit',
+                            }}
+                          >
+                            ❌ إزالة صديق
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
