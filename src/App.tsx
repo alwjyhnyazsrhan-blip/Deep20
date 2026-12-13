@@ -44,6 +44,11 @@ import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, get
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
 import { isAttackChatMessage, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
+import {
+  getOfflineHarborVideoUrl,
+  getCachedHarborVideoUrlSync,
+  HARBOR_BG_VIDEO_URL,
+} from './utils/offlineVideoCache';
 import FishHouseComponent from './components/FishHouseComponent';
 import GoogleAccountSelector from './components/GoogleAccountSelector';
 import LandingScreen from './components/LandingScreen';
@@ -472,9 +477,35 @@ export default function App() {
     }
   };
   const videoRefA = useRef<HTMLVideoElement | null>(null);
+  const [bgVideoSrc, setBgVideoSrc] = useState<string>(() => getCachedHarborVideoUrlSync() || '');
+  const [isBgVideoReady, setIsBgVideoReady] = useState<boolean>(false);
   const [isPageHidden, setIsPageHidden] = useState<boolean>(() =>
     typeof document !== 'undefined' ? document.hidden : false
   );
+
+  // Cache harbor background video once locally (Cache Storage + RAM Blob URL)
+  // so looping playback never depends on internet speed or drops.
+  useEffect(() => {
+    let cancelled = false;
+    const loadOfflineVideo = () => {
+      void getOfflineHarborVideoUrl(HARBOR_BG_VIDEO_URL).then((resolvedUrl) => {
+        if (!cancelled && resolvedUrl) {
+          setBgVideoSrc((prev) => (prev === resolvedUrl ? prev : resolvedUrl));
+        }
+      });
+    };
+    loadOfflineVideo();
+    const handleOnline = () => {
+      if (!getCachedHarborVideoUrlSync()) {
+        loadOfflineVideo();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, []);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -5158,7 +5189,8 @@ export default function App() {
     !portDestroyed &&
     bgTheme === 'classic' &&
     !disableAnimatedBackground &&
-    !powerSaver;
+    !powerSaver &&
+    Boolean(bgVideoSrc);
 
   const ensureHarborVideoPlaying = useCallback(
     (preferUnmuted: boolean) => {
@@ -5189,10 +5221,8 @@ export default function App() {
       } catch (e) {}
       return;
     }
-    // Always start muted first so mobile/iframe autoplay succeeds reliably on mount,
-    // then unmute on user interaction when music is enabled.
     ensureHarborVideoPlaying(!isMusicMuted);
-  }, [shouldPlayHarborVideo, isMusicMuted, ensureHarborVideoPlaying]);
+  }, [shouldPlayHarborVideo, isMusicMuted, bgVideoSrc, ensureHarborVideoPlaying]);
 
   useEffect(() => {
     if (!shouldPlayHarborVideo) return;
@@ -5217,7 +5247,7 @@ export default function App() {
       window.removeEventListener('pointerdown', handleInteraction);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [shouldPlayHarborVideo, isMusicMuted, ensureHarborVideoPlaying]);
+  }, [shouldPlayHarborVideo, isMusicMuted, bgVideoSrc, ensureHarborVideoPlaying]);
 
   // --- Captain Level Calculation ---
   const playerLevel = Math.floor(exp / 100) + 1;
@@ -15279,18 +15309,30 @@ export default function App() {
             </>
           )}
 
-          {!portDestroyed && bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && (
+          {!portDestroyed && bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
             <video
               ref={videoRefA}
-              src="/background_video.mp4?v=2"
+              src={bgVideoSrc}
               autoPlay
               playsInline
               muted
               loop
               preload="auto"
-              onLoadedData={() => ensureHarborVideoPlaying(false)}
+              onLoadedData={() => {
+                setIsBgVideoReady(true);
+                ensureHarborVideoPlaying(false);
+              }}
               onCanPlay={() => {
+                setIsBgVideoReady(true);
                 if (videoRefA.current?.paused) {
+                  ensureHarborVideoPlaying(false);
+                }
+              }}
+              onStalled={() => ensureHarborVideoPlaying(false)}
+              onEnded={() => {
+                const video = videoRefA.current;
+                if (video) {
+                  video.currentTime = 0;
                   ensureHarborVideoPlaying(false);
                 }
               }}
@@ -15303,6 +15345,8 @@ export default function App() {
                 objectFit: 'cover',
                 zIndex: 2,
                 pointerEvents: 'none',
+                opacity: isBgVideoReady ? 1 : 0,
+                transition: 'opacity 0.25s ease',
                 transform: 'translateZ(0)',
                 willChange: 'transform',
               }}
@@ -19454,15 +19498,20 @@ export default function App() {
                 : 'none'
             }}
           >
-            {/* Real animated water background video - only if port is not destroyed and uses classic harbor */}
-            {!inspectedPlayer.portDestroyed && (!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !powerSaver && (
+            {/* Real animated water background video - served from local offline cache Blob URL */}
+            {!inspectedPlayer.portDestroyed && (!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
               <video
-                src="/background_video.mp4?v=2"
+                src={bgVideoSrc}
                 playsInline
                 muted
                 autoPlay
                 loop
                 preload="auto"
+                onEnded={(e) => {
+                  const v = e.currentTarget;
+                  v.currentTime = 0;
+                  v.play().catch(() => {});
+                }}
                 style={{
                   position: 'absolute',
                   top: 0,
