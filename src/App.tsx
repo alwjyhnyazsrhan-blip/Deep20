@@ -17833,6 +17833,15 @@ export default function App() {
           setIsMuted={setIsSfxMuted}
           showToast={showToast}
           friends={friends}
+          friendRequests={friendRequests}
+          onAcceptFriendRequest={handleAcceptFriendRequest}
+          onDeclineFriendRequest={handleDeclineFriendRequest}
+          onVisitFriendHarbor={(friendPlayer) => {
+            setActiveTab('harbor');
+            setInspectedPlayerShipVisit(true);
+            void handleOpenProfile(friendPlayer);
+          }}
+          onSendGiftToFriend={handleSendGiftToFriend}
           tribeId={tribeId}
           tribeName={tribeName}
           onOpenTribes={() => setActiveTab('tribes')}

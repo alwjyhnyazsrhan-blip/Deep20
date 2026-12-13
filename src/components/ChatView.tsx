@@ -59,10 +59,15 @@ interface ChatViewProps {
   setIsMuted?: (val: boolean) => void;
   showToast?: (msg: string, type?: 'success' | 'error') => void;
   friends?: string[];
+  friendRequests?: any[];
+  onAcceptFriendRequest?: (req: any) => void | Promise<void>;
+  onDeclineFriendRequest?: (req: any) => void | Promise<void>;
+  onVisitFriendHarbor?: (player: any) => void;
+  onSendGiftToFriend?: (player: any) => void;
   tribeId?: string | null;
   tribeName?: string;
   onOpenTribes?: () => void;
-  initialTab?: 'general' | 'private';
+  initialTab?: 'general' | 'private' | 'friends';
   initialPrivatePlayerId?: string;
   initialPrivatePlayerName?: string;
   launchNonce?: number;
@@ -84,6 +89,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   isMuted = false,
   setIsMuted,
   showToast,
+  friends = [],
+  friendRequests = [],
+  onAcceptFriendRequest,
+  onDeclineFriendRequest,
+  onVisitFriendHarbor,
+  onSendGiftToFriend,
   initialTab = 'general',
   initialPrivatePlayerId = '',
   initialPrivatePlayerName = '',
@@ -92,8 +103,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onPrivateTabViewed,
   resolveCanonicalUid,
 }) => {
-  // 2 Top Tabs: العام | الخاص
-  const [activeTab, setActiveTab] = useState<'general' | 'private'>(initialTab);
+  // 3 Top Tabs: العام | الخاص | الأصدقاء
+  const [activeTab, setActiveTab] = useState<'general' | 'private' | 'friends'>(initialTab);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showActionMenu, setShowActionMenu] = useState(false);
   const [internalMuted, setInternalMuted] = useState(isMuted);
@@ -116,16 +127,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [reportSuccess, setReportSuccess] = useState(false);
 
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const lastHandledLaunchNonceRef = useRef<number>(launchNonce);
+  const resolveCanonicalUidRef = useRef(resolveCanonicalUid);
+  resolveCanonicalUidRef.current = resolveCanonicalUid;
 
   useEffect(() => {
-    if (launchNonce > 0) {
+    if (launchNonce > 0 && launchNonce !== lastHandledLaunchNonceRef.current) {
+      lastHandledLaunchNonceRef.current = launchNonce;
       setActiveTab(initialTab);
       if (initialPrivatePlayerId) {
-        const canonical = resolveCanonicalUid ? resolveCanonicalUid(initialPrivatePlayerId) : initialPrivatePlayerId;
+        const resolver = resolveCanonicalUidRef.current;
+        const canonical = resolver ? resolver(initialPrivatePlayerId) : initialPrivatePlayerId;
         setSelectedWhisperPlayerId(canonical || initialPrivatePlayerId);
       }
     }
-  }, [launchNonce, initialTab, initialPrivatePlayerId, resolveCanonicalUid]);
+  }, [launchNonce, initialTab, initialPrivatePlayerId]);
 
   useEffect(() => {
     if (activeTab === 'private') {
@@ -261,6 +277,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
       targetMap.set(initUid, { uid: initUid, name: initName });
     }
   }
+  const normalizedFriendSet = new Set(
+    (Array.isArray(friends) ? friends : [])
+      .map((f) => normalizeUid(f))
+      .filter((id) => Boolean(id) && !id.startsWith('rival_') && (!currentUid || id !== currentUid))
+  );
+
+  // Real friends list resolved strictly from realPlayers (zero fake/demo/default entries)
+  const realFriendPlayers = (() => {
+    const byUid = new Map<string, any>();
+    for (const p of Array.isArray(realPlayers) ? realPlayers : []) {
+      const uid = normalizeUid(p?.userId || p?.id || '');
+      const name = String(p?.username || p?.displayName || '').trim();
+      if (!uid || !name || uid.startsWith('rival_') || (currentUid && uid === currentUid)) continue;
+      if (!normalizedFriendSet.has(uid)) continue;
+      if (!byUid.has(uid)) {
+        byUid.set(uid, { ...p, canonicalUid: uid, resolvedName: name });
+      }
+    }
+    return Array.from(byUid.values());
+  })();
+
   const validWhisperTargets = Array.from(targetMap.values());
 
   const normalizedSelectedWhisperId = normalizeUid(selectedWhisperPlayerId);
@@ -459,18 +496,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 position: 'relative',
                 flex: 1,
                 height: '56px',
-                padding: '0 14px',
+                padding: '0 10px',
                 borderRadius: '10px',
                 cursor: 'pointer',
                 fontFamily: 'inherit',
-                fontSize: '24px',
+                fontSize: '23px',
                 fontWeight: '900',
                 whiteSpace: 'nowrap',
                 textAlign: 'center',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '8px',
+                gap: '6px',
                 transition: 'all 0.15s ease',
                 background:
                   activeTab === 'private'
@@ -507,6 +544,69 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }}
                 >
                   {unreadPrivateCount > 99 ? '99+' : unreadPrivateCount}
+                </span>
+              )}
+            </button>
+
+            {/* TAB 3: الأصدقاء */}
+            <button
+              onClick={() => {
+                setShowEmojiPicker(false);
+                setShowActionMenu(false);
+                setActiveTab('friends');
+              }}
+              style={{
+                position: 'relative',
+                flex: 1,
+                height: '56px',
+                padding: '0 10px',
+                borderRadius: '10px',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                fontSize: '23px',
+                fontWeight: '900',
+                whiteSpace: 'nowrap',
+                textAlign: 'center',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+                background:
+                  activeTab === 'friends'
+                    ? 'linear-gradient(180deg, #fde047 0%, #f59e0b 55%, #b45309 100%)'
+                    : 'linear-gradient(180deg, #0c3973 0%, #062147 100%)',
+                color: activeTab === 'friends' ? '#1e1202' : '#ffffff',
+                border:
+                  activeTab === 'friends'
+                    ? '2px solid #fef08a'
+                    : '1.5px solid #2b7de0',
+                boxShadow:
+                  activeTab === 'friends'
+                    ? '0 0 16px rgba(250, 204, 21, 0.55), inset 0 1px 0 rgba(255,255,255,0.75)'
+                    : 'inset 0 1px 0 rgba(147, 197, 253, 0.25)',
+              }}
+            >
+              <span>الأصدقاء</span>
+              {friendRequests.length > 0 && (
+                <span
+                  style={{
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    fontSize: '15px',
+                    fontWeight: '900',
+                    minWidth: '24px',
+                    height: '24px',
+                    padding: '0 6px',
+                    borderRadius: '9999px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    border: '1.5px solid #fecaca',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
+                  }}
+                >
+                  {friendRequests.length > 99 ? '99+' : friendRequests.length}
                 </span>
               )}
             </button>
@@ -584,7 +684,327 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         )}
 
-        {/* ===================== MESSAGES SCROLL STREAM ===================== */}
+        {/* ===================== FRIENDS TAB CONTENT (الأصدقاء) ===================== */}
+        {activeTab === 'friends' ? (
+          <div
+            style={{
+              flex: '1 1 0%',
+              minHeight: 0,
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              WebkitOverflowScrolling: 'touch',
+              overscrollBehavior: 'none',
+              touchAction: 'pan-y',
+              padding: '4px 4px 14px 4px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            {/* Incoming Friend Requests Section */}
+            {friendRequests.length > 0 && (
+              <div
+                style={{
+                  background: 'linear-gradient(180deg, rgba(161, 98, 7, 0.26) 0%, rgba(113, 63, 18, 0.22) 100%)',
+                  border: '2px solid #eab308',
+                  borderRadius: '14px',
+                  padding: '14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ fontSize: '22px', fontWeight: '900', color: '#fde047' }}>
+                  🤝 طلبات الصداقة الواردة ({friendRequests.length})
+                </div>
+                {friendRequests.map((req, rIdx) => {
+                  const rawAv = String(req.senderAvatar || '').trim();
+                  const isImgAv =
+                    rawAv.startsWith('data:image') ||
+                    rawAv.startsWith('/assets/') ||
+                    rawAv.startsWith('http://') ||
+                    rawAv.startsWith('https://');
+                  return (
+                    <div
+                      key={req.id || req.senderId || rIdx}
+                      style={{
+                        background: 'linear-gradient(180deg, rgba(10, 34, 68, 0.96) 0%, rgba(5, 20, 44, 0.98) 100%)',
+                        border: '1.5px solid #38bdf8',
+                        borderRadius: '12px',
+                        padding: '12px 14px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                        <div
+                          style={{
+                            width: '54px',
+                            height: '54px',
+                            borderRadius: '50%',
+                            border: '2px solid #facc15',
+                            background: '#03152e',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            overflow: 'hidden',
+                            flexShrink: 0,
+                            fontSize: '28px',
+                          }}
+                        >
+                          {isImgAv ? (
+                            <img
+                              src={rawAv}
+                              alt={req.senderName}
+                              referrerPolicy="no-referrer"
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                          ) : (
+                            <span>{rawAv || '⚓'}</span>
+                          )}
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '21px', fontWeight: '900', color: '#38bdf8' }}>
+                            @{req.senderName}
+                          </div>
+                          <div style={{ fontSize: '16px', fontWeight: '700', color: '#cbd5e1' }}>
+                            يريد إضافتك إلى قائمة الأصدقاء
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => void onAcceptFriendRequest?.(req)}
+                          style={{
+                            background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                            border: '1.5px solid #86efac',
+                            color: '#ffffff',
+                            borderRadius: '10px',
+                            padding: '8px 16px',
+                            fontSize: '18px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          قبول ✅
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onDeclineFriendRequest?.(req)}
+                          style={{
+                            background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+                            border: '1.5px solid #fca5a5',
+                            color: '#ffffff',
+                            borderRadius: '10px',
+                            padding: '8px 16px',
+                            fontSize: '18px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          رفض ❌
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Real Friends Header */}
+            <div
+              style={{
+                padding: '10px 14px',
+                background: 'rgba(10, 38, 74, 0.9)',
+                borderRadius: '10px',
+                border: '1.5px solid #2b8be6',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: '21px',
+                fontWeight: '900',
+                color: '#fde047',
+              }}
+            >
+              <span>👥 أصدقائي ({realFriendPlayers.length})</span>
+            </div>
+
+            {realFriendPlayers.length === 0 ? (
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#cbd5e1',
+                  gap: '12px',
+                  textAlign: 'center',
+                  padding: '24px 16px',
+                }}
+              >
+                <Users style={{ width: '62px', height: '62px', color: '#38bdf8', opacity: 0.75 }} />
+                <p style={{ margin: 0, fontSize: '26px', fontWeight: '900', color: '#ffffff' }}>
+                  لا يوجد أصدقاء مضافون بعد
+                </p>
+                <p style={{ margin: 0, fontSize: '20px', color: '#cbd5e1', fontWeight: '700', lineHeight: 1.5 }}>
+                  اضغط على «إضافة صديق» من بطاقة أي قبطان لإضافته إلى قائمة أصدقائك ومراسلته مباشرة.
+                </p>
+              </div>
+            ) : (
+              realFriendPlayers.map((friendPlayer, fIdx) => {
+                const details = getPlayerDetails(friendPlayer.canonicalUid, friendPlayer.resolvedName);
+                const rawAv = String(friendPlayer.avatar || '').trim();
+                const isImgAv =
+                  rawAv.startsWith('data:image') ||
+                  rawAv.startsWith('/assets/') ||
+                  rawAv.startsWith('http://') ||
+                  rawAv.startsWith('https://');
+                return (
+                  <div
+                    key={friendPlayer.canonicalUid || fIdx}
+                    style={{
+                      background: 'linear-gradient(180deg, rgba(10, 34, 68, 0.96) 0%, rgba(5, 20, 44, 0.98) 100%)',
+                      border: '1.5px solid #2367b5',
+                      borderRadius: '14px',
+                      padding: '12px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                      boxShadow: '0 2px 10px rgba(0, 0, 0, 0.4)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '62px',
+                          height: '62px',
+                          borderRadius: '50%',
+                          border: '2.5px solid #38bdf8',
+                          background: '#031728',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
+                          flexShrink: 0,
+                          fontSize: '30px',
+                        }}
+                      >
+                        {isImgAv ? (
+                          <img
+                            src={rawAv}
+                            alt={friendPlayer.resolvedName}
+                            referrerPolicy="no-referrer"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <span>{rawAv || '⚓'}</span>
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '22px', fontWeight: '900', color: '#f8fafc' }}>
+                            @{friendPlayer.resolvedName}
+                          </span>
+                          {details.level !== null && details.level !== undefined && (
+                            <span
+                              style={{
+                                background: '#0b3366',
+                                border: '1px solid #38bdf8',
+                                borderRadius: '9999px',
+                                padding: '1px 9px',
+                                fontSize: '15px',
+                                fontWeight: '900',
+                                color: '#fde047',
+                              }}
+                            >
+                              م. {details.level}
+                            </span>
+                          )}
+                        </div>
+                        {friendPlayer.tribeName && (
+                          <div style={{ fontSize: '16px', fontWeight: '700', color: '#7dd3fc', marginTop: '2px' }}>
+                            🏴‍☠️ {friendPlayer.tribeName}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedWhisperPlayerId(friendPlayer.canonicalUid);
+                          setActiveTab('private');
+                        }}
+                        style={{
+                          background: 'linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%)',
+                          border: '1.5px solid #c4b5fd',
+                          color: '#ffffff',
+                          borderRadius: '10px',
+                          padding: '8px 14px',
+                          fontSize: '18px',
+                          fontWeight: '900',
+                          cursor: 'pointer',
+                          fontFamily: 'inherit',
+                        }}
+                      >
+                        💬 رسالة خاصة
+                      </button>
+                      {onVisitFriendHarbor && (
+                        <button
+                          type="button"
+                          onClick={() => onVisitFriendHarbor(friendPlayer)}
+                          style={{
+                            background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
+                            border: '1.5px solid #7dd3fc',
+                            color: '#ffffff',
+                            borderRadius: '10px',
+                            padding: '8px 14px',
+                            fontSize: '18px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          ⚓ زيارة
+                        </button>
+                      )}
+                      {onSendGiftToFriend && (
+                        <button
+                          type="button"
+                          onClick={() => onSendGiftToFriend(friendPlayer)}
+                          style={{
+                            background: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)',
+                            border: '1.5px solid #fde68a',
+                            color: '#ffffff',
+                            borderRadius: '10px',
+                            padding: '8px 14px',
+                            fontSize: '18px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          🎁 هدية
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : (
+        /* ===================== MESSAGES SCROLL STREAM ===================== */
         <div
           ref={chatScrollRef}
           style={{
@@ -892,6 +1312,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             })
           )}
         </div>
+        )}
 
         {/* ===================== EMOJI PICKER POPUP ===================== */}
         {showEmojiPicker && (
@@ -1045,6 +1466,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         )}
 
         {/* ===================== BOTTOM DOCK BAR (Left: Emoji + Gift/Actions | Center: Input | Right: Golden Send) ===================== */}
+        {activeTab !== 'friends' && (
         <div
           style={{
             marginTop: '6px',
@@ -1196,6 +1618,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </button>
           </form>
         </div>
+        )}
       </div>
 
       {/* ===================== MODAL: MEGAPHONE BROADCAST ===================== */}

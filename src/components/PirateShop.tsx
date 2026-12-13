@@ -1225,16 +1225,16 @@ export default function PirateShop({
                   marginTop: '6px',
                   width: '100%',
                   maxWidth: '520px',
-                  background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                  background: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)',
                   color: '#ffffff',
-                  border: '2.5px solid #bbf7d0',
+                  border: '2.5px solid #fde68a',
                   borderRadius: '16px',
                   padding: '16px 28px',
                   fontSize: '30px',
                   fontWeight: '900',
                   fontFamily: 'Cairo, sans-serif',
                   cursor: 'pointer',
-                  boxShadow: '0 8px 24px rgba(34, 197, 94, 0.55), inset 0 2px 0 rgba(255,255,255,0.45)',
+                  boxShadow: '0 8px 24px rgba(245, 158, 11, 0.55), inset 0 2px 0 rgba(255,255,255,0.45)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1243,9 +1243,9 @@ export default function PirateShop({
                   textShadow: '0 2px 6px rgba(0,0,0,0.45)',
                 }}
               >
-                <span>🎁 استلام الباقة الكاملة</span>
+                <span>💳 شراء الباقة الكاملة</span>
                 <span>—</span>
-                <span style={{ color: '#fef08a' }}>مجاناً</span>
+                <span style={{ color: '#fef08a' }}>{CARGO_SHIPS_PACKAGE.price} ر.س</span>
               </button>
             </div>
 
@@ -1664,22 +1664,22 @@ export default function PirateShop({
               </div>
             </div>
 
-            {/* Bottom Full-Width Free Claim CTA */}
+            {/* Bottom Full-Width Paid Purchase CTA */}
             <button
               type="button"
               onClick={() => handlePay(CARGO_SHIPS_PACKAGE)}
               style={{
                 width: '100%',
-                background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                background: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)',
                 color: '#ffffff',
-                border: '3px solid #bbf7d0',
+                border: '3px solid #fde68a',
                 borderRadius: '18px',
                 padding: '20px 28px',
                 fontSize: '32px',
                 fontWeight: '900',
                 fontFamily: 'Cairo, sans-serif',
                 cursor: 'pointer',
-                boxShadow: '0 10px 28px rgba(34, 197, 94, 0.52), inset 0 2px 0 rgba(255,255,255,0.45)',
+                boxShadow: '0 10px 28px rgba(245, 158, 11, 0.52), inset 0 2px 0 rgba(255,255,255,0.45)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1687,9 +1687,9 @@ export default function PirateShop({
                 textShadow: '0 2px 6px rgba(0,0,0,0.45)',
               }}
             >
-              <span>🎁 استلم سفن الشحن الثلاث مع جميع الهدايا الآن</span>
+              <span>💳 اشترِ سفن الشحن الثلاث مع جميع الهدايا الآن</span>
               <span>•</span>
-              <span style={{ color: '#fef08a' }}>مجاناً</span>
+              <span style={{ color: '#fef08a' }}>{CARGO_SHIPS_PACKAGE.price} ر.س</span>
             </button>
           </div>
         )}
@@ -3366,12 +3366,12 @@ export default function PirateShop({
             >
               <div style={{ fontSize: '15px', fontWeight: '900', color: '#fde047' }}>{payingItem.title}</div>
               <div style={{ fontSize: '12.5px', color: '#bae6fd', marginTop: '4px' }}>
-                {payingItem.price <= 0
-                  ? `تشمل 3 سفن شحن + ${payingItem.givesGems.toLocaleString()} جوهرة 💎 وكامل طواقم الهدايا مجاناً`
+                {payingItem.id === CARGO_SHIPS_BUNDLE.id
+                  ? `تشمل 3 سفن شحن + ${payingItem.givesGems.toLocaleString()} جوهرة 💎 وكامل طواقم الهدايا بعد تأكيد الدفع البنكي`
                   : `ستحصل على: ${payingItem.givesGems.toLocaleString()} جوهرة 💎 بعد تأكيد الدفع البنكي`}
               </div>
               <strong style={{ color: '#34d399', display: 'block', marginTop: '6px', fontSize: '16px' }}>
-                {payingItem.price <= 0 ? 'السعر: مجاناً (0 ر.س)' : `المبلغ المطلوب: ${payingItem.price} ر.س`}
+                {`المبلغ المطلوب: ${payingItem.price} ر.س`}
               </strong>
             </div>
             )}
