@@ -22,7 +22,7 @@ import {
   Crown, 
   Gift 
 } from 'lucide-react';
-import { isAttackChatMessage } from '../utils/chatFilter';
+import { isAttackChatMessage, buildPrivateChannel } from '../utils/chatFilter';
 
 export interface ChatMessage {
   id: string;
@@ -40,13 +40,16 @@ export interface ChatMessage {
   channel?: 'general' | 'private' | 'tribe' | 'friends' | 'broadcast';
   recipientId?: string;
   recipientName?: string;
+  dmChannel?: string;
   status?: 'pending' | 'sent' | 'failed';
   errorMsg?: string;
 }
 
 interface ChatViewProps {
   chatMessages: ChatMessage[];
+  privateChatMessages?: ChatMessage[];
   sendChatMessage: (e: React.FormEvent) => void;
+  sendPrivateChatMessage?: (recipientUid: string, recipientName: string, text: string) => void | Promise<void>;
   chatInput: string;
   setChatInput: (val: string) => void;
   currentUser: any;
@@ -63,7 +66,9 @@ interface ChatViewProps {
 
 export const ChatView: React.FC<ChatViewProps> = ({
   chatMessages,
+  privateChatMessages = [],
   sendChatMessage,
+  sendPrivateChatMessage,
   chatInput,
   setChatInput,
   currentUser,
@@ -84,7 +89,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [showMegaphoneModal, setShowMegaphoneModal] = useState(false);
   const [megaphoneText, setMegaphoneText] = useState('');
   const [showReportModal, setShowReportModal] = useState(false);
-  const [selectedWhisperPlayer, setSelectedWhisperPlayer] = useState<string>('');
+  const [selectedWhisperPlayerId, setSelectedWhisperPlayerId] = useState<string>('');
 
   // Blocked users (in-memory session list)
   const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
@@ -140,6 +145,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const handleBroadcastMegaphone = (e: React.FormEvent) => {
     e.preventDefault();
     if (!megaphoneText.trim()) return;
+    setActiveTab('general');
     setChatInput(`📢 [إعلان عالمي] ${megaphoneText.trim()}`);
     setShowMegaphoneModal(false);
     setMegaphoneText('');
@@ -175,14 +181,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return { level: fallbackLevel, isVip: !!fallbackVip };
     }
     if (!userId && !senderName) {
-      return { level: 3, isVip: false };
+      return { level: null, isVip: false };
     }
     const found = realPlayers?.find(p => 
       (userId && (p.userId === userId || p.id === userId)) || 
       (senderName && (p.username === senderName || p.displayName === senderName))
     );
     if (!found) {
-      return { level: fallbackLevel || 3, isVip: fallbackVip ?? false };
+      return { level: null, isVip: fallbackVip ?? false };
     }
     
     const lvl = found.shipTowerLevel || Math.min(99, Math.max(1, Math.floor(Math.sqrt((found.exp || 0) / 100)) + 1));
@@ -190,8 +196,33 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return { level: lvl, isVip };
   };
 
-  // Real Firestore messages only (no fake/reference messages)
-  const baseMessages = Array.isArray(chatMessages) ? chatMessages : [];
+  const currentUid = String(currentUser?.uid || '');
+
+  // Strictly real other players only (exclude self, rival_ bots, and nameless entries)
+  const validWhisperTargets = (Array.isArray(realPlayers) ? realPlayers : [])
+    .map((p) => {
+      const uid = String(p?.userId || p?.id || '').trim();
+      const name = String(p?.username || p?.displayName || '').trim();
+      return { uid, name };
+    })
+    .filter((p) => {
+      if (!p.uid || !p.name) return false;
+      if (p.uid.startsWith('rival_')) return false;
+      if (currentUid && p.uid === currentUid) return false;
+      return true;
+    });
+
+  const selectedWhisperTarget = validWhisperTargets.find((p) => p.uid === selectedWhisperPlayerId) || null;
+
+  // Real Supabase messages only (never mix global messages into private chat, zero fake/demo/default data)
+  const baseMessages = activeTab === 'private'
+    ? (Array.isArray(privateChatMessages) ? privateChatMessages : [])
+    : (Array.isArray(chatMessages) ? chatMessages : []);
+
+  const selectedDmChannel =
+    activeTab === 'private' && currentUid && selectedWhisperPlayerId
+      ? buildPrivateChannel(currentUid, selectedWhisperPlayerId)
+      : '';
 
   // Filter messages based on active tab
   const filteredMessages = baseMessages.filter(msg => {
@@ -202,27 +233,33 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (blockedUsers.some(b => msg.sender.includes(b))) return false;
 
     if (activeTab === 'private') {
-      if (selectedWhisperPlayer) {
-        return (
-          msg.recipientName === selectedWhisperPlayer || 
-          msg.sender.includes(selectedWhisperPlayer) ||
-          msg.text.includes(`@${selectedWhisperPlayer}`) ||
-          msg.channel === 'private'
-        );
+      // Strictly real private messages only
+      if (msg.channel !== 'private' || !msg.dmChannel) return false;
+      if (selectedDmChannel) {
+        return msg.dmChannel === selectedDmChannel;
       }
-      return msg.channel === 'private' || msg.recipientId || msg.text.startsWith('/w ') || msg.text.startsWith('خاص:');
+      return true;
     }
 
     return true; // General tab
   });
 
-  const recentSenders = Array.from(
-    new Set(
-      baseMessages
-        .filter(m => !isAttackChatMessage(m))
-        .map(m => m.sender.replace(/[👑🔱]/g, '').trim())
-    )
-  ).filter(Boolean);
+  const handleFormSubmit = (e: React.FormEvent) => {
+    if (activeTab === 'private') {
+      e.preventDefault();
+      const trimmed = chatInput.trim();
+      if (!trimmed) return;
+      if (!selectedWhisperTarget) {
+        showToast?.('يرجى اختيار لاعب حقيقي من القائمة أولاً لبدء محادثة خاصة', 'error');
+        return;
+      }
+      if (sendPrivateChatMessage) {
+        void sendPrivateChatMessage(selectedWhisperTarget.uid, selectedWhisperTarget.name, trimmed);
+      }
+      return;
+    }
+    sendChatMessage(e);
+  };
 
   useEffect(() => {
     const el = chatScrollRef.current;
@@ -438,11 +475,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
               flexShrink: 0,
             }}
           >
-            <span>💬 المحادثات الخاصة والهمس المباشر بين القادة</span>
-            {realPlayers && realPlayers.length > 0 && (
+            <span>💬 المحادثات الخاصة المباشرة بين القادة</span>
+            {validWhisperTargets.length > 0 && (
               <select
-                value={selectedWhisperPlayer}
-                onChange={(e) => setSelectedWhisperPlayer(e.target.value)}
+                value={selectedWhisperPlayerId}
+                onChange={(e) => setSelectedWhisperPlayerId(e.target.value)}
                 style={{
                   background: '#051b36',
                   color: '#fde047',
@@ -454,16 +491,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   fontWeight: '700',
                 }}
               >
-                <option value="">جميع المحادثات الخاصة</option>
-                {realPlayers.slice(0, 15).map(p => {
-                  const playerName = p.username || p.displayName || (p.email ? String(p.email).split('@')[0] : '');
-                  if (!playerName) return null;
-                  return (
-                    <option key={p.userId || p.id} value={playerName}>
-                      همس مع: {playerName}
-                    </option>
-                  );
-                })}
+                <option value="">اختر لاعباً للمحادثة الخاصة</option>
+                {validWhisperTargets.map(p => (
+                  <option key={p.uid} value={p.uid}>
+                    {p.name}
+                  </option>
+                ))}
               </select>
             )}
           </div>
@@ -507,13 +540,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   : 'لا توجد رسائل'}
               </p>
               <p style={{ margin: 0, fontSize: '21px', color: '#cbd5e1', fontWeight: '700' }}>
-                اكتب رسالتك في الأسفل وكن أول من يبدأ الحديث!
+                {activeTab === 'private'
+                  ? selectedWhisperTarget
+                    ? `لا توجد رسائل خاصة مع ${selectedWhisperTarget.name} حتى الآن.`
+                    : 'اختر لاعباً من القائمة في الأعلى لبدء محادثة خاصة.'
+                  : 'اكتب رسالتك في الأسفل وكن أول من يبدأ الحديث!'}
               </p>
             </div>
           ) : (
             filteredMessages.map((msg, idx) => {
               const details = getPlayerDetails(msg.userId, msg.sender, msg.level, msg.vip);
-              const isMe = msg.isMe || (currentUser?.displayName && msg.sender.includes(currentUser.displayName));
+              const isMe = Boolean(msg.isMe || (currentUid && (msg.userId === currentUid || msg.senderId === currentUid)));
               const avatarSrc = getAvatarForMessage(msg, idx);
               const isSpecialAnnouncement =
                 msg.channel === 'broadcast' ||
@@ -587,39 +624,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       />
                     </div>
 
-                    {/* Level Badge Pill at Bottom Center */}
-                    <div
-                      style={{
-                        position: 'absolute',
-                        bottom: '-4px',
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        minWidth: '32px',
-                        height: '24px',
-                        padding: '0 7px',
-                        background: 'linear-gradient(180deg, #0b3366 0%, #04152e 100%)',
-                        border: isGoldCard ? '1.5px solid #facc15' : '1.5px solid #38bdf8',
-                        borderRadius: '9999px',
-                        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.75)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        zIndex: 2,
-                      }}
-                      title={`المستوى ${details.level}`}
-                    >
-                      <span
+                    {/* Level Badge Pill at Bottom Center (only when real level is known) */}
+                    {details.level !== null && details.level !== undefined && (
+                      <div
                         style={{
-                          fontSize: '16px',
-                          fontWeight: '900',
-                          color: '#ffffff',
-                          lineHeight: 1,
-                          fontVariantNumeric: 'tabular-nums',
+                          position: 'absolute',
+                          bottom: '-4px',
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          minWidth: '32px',
+                          height: '24px',
+                          padding: '0 7px',
+                          background: 'linear-gradient(180deg, #0b3366 0%, #04152e 100%)',
+                          border: isGoldCard ? '1.5px solid #facc15' : '1.5px solid #38bdf8',
+                          borderRadius: '9999px',
+                          boxShadow: '0 2px 6px rgba(0, 0, 0, 0.75)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          zIndex: 2,
                         }}
+                        title={`المستوى ${details.level}`}
                       >
-                        {details.level}
-                      </span>
-                    </div>
+                        <span
+                          style={{
+                            fontSize: '16px',
+                            fontWeight: '900',
+                            color: '#ffffff',
+                            lineHeight: 1,
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {details.level}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Right-Aligned Message Column (Sender Name + VIP, Body, Timestamp) */}
@@ -703,16 +742,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         marginTop: '1px',
                       }}
                     >
-                      <span
-                        style={{
-                          fontSize: '17px',
-                          color: '#cbd5e1',
-                          fontWeight: '700',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        {toArabicDigits(msg.time || '12:00')}
-                      </span>
+                      {msg.time && (
+                        <span
+                          style={{
+                            fontSize: '17px',
+                            color: '#cbd5e1',
+                            fontWeight: '700',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {toArabicDigits(msg.time)}
+                        </span>
+                      )}
                       {msg.status === 'pending' && (
                         <span style={{ fontSize: '14px', color: '#fde047', fontWeight: '700' }}>
                           ⏳ جاري الإرسال...
@@ -960,7 +1001,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {/* Center Input + Right Golden Send Form */}
           <form
             id="chat-form"
-            onSubmit={sendChatMessage}
+            onSubmit={handleFormSubmit}
             style={{
               flex: 1,
               minWidth: 0,
@@ -973,9 +1014,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="text"
               placeholder={
                 activeTab === 'private'
-                  ? selectedWhisperPlayer
-                    ? `همس إلى @${selectedWhisperPlayer}...`
-                    : 'اكتب رسالتك الخاصة ...'
+                  ? selectedWhisperTarget
+                    ? `رسالة خاصة إلى @${selectedWhisperTarget.name}...`
+                    : 'اختر لاعباً من الأعلى لبدء محادثة خاصة...'
                   : 'اكتب رسالتك هنا ...'
               }
               value={chatInput}

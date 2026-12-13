@@ -60,3 +60,30 @@ export const isAttackChatMessage = (
 
   return attackKeywords.some((kw) => t.includes(kw.toLowerCase()));
 };
+
+/**
+ * Builds a deterministic Supabase `chats.channel` identifier for a private 1-to-1
+ * conversation between two real authenticated player UIDs.
+ */
+export const buildPrivateChannel = (uidA: string, uidB: string): string => {
+  const a = String(uidA || '').trim();
+  const b = String(uidB || '').trim();
+  if (!a || !b || a === b) return '';
+  const [first, second] = [a, b].sort();
+  return `dm_${first}__${second}`;
+};
+
+/**
+ * Parses a `dm_<uidA>__<uidB>` channel string into its two participant UIDs.
+ * Returns null if the channel is not a valid private DM channel.
+ */
+export const parsePrivateChannel = (channel?: string | null): [string, string] | null => {
+  if (!channel || typeof channel !== 'string' || !channel.startsWith('dm_')) return null;
+  const body = channel.slice(3);
+  const parts = body.split('__');
+  if (parts.length !== 2) return null;
+  const [uidA, uidB] = parts;
+  if (!uidA || !uidB || uidA === uidB) return null;
+  return [uidA, uidB];
+};
+

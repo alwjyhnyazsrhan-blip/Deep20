@@ -43,7 +43,7 @@ import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, ChatMessage,
 import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId } from './data';
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
-import { isAttackChatMessage } from './utils/chatFilter';
+import { isAttackChatMessage, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
 import FishHouseComponent from './components/FishHouseComponent';
 import GoogleAccountSelector from './components/GoogleAccountSelector';
 import LandingScreen from './components/LandingScreen';
@@ -710,6 +710,7 @@ export default function App() {
     setTribeName('');
     setTribes([]);
     setChatMessages([]);
+    setPrivateChatMessages([]);
     setInspectedPlayer(null);
     setSelectedVisitedShip(null);
     setHarborSign(null);
@@ -4622,6 +4623,7 @@ export default function App() {
   // --- Chat Messages ---
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [privateChatMessages, setPrivateChatMessages] = useState<ChatMessage[]>([]);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
   // --- Selection and Overlay states ---
@@ -6822,9 +6824,19 @@ export default function App() {
       const timeStr = row.created_at
         ? new Date(row.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
         : '';
+      const dmPeers = parsePrivateChannel(row.channel);
+      const isPrivate = Boolean(dmPeers);
+      const peerUid = dmPeers ? (dmPeers[0] === currentUid ? dmPeers[1] : dmPeers[0]) : undefined;
+      const peerPlayer = peerUid
+        ? (realPlayersRef.current || []).find((p: any) => p.userId === peerUid || p.id === peerUid)
+        : undefined;
+      const peerName = peerPlayer
+        ? resolveRealUsername(peerPlayer.username, peerPlayer.displayName, extractEmailUsername(peerPlayer.email))
+        : undefined;
+
       return {
         id: String(row.id),
-        sender: resolveRealUsername(row.user_name) || 'قبطان',
+        sender: resolveRealUsername(row.user_name) || '',
         senderId: msgUserId,
         avatar: row.user_avatar || '⚓',
         text: row.message || '',
@@ -6832,7 +6844,9 @@ export default function App() {
         userId: msgUserId,
         createdAt: row.created_at || '',
         status: 'sent',
-        isMe: !!currentUid && msgUserId === currentUid
+        isMe: !!currentUid && msgUserId === currentUid,
+        channel: isPrivate ? 'private' : 'general',
+        ...(isPrivate ? { dmChannel: String(row.channel), recipientId: peerUid, recipientName: peerName } : {}),
       };
     };
 
@@ -6847,17 +6861,28 @@ export default function App() {
     let chatRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const fetchChats = async () => {
+      const myUid = auth.currentUser?.uid || currentUser.uid || '';
       try {
-        const { data, error } = await supabase
-          .from('chats')
-          .select('*')
-          .or('channel.eq.global,channel.is.null')
-          .order('created_at', { ascending: false })
-          .limit(50);
+        const [globalRes, privateRes] = await Promise.all([
+          supabase
+            .from('chats')
+            .select('*')
+            .or('channel.eq.global,channel.is.null')
+            .order('created_at', { ascending: false })
+            .limit(50),
+          myUid
+            ? supabase
+                .from('chats')
+                .select('*')
+                .or(`channel.like.dm_${myUid}__%,channel.like.dm_%__${myUid}`)
+                .order('created_at', { ascending: false })
+                .limit(100)
+            : Promise.resolve({ data: [], error: null }),
+        ]);
 
-        if (error) {
-          if (isTransientNetworkError(error)) {
-            console.warn('[Supabase Chat Fetch Network Warning]:', error);
+        if (globalRes.error) {
+          if (isTransientNetworkError(globalRes.error)) {
+            console.warn('[Supabase Chat Fetch Network Warning]:', globalRes.error);
             if (isMounted && !chatRetryTimer) {
               chatRetryTimer = setTimeout(() => {
                 chatRetryTimer = null;
@@ -6866,19 +6891,37 @@ export default function App() {
             }
             return;
           }
-          console.error('[Supabase Chat Fetch Error]:', error);
-          showToast('⚠️ تعذر جلب رسائل الدردشة من Supabase: ' + error.message, 'error');
+          console.error('[Supabase Chat Fetch Error]:', globalRes.error);
+          showToast('⚠️ تعذر جلب رسائل الدردشة من Supabase: ' + globalRes.error.message, 'error');
           return;
         }
 
-        if (!isMounted || !data) return;
-        setChatMessages(
-          sortChatsChronologically(
-            data
-              .map(mapRowToChatMessage)
-              .filter((m) => !isAttackChatMessage(m.sender, m.text))
-          )
-        );
+        if (!isMounted) return;
+        if (globalRes.data) {
+          setChatMessages(
+            sortChatsChronologically(
+              globalRes.data
+                .map(mapRowToChatMessage)
+                .filter((m) => !isAttackChatMessage(m.sender, m.text))
+            )
+          );
+        }
+
+        if (!privateRes.error && Array.isArray(privateRes.data) && myUid) {
+          const validPrivateRows = privateRes.data.filter((row: any) => {
+            const peers = parsePrivateChannel(row?.channel);
+            return Boolean(peers && (peers[0] === myUid || peers[1] === myUid));
+          });
+          setPrivateChatMessages(
+            sortChatsChronologically(
+              validPrivateRows
+                .map(mapRowToChatMessage)
+                .filter((m) => !isAttackChatMessage(m.sender, m.text))
+            )
+          );
+        } else if (privateRes.error && !isTransientNetworkError(privateRes.error)) {
+          console.error('[Supabase Private Chat Fetch Error]:', privateRes.error);
+        }
       } catch (err) {
         if (isTransientNetworkError(err)) {
           console.warn('[Supabase Chat Fetch Network Warning]:', err);
@@ -6901,14 +6944,35 @@ export default function App() {
       'global-chats',
       (eventType, newRow, oldRow) => {
         if (!isMounted) return;
+        const myUid = auth.currentUser?.uid || currentUser.uid || '';
         if (eventType === 'DELETE') {
           const deletedId = oldRow?.id ? String(oldRow.id) : '';
           if (deletedId) {
             setChatMessages(prev => prev.filter(m => m.id !== deletedId));
+            setPrivateChatMessages(prev => prev.filter(m => m.id !== deletedId));
           }
           return;
         }
         if (!newRow) return;
+
+        // Route private DM messages strictly to privateChatMessages for participants only
+        const dmPeers = parsePrivateChannel(newRow.channel);
+        if (dmPeers) {
+          if (!myUid || (dmPeers[0] !== myUid && dmPeers[1] !== myUid)) return;
+          const mappedPrivate = mapRowToChatMessage(newRow);
+          if (isAttackChatMessage(mappedPrivate.sender, mappedPrivate.text)) return;
+          setPrivateChatMessages(prev => {
+            const idx = prev.findIndex(m => m.id === mappedPrivate.id);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = mappedPrivate;
+              return sortChatsChronologically(next);
+            }
+            return sortChatsChronologically([...prev, mappedPrivate]);
+          });
+          return;
+        }
+
         if (newRow.channel && newRow.channel !== 'global') return;
         const mapped = mapRowToChatMessage(newRow);
         if (isAttackChatMessage(mapped.sender, mapped.text)) return;
@@ -13272,6 +13336,85 @@ export default function App() {
     }
   };
 
+  // --- Send Real Private Chat Message (1-to-1 Supabase DM channel) ---
+  const sendPrivateChatMessage = async (recipientUid: string, recipientName: string, rawText: string) => {
+    const msgText = String(rawText || '').trim().slice(0, 1000);
+    if (!msgText) return;
+
+    const authUser = auth.currentUser;
+    const activeUid = authUser?.uid || '';
+    if (!activeUid) {
+      showToast('يجب تسجيل الدخول بحساب فعّال لإرسال رسالة خاصة', 'error');
+      return;
+    }
+
+    const resolvedRecipientUid = resolveCanonicalUid(recipientUid) || String(recipientUid || '').trim();
+    if (!resolvedRecipientUid || resolvedRecipientUid.startsWith('rival_') || resolvedRecipientUid === activeUid) {
+      showToast('يرجى اختيار لاعب حقيقي لإرسال رسالة خاصة إليه', 'error');
+      return;
+    }
+
+    const dmChannel = buildPrivateChannel(activeUid, resolvedRecipientUid);
+    if (!dmChannel) return;
+
+    const now = new Date();
+    const createdAtIso = now.toISOString();
+    const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const tempId = 'temp_dm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    const myDisplayName = String(getEffectiveUsername() || '').slice(0, 64);
+    const rawAvatar = String(avatar || '⚓');
+    const safeAvatarForDb = rawAvatar.length <= 500 ? rawAvatar : '⚓';
+
+    const optimisticMsg: ChatMessage = {
+      id: tempId,
+      sender: myDisplayName,
+      senderId: activeUid,
+      avatar: rawAvatar,
+      text: msgText,
+      time: timeStr,
+      userId: activeUid,
+      createdAt: createdAtIso,
+      isMe: true,
+      channel: 'private',
+      dmChannel,
+      recipientId: resolvedRecipientUid,
+      recipientName,
+      status: 'pending',
+    };
+    setPrivateChatMessages(prev => [...prev, optimisticMsg]);
+    setChatInput('');
+
+    try {
+      const data = await insertChatMessage({
+        userId: activeUid,
+        userName: myDisplayName,
+        userAvatar: safeAvatarForDb,
+        message: msgText,
+        channel: dmChannel,
+        createdAt: createdAtIso,
+      });
+
+      const realId = data?.id ? String(data.id) : ('dm_' + Date.now());
+      setPrivateChatMessages(prev => {
+        const alreadyHasRealDoc = prev.some(m => m.id === realId);
+        return alreadyHasRealDoc
+          ? prev.filter(m => m.id !== tempId).map(m => (m.id === realId ? { ...m, status: 'sent' as const } : m))
+          : prev.map(m => (m.id === tempId ? { ...m, id: realId, status: 'sent' as const } : m));
+      });
+    } catch (err: any) {
+      console.error('[Private Chat Send Error]:', err);
+      const readableError = err?.message || 'تعذر الاتصال بقاعدة بيانات Supabase';
+      setPrivateChatMessages(prev =>
+        prev.map(m =>
+          m.id === tempId
+            ? { ...m, status: 'failed', errorMsg: readableError }
+            : m
+        )
+      );
+      showToast(`❌ فشل إرسال الرسالة الخاصة: ${readableError}`, 'error');
+    }
+  };
+
   // --- Calculate User Rank based on Gold ---
   const getUserRank = () => {
     const currentUser = auth.currentUser;
@@ -17354,7 +17497,9 @@ export default function App() {
       {activeTab === 'chat' && (
         <ChatView
           chatMessages={chatMessages}
+          privateChatMessages={privateChatMessages}
           sendChatMessage={sendChatMessage}
+          sendPrivateChatMessage={sendPrivateChatMessage}
           chatInput={chatInput}
           setChatInput={setChatInput}
           currentUser={currentUser}
@@ -18179,170 +18324,236 @@ export default function App() {
 
           {/* Glowing Top Floating Header */}
           <div style={{
-            background: 'linear-gradient(to bottom, rgba(20, 14, 8, 0.96), rgba(12, 8, 5, 0.92))',
-            borderBottom: '2.5px solid #ca8a04',
-            padding: '12px 18px',
+            background: 'linear-gradient(to bottom, rgba(22, 15, 9, 0.98), rgba(10, 7, 5, 0.96))',
+            borderBottom: '3px solid #eab308',
+            padding: '16px 24px',
+            width: '100%',
+            boxSizing: 'border-box',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '10px',
+            flexDirection: 'column',
+            gap: '14px',
             zIndex: 30,
-            boxShadow: '0 8px 30px rgba(0,0,0,0.6)'
+            boxShadow: '0 10px 32px rgba(0,0,0,0.78)'
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '50%',
-                border: '2px solid #facc15',
-                background: '#0a0604',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '24px',
-                boxShadow: '0 0 12px rgba(250, 204, 21, 0.4)',
-                overflow: 'hidden'
-              }}>
-                {renderInlineAvatar(inspectedPlayer.avatar, 46)}
-              </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '15px', fontWeight: '900', color: '#facc15' }}>
-                    ميناء القبطان @{inspectedPlayer.username}
-                  </span>
-                  <span style={{
-                    fontSize: '10px',
-                    fontWeight: 'bold',
-                    background: inspectedPlayer.portDestroyed ? 'rgba(239, 68, 68, 0.2)' : 'rgba(34, 197, 94, 0.2)',
-                    color: inspectedPlayer.portDestroyed ? '#ef4444' : '#22c55e',
-                    border: inspectedPlayer.portDestroyed ? '1px solid #ef4444' : '1px solid #22c55e',
-                    padding: '2px 8px',
-                    borderRadius: '12px'
-                  }}>
-                    {inspectedPlayer.portDestroyed
-                      ? '🔥 الميناء متضرر'
-                      : ((inspectedPlayer.blackDeathHits || 0) > 0
-                        ? `🛡️ ميناء سليم (💣 ${inspectedPlayer.blackDeathHits}/3)`
-                        : '🛡️ ميناء سليم')}
-                  </span>
+            {/* Row 1: Captain Profile Info + Return to My Harbor Button */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '14px',
+              width: '100%'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                <div style={{
+                  width: '72px',
+                  height: '72px',
+                  borderRadius: '50%',
+                  border: '3px solid #facc15',
+                  background: '#0a0604',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '36px',
+                  boxShadow: '0 0 18px rgba(250, 204, 21, 0.5)',
+                  overflow: 'hidden',
+                  flexShrink: 0
+                }}>
+                  {renderInlineAvatar(inspectedPlayer.avatar, 72)}
                 </div>
-                <div style={{ fontSize: '12px', color: '#cbd5e1', marginTop: '4px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span>🏴‍☠️ {inspectedPlayer.pirateClass || 'صياد البحار'}</span>
-                  <span>🌐 {inspectedPlayer.server || 'سيرفر الأسطورة 1'}</span>
-                  {(inspectedPlayer.tribeName || inspectedPlayer.tribeId) && (
-                    <div style={{ position: 'relative', display: 'inline-block' }}>
-                      <button
-                        type="button"
-                        onClick={() => setVisitedTribeDropdownOpen((prev) => !prev)}
-                        style={{
-                          background: 'linear-gradient(180deg, #4b3312 0%, #241707 100%)',
-                          border: '2px solid #facc15',
-                          color: '#fef08a',
-                          borderRadius: '10px',
-                          padding: '5px 14px',
-                          fontSize: '15px',
-                          fontWeight: '900',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.6)',
-                        }}
-                      >
-                        <span>🚩 {inspectedPlayer.tribeName || 'قبيلة اللاعب'}</span>
-                        <span>▾</span>
-                      </button>
-
-                      {visitedTribeDropdownOpen && (
-                        <div
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <span style={{
+                      fontSize: '28px',
+                      fontWeight: '900',
+                      color: '#fef08a',
+                      textShadow: '0 2px 6px rgba(0,0,0,0.95)',
+                      lineHeight: 1.2
+                    }}>
+                      ميناء القبطان @{inspectedPlayer.username}
+                    </span>
+                    <span style={{
+                      fontSize: '20px',
+                      fontWeight: '900',
+                      background: inspectedPlayer.portDestroyed ? 'rgba(153, 27, 27, 0.55)' : 'rgba(20, 83, 45, 0.55)',
+                      color: inspectedPlayer.portDestroyed ? '#fecaca' : '#86efac',
+                      border: inspectedPlayer.portDestroyed ? '2px solid #ef4444' : '2px solid #22c55e',
+                      padding: '4px 14px',
+                      borderRadius: '12px',
+                      textShadow: '0 1px 3px rgba(0,0,0,0.85)',
+                      whiteSpace: 'nowrap'
+                    }}>
+                      {inspectedPlayer.portDestroyed
+                        ? '🔥 الميناء متضرر'
+                        : ((inspectedPlayer.blackDeathHits || 0) > 0
+                          ? `🛡️ ميناء سليم (💣 ${inspectedPlayer.blackDeathHits}/3)`
+                          : '🛡️ ميناء سليم')}
+                    </span>
+                  </div>
+                  <div style={{
+                    fontSize: '21px',
+                    fontWeight: '800',
+                    color: '#f1f5f9',
+                    display: 'flex',
+                    gap: '14px',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    textShadow: '0 1px 4px rgba(0,0,0,0.9)'
+                  }}>
+                    <span>🏴‍☠️ {inspectedPlayer.pirateClass || 'صياد البحار'}</span>
+                    <span>🌐 {inspectedPlayer.server || 'سيرفر الأسطورة 1'}</span>
+                    {(inspectedPlayer.tribeName || inspectedPlayer.tribeId) && (
+                      <div style={{ position: 'relative', display: 'inline-block' }}>
+                        <button
+                          type="button"
+                          onClick={() => setVisitedTribeDropdownOpen((prev) => !prev)}
                           style={{
-                            position: 'absolute',
-                            top: '100%',
-                            right: 0,
-                            marginTop: '8px',
-                            minWidth: '205px',
+                            background: 'linear-gradient(180deg, #5c3d14 0%, #2a1a07 100%)',
+                            border: '2.5px solid #facc15',
+                            color: '#fef08a',
                             borderRadius: '12px',
-                            border: '2px solid #facc15',
-                            background: 'linear-gradient(180deg, #1f2736 0%, #0e1420 100%)',
-                            boxShadow: '0 14px 32px rgba(0,0,0,0.9)',
-                            zIndex: 80,
-                            overflow: 'hidden',
-                            display: 'flex',
-                            flexDirection: 'column',
+                            padding: '6px 16px',
+                            fontSize: '21px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            boxShadow: '0 4px 14px rgba(0,0,0,0.7)',
                           }}
                         >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVisitedTribeDropdownOpen(false);
-                              void handleSendFriendRequest(inspectedPlayer);
-                            }}
+                          <span>🚩 {inspectedPlayer.tribeName || 'قبيلة اللاعب'}</span>
+                          <span>▾</span>
+                        </button>
+
+                        {visitedTribeDropdownOpen && (
+                          <div
                             style={{
-                              background: 'transparent',
-                              border: 'none',
-                              borderBottom: '1.5px solid rgba(250, 204, 21, 0.3)',
-                              color: '#ffffff',
-                              padding: '13px 16px',
-                              fontSize: '16px',
-                              fontWeight: '900',
-                              textAlign: 'right',
-                              cursor: 'pointer',
+                              position: 'absolute',
+                              top: '100%',
+                              right: 0,
+                              marginTop: '8px',
+                              minWidth: '235px',
+                              borderRadius: '14px',
+                              border: '2.5px solid #facc15',
+                              background: 'linear-gradient(180deg, #1f2736 0%, #0e1420 100%)',
+                              boxShadow: '0 14px 32px rgba(0,0,0,0.92)',
+                              zIndex: 80,
+                              overflow: 'hidden',
+                              display: 'flex',
+                              flexDirection: 'column',
                             }}
                           >
-                            ➕ إضافة صديق
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              setVisitedTribeDropdownOpen(false);
-                              const targetTid = String(inspectedPlayer.tribeId || '').trim();
-                              const targetTName = String(inspectedPlayer.tribeName || '').trim();
-                              let found = tribes.find(
-                                (t) =>
-                                  (targetTid && String(t.id) === targetTid) ||
-                                  (targetTName && String(t.name || '').trim() === targetTName)
-                              );
-                              if (!found) {
-                                try {
-                                  const freshList = await listTribes();
-                                  setTribes(freshList);
-                                  found = freshList.find(
-                                    (t) =>
-                                      (targetTid && String(t.id) === targetTid) ||
-                                      (targetTName && String(t.name || '').trim() === targetTName)
-                                  );
-                                } catch {}
-                              }
-                              if (found) {
-                                setVisitedTribeDetailsTarget(found);
-                              } else {
-                                showToast('⚠️ تعذر العثور على بيانات هذه القبيلة حالياً.', 'info');
-                              }
-                            }}
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#fde047',
-                              padding: '13px 16px',
-                              fontSize: '16px',
-                              fontWeight: '900',
-                              textAlign: 'right',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            🛡️ بيانات القبيلة
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisitedTribeDropdownOpen(false);
+                                void handleSendFriendRequest(inspectedPlayer);
+                              }}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                borderBottom: '1.5px solid rgba(250, 204, 21, 0.3)',
+                                color: '#ffffff',
+                                padding: '14px 18px',
+                                fontSize: '20px',
+                                fontWeight: '900',
+                                textAlign: 'right',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ➕ إضافة صديق
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setVisitedTribeDropdownOpen(false);
+                                const targetTid = String(inspectedPlayer.tribeId || '').trim();
+                                const targetTName = String(inspectedPlayer.tribeName || '').trim();
+                                let found = tribes.find(
+                                  (t) =>
+                                    (targetTid && String(t.id) === targetTid) ||
+                                    (targetTName && String(t.name || '').trim() === targetTName)
+                                );
+                                if (!found) {
+                                  try {
+                                    const freshList = await listTribes();
+                                    setTribes(freshList);
+                                    found = freshList.find(
+                                      (t) =>
+                                        (targetTid && String(t.id) === targetTid) ||
+                                        (targetTName && String(t.name || '').trim() === targetTName)
+                                    );
+                                  } catch {}
+                                }
+                                if (found) {
+                                  setVisitedTribeDetailsTarget(found);
+                                } else {
+                                  showToast('⚠️ تعذر العثور على بيانات هذه القبيلة حالياً.', 'info');
+                                }
+                              }}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#fde047',
+                                padding: '14px 18px',
+                                fontSize: '20px',
+                                fontWeight: '900',
+                                textAlign: 'right',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              🛡️ بيانات القبيلة
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
+
+              <button 
+                onClick={() => {
+                  setIsProfileLoading(true);
+                  setTimeout(() => {
+                    setIsProfileLoading(false);
+                    setVisitedTribeDropdownOpen(false);
+                    setVisitedTribeDetailsTarget(null);
+                    setInspectedPlayerShipVisit(false);
+                    setInspectedPlayer(null);
+                  }, 400);
+                }}
+                style={{
+                  background: 'linear-gradient(to bottom, #eab308, #a16207)',
+                  border: '2.5px solid #fef08a',
+                  color: '#ffffff',
+                  borderRadius: '14px',
+                  padding: '12px 26px',
+                  fontSize: '24px',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  boxShadow: '0 6px 18px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.4)',
+                  textShadow: '0 2px 4px rgba(0,0,0,0.85)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
+                }}
+              >
+                🚪 العودة لمينائي
+              </button>
             </div>
 
-            {/* Quick Harbor Stat Badges */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {/* Row 2: Enlarged & Clear Harbor Stat Badges */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              flexWrap: 'wrap',
+              width: '100%'
+            }}>
               {(() => {
                 const visitedTargetUid = getTargetDefenderId(inspectedPlayer);
                 const raidingHere = ships.filter(
@@ -18361,13 +18572,17 @@ export default function App() {
                     <div
                       title="مخزون الأسماك في بيت السمك الخاص بك"
                       style={{
-                        background: 'linear-gradient(135deg, rgba(12, 74, 110, 0.9), rgba(15, 23, 42, 0.95))',
-                        border: '1.5px solid #38bdf8',
-                        borderRadius: '8px',
-                        padding: '4px 10px',
-                        fontSize: '11px',
-                        color: '#e0f2fe',
-                        fontWeight: 'bold',
+                        background: 'linear-gradient(135deg, rgba(12, 74, 110, 0.94), rgba(15, 23, 42, 0.98))',
+                        border: '2px solid #38bdf8',
+                        borderRadius: '12px',
+                        padding: '9px 16px',
+                        fontSize: '22px',
+                        color: '#ffffff',
+                        fontWeight: '900',
+                        fontVariantNumeric: 'tabular-nums',
+                        boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
+                        textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                        whiteSpace: 'nowrap'
                       }}
                     >
                       سمكك: 🐟 <strong style={{ color: '#7dd3fc' }}>{totalStoredFish.toLocaleString()}</strong> / {fishStorageCapacity.toLocaleString()}
@@ -18375,33 +18590,38 @@ export default function App() {
                     <div
                       title="رصيدك الحالي من الذهب"
                       style={{
-                        background: 'linear-gradient(135deg, rgba(120, 53, 15, 0.85), rgba(30, 20, 10, 0.92))',
-                        border: '1.5px solid #facc15',
-                        borderRadius: '8px',
-                        padding: '4px 10px',
-                        fontSize: '11px',
-                        color: '#fef08a',
-                        fontWeight: 'bold',
+                        background: 'linear-gradient(135deg, rgba(120, 53, 15, 0.92), rgba(30, 20, 10, 0.96))',
+                        border: '2px solid #facc15',
+                        borderRadius: '12px',
+                        padding: '9px 16px',
+                        fontSize: '22px',
+                        color: '#fef3c7',
+                        fontWeight: '900',
+                        fontVariantNumeric: 'tabular-nums',
+                        boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
+                        textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                        whiteSpace: 'nowrap'
                       }}
                     >
                       رصيدك: 🪙 <strong style={{ color: '#fde047' }}>{gold.toLocaleString()}</strong>
                     </div>
                     {raidingHere.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           onClick={() => setStealControlShipId(raidingHere[0].id)}
                           title="اضغط لاختيار إيقاف السرقة أو الاستمرار"
                           style={{
-                            background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.92), rgba(154, 52, 18, 0.95))',
-                            border: '1.5px solid #fde68a',
-                            borderRadius: '8px',
-                            padding: '4px 10px',
-                            fontSize: '11px',
+                            background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.95), rgba(154, 52, 18, 0.98))',
+                            border: '2px solid #fde68a',
+                            borderRadius: '12px',
+                            padding: '9px 16px',
+                            fontSize: '21px',
                             color: '#ffffff',
                             fontWeight: '900',
-                            boxShadow: '0 0 12px rgba(245, 158, 11, 0.55)',
+                            boxShadow: '0 0 14px rgba(245, 158, 11, 0.6)',
                             cursor: 'pointer',
+                            whiteSpace: 'nowrap'
                           }}
                         >
                           🏴‍☠️ غارة أسطولك ({raidingHere.length} {raidingHere.length > 1 ? 'سفن' : 'سفينة'}) • ⏱️ {formatFishingCountdown(maxRemainMs)}
@@ -18411,14 +18631,15 @@ export default function App() {
                           onClick={() => setStealControlShipId(raidingHere[0].id)}
                           style={{
                             background: 'linear-gradient(135deg, #dc2626, #991b1b)',
-                            border: '1.5px solid #fca5a5',
-                            borderRadius: '8px',
-                            padding: '4px 10px',
-                            fontSize: '11px',
+                            border: '2px solid #fca5a5',
+                            borderRadius: '12px',
+                            padding: '9px 16px',
+                            fontSize: '21px',
                             color: '#ffffff',
                             fontWeight: '900',
-                            boxShadow: '0 0 10px rgba(239, 68, 68, 0.5)',
+                            boxShadow: '0 0 12px rgba(239, 68, 68, 0.55)',
                             cursor: 'pointer',
+                            whiteSpace: 'nowrap'
                           }}
                         >
                           🛑 إيقاف / استمرار
@@ -18429,13 +18650,14 @@ export default function App() {
                       <div
                         title="مدة التهدئة قبل تنفيذ سرقة جديدة (5 دقائق)"
                         style={{
-                          background: 'linear-gradient(135deg, rgba(127, 29, 29, 0.9), rgba(69, 10, 10, 0.95))',
-                          border: '1.5px solid #fca5a5',
-                          borderRadius: '8px',
-                          padding: '4px 10px',
-                          fontSize: '11px',
+                          background: 'linear-gradient(135deg, rgba(127, 29, 29, 0.94), rgba(69, 10, 10, 0.98))',
+                          border: '2px solid #fca5a5',
+                          borderRadius: '12px',
+                          padding: '9px 16px',
+                          fontSize: '21px',
                           color: '#fee2e2',
                           fontWeight: '900',
+                          whiteSpace: 'nowrap'
                         }}
                       >
                         ⏳ تهدئة السرقة: {formatFishingCountdown(stealCooldownRemMs)}
@@ -18444,47 +18666,64 @@ export default function App() {
                   </>
                 );
               })()}
-              <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #ca8a04', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#fef08a' }}>
+              <div style={{
+                background: 'rgba(15, 12, 8, 0.9)',
+                border: '2px solid #ca8a04',
+                borderRadius: '12px',
+                padding: '9px 16px',
+                fontSize: '22px',
+                fontWeight: '900',
+                color: '#fef08a',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
+                textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                whiteSpace: 'nowrap'
+              }}>
                 🏰 بيت السفن: <strong style={{ color: '#fb923c' }}>م.{inspectedPlayer.shipTowerLevel || 1}</strong>
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #ca8a04', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#fef08a' }}>
+              <div style={{
+                background: 'rgba(15, 12, 8, 0.9)',
+                border: '2px solid #38bdf8',
+                borderRadius: '12px',
+                padding: '9px 16px',
+                fontSize: '22px',
+                fontWeight: '900',
+                color: '#e0f2fe',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
+                textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                whiteSpace: 'nowrap'
+              }}>
                 🐟 بيت السمك: <strong style={{ color: '#60a5fa' }}>م.{inspectedPlayer.fishStorageLevel || 1}</strong>
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #3c2919', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#cbd5e1' }}>
+              <div style={{
+                background: 'rgba(15, 12, 8, 0.9)',
+                border: '2px solid rgba(250, 204, 21, 0.7)',
+                borderRadius: '12px',
+                padding: '9px 16px',
+                fontSize: '22px',
+                fontWeight: '900',
+                color: '#fde047',
+                fontVariantNumeric: 'tabular-nums',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
+                textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                whiteSpace: 'nowrap'
+              }}>
                 🪙 {(inspectedPlayer.gold || 0).toLocaleString()}
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #3c2919', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#cbd5e1' }}>
+              <div style={{
+                background: 'rgba(15, 12, 8, 0.9)',
+                border: '2px solid rgba(56, 189, 248, 0.7)',
+                borderRadius: '12px',
+                padding: '9px 16px',
+                fontSize: '22px',
+                fontWeight: '900',
+                color: '#7dd3fc',
+                fontVariantNumeric: 'tabular-nums',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
+                textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                whiteSpace: 'nowrap'
+              }}>
                 💎 {(inspectedPlayer.gems || 0).toLocaleString()}
               </div>
-              
-              <button 
-                onClick={() => {
-                  setIsProfileLoading(true);
-                  setTimeout(() => {
-                    setIsProfileLoading(false);
-                    setVisitedTribeDropdownOpen(false);
-                    setVisitedTribeDetailsTarget(null);
-                    setInspectedPlayerShipVisit(false);
-                    setInspectedPlayer(null);
-                  }, 400);
-                }}
-                style={{
-                  background: 'linear-gradient(to bottom, #ca8a04, #854d0e)',
-                  border: '1px solid #fef08a',
-                  color: '#fff',
-                  borderRadius: '8px',
-                  padding: '6px 14px',
-                  fontSize: '12px',
-                  fontWeight: 'bold',
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.5)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                🚪 العودة لمينائي
-              </button>
             </div>
           </div>
 
@@ -19630,38 +19869,6 @@ export default function App() {
               });
             })()}
 
-            {/* Red Swirling Portal Back Button (Bottom Left) */}
-            <div 
-              onClick={() => {
-                setIsProfileLoading(true);
-                setTimeout(() => {
-                  setIsProfileLoading(false);
-                  setInspectedPlayerShipVisit(false);
-                  setInspectedPlayer(null);
-                }, 600);
-              }}
-              style={{
-                position: 'absolute',
-                bottom: '30px',
-                left: '30px',
-                width: '74px',
-                height: '74px',
-                borderRadius: '50%',
-                background: 'radial-gradient(circle, #ef4444 0%, #7f1d1d 70%, #450a0a 100%)',
-                border: '3.5px solid #ca8a04',
-                boxShadow: '0 0 25px #ef4444, inset 0 0 15px rgba(255,255,255,0.4)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '32px',
-                cursor: 'pointer',
-                animation: 'pulse 1.8s infinite ease-in-out',
-                zIndex: 100
-              }}
-              title="العودة للميناء الرئيسي"
-            >
-              🌀
-            </div>
 
             {/* Seamless Authentic Atomic Bomb Sky Descent, Sea Water Penetration & Underwater Detonation */}
             {isAtomicBombActive && (
@@ -19868,66 +20075,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Floating Companion / Sea Pet (Bottom Left) */}
-            <div style={{
-              position: 'absolute',
-              bottom: '120px',
-              left: '30px',
-              zIndex: 10,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              pointerEvents: 'none'
-            }}>
-              {/* Spinning Magic Circle */}
-              <div style={{
-                position: 'relative',
-                width: '80px',
-                height: '80px',
-                borderRadius: '50%',
-                background: 'radial-gradient(circle, rgba(6, 182, 212, 0.35) 0%, rgba(6, 182, 212, 0) 70%)',
-                boxShadow: '0 0 20px rgba(6, 182, 212, 0.5), inset 0 0 15px rgba(6, 182, 212, 0.3)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                animation: 'pulse 2s infinite ease-in-out'
-              }}>
-                {/* Outer spinning runes/glow ring */}
-                <div style={{
-                  position: 'absolute',
-                  inset: '-4px',
-                  border: '2px dashed #06b6d4',
-                  borderRadius: '50%',
-                  animation: 'spin-vortex 12s linear infinite',
-                  opacity: 0.7
-                }} />
-                
-                {/* The cute Pet avatar */}
-                <div style={{
-                  fontSize: '44px',
-                  animation: 'bounce 1.5s infinite alternate ease-in-out',
-                  filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.5))'
-                }}>
-                  👾
-                </div>
-              </div>
-              
-              {/* Pet Name tag */}
-              <div style={{
-                background: 'rgba(15, 23, 42, 0.9)',
-                border: '1px solid #06b6d4',
-                color: '#22d3ee',
-                fontSize: '10px',
-                fontWeight: 'bold',
-                padding: '2px 8px',
-                borderRadius: '6px',
-                marginTop: '6px',
-                boxShadow: '0 2px 5px rgba(0,0,0,0.5)',
-                whiteSpace: 'nowrap'
-              }}>
-                مرافق الجليد الأسطوري ❄️
-              </div>
-            </div>
           </div>
 
           {/* ----------------- VISITED BUILDING MODAL (تفاصيل مبنى بيت السمك / بيت السفن للميناء المزار) ----------------- */}
@@ -21185,24 +21332,7 @@ export default function App() {
                                   >
                                     إرسال صيانة
                                   </button>
-                                ) : (
-                                  <button
-                                    onClick={() => buyCrewService(rep.key, rep.name, rep.cost, rep.increment)}
-                                    style={{
-                                      background: '#ca8a04',
-                                      color: '#000',
-                                      border: 'none',
-                                      borderRadius: '14px',
-                                      padding: '14px 22px',
-                                      fontSize: '30px',
-                                      fontWeight: '900',
-                                      cursor: 'pointer',
-                                      whiteSpace: 'nowrap'
-                                    }}
-                                  >
-                                    شراء +{rep.increment} 💎{rep.cost}
-                                  </button>
-                                )}
+                                ) : null}
                               </div>
                             </div>
                           );

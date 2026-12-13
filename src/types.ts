@@ -71,6 +71,10 @@ export interface ChatMessage {
   userId?: string;
   createdAt?: string;
   isMe?: boolean;
+  channel?: 'general' | 'private' | 'tribe' | 'friends' | 'broadcast';
+  recipientId?: string;
+  recipientName?: string;
+  dmChannel?: string;
   status?: 'pending' | 'sent' | 'failed';
   errorMsg?: string;
 }
