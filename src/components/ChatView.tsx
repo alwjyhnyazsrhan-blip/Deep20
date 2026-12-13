@@ -764,16 +764,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
             }}
           >
             {/* Top row: Active partner indicator + Captain changer */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '20px', color: '#bae6fd', fontWeight: '700' }}>💬 الدردشة مع:</span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '23px', color: '#bae6fd', fontWeight: '800' }}>💬 الدردشة مع:</span>
                 {selectedWhisperTarget ? (
-                  <span style={{ fontSize: '22px', fontWeight: '900', color: '#fde047', background: 'rgba(234, 179, 8, 0.2)', padding: '2px 12px', borderRadius: '8px', border: '1px solid #ca8a04', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
+                  <span style={{ fontSize: '25px', fontWeight: '900', color: '#fde047', background: 'rgba(234, 179, 8, 0.25)', padding: '4px 16px', borderRadius: '10px', border: '1.5px solid #ca8a04', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
                     @{selectedWhisperTarget.name}
                   </span>
                 ) : (
-                  <span style={{ fontSize: '18px', color: '#94a3b8' }}>لا توجد محادثة محددة</span>
+                  <span style={{ fontSize: '20px', color: '#94a3b8' }}>لا توجد محادثة محددة</span>
                 )}
               </div>
 
@@ -796,12 +796,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     style={{
                       background: '#051b36',
                       color: '#fde047',
-                      border: '1.5px solid #2b8be6',
-                      borderRadius: '8px',
-                      padding: '5px 12px',
+                      border: '2px solid #2b8be6',
+                      borderRadius: '10px',
+                      padding: '8px 16px',
                       fontFamily: 'inherit',
-                      fontSize: '17px',
-                      fontWeight: '700',
+                      fontSize: '20px',
+                      fontWeight: '800',
                       cursor: 'pointer',
                     }}
                   >
