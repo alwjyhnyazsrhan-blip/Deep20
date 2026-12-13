@@ -49,7 +49,7 @@ interface ChatViewProps {
   chatMessages: ChatMessage[];
   privateChatMessages?: ChatMessage[];
   sendChatMessage: (e: React.FormEvent) => void;
-  sendPrivateChatMessage?: (recipientUid: string, recipientName: string, text: string) => void | Promise<void>;
+  sendPrivateChatMessage?: (recipientUid: string, recipientName: string, text: string) => void | Promise<void> | Promise<boolean>;
   chatInput: string;
   setChatInput: (val: string) => void;
   currentUser: any;
@@ -62,6 +62,13 @@ interface ChatViewProps {
   tribeId?: string | null;
   tribeName?: string;
   onOpenTribes?: () => void;
+  initialTab?: 'general' | 'private';
+  initialPrivatePlayerId?: string;
+  initialPrivatePlayerName?: string;
+  launchNonce?: number;
+  unreadPrivateCount?: number;
+  onPrivateTabViewed?: () => void;
+  resolveCanonicalUid?: (rawUid?: string) => string;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -77,9 +84,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
   isMuted = false,
   setIsMuted,
   showToast,
+  initialTab = 'general',
+  initialPrivatePlayerId = '',
+  initialPrivatePlayerName = '',
+  launchNonce = 0,
+  unreadPrivateCount = 0,
+  onPrivateTabViewed,
+  resolveCanonicalUid,
 }) => {
   // 2 Top Tabs: العام | الخاص
-  const [activeTab, setActiveTab] = useState<'general' | 'private'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'private'>(initialTab);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showActionMenu, setShowActionMenu] = useState(false);
   const [internalMuted, setInternalMuted] = useState(isMuted);
@@ -89,7 +103,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [showMegaphoneModal, setShowMegaphoneModal] = useState(false);
   const [megaphoneText, setMegaphoneText] = useState('');
   const [showReportModal, setShowReportModal] = useState(false);
-  const [selectedWhisperPlayerId, setSelectedWhisperPlayerId] = useState<string>('');
+  const [selectedWhisperPlayerId, setSelectedWhisperPlayerId] = useState<string>(initialPrivatePlayerId);
 
   // Blocked users (in-memory session list)
   const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
@@ -102,6 +116,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [reportSuccess, setReportSuccess] = useState(false);
 
   const chatScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (launchNonce > 0) {
+      setActiveTab(initialTab);
+      if (initialPrivatePlayerId) {
+        const canonical = resolveCanonicalUid ? resolveCanonicalUid(initialPrivatePlayerId) : initialPrivatePlayerId;
+        setSelectedWhisperPlayerId(canonical || initialPrivatePlayerId);
+      }
+    }
+  }, [launchNonce, initialTab, initialPrivatePlayerId, resolveCanonicalUid]);
+
+  useEffect(() => {
+    if (activeTab === 'private') {
+      onPrivateTabViewed?.();
+    }
+  }, [activeTab, onPrivateTabViewed, privateChatMessages.length]);
 
   // Quick game emojis
   const quickEmojis = [
@@ -196,23 +226,46 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return { level: lvl, isVip };
   };
 
-  const currentUid = String(currentUser?.uid || '');
+  const normalizeUid = (raw?: string): string => {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    return (resolveCanonicalUid ? resolveCanonicalUid(clean) : clean) || clean;
+  };
 
-  // Strictly real other players only (exclude self, rival_ bots, and nameless entries)
-  const validWhisperTargets = (Array.isArray(realPlayers) ? realPlayers : [])
-    .map((p) => {
-      const uid = String(p?.userId || p?.id || '').trim();
-      const name = String(p?.username || p?.displayName || '').trim();
-      return { uid, name };
-    })
-    .filter((p) => {
-      if (!p.uid || !p.name) return false;
-      if (p.uid.startsWith('rival_')) return false;
-      if (currentUid && p.uid === currentUid) return false;
-      return true;
-    });
+  const currentUid = normalizeUid(currentUser?.uid || '');
 
-  const selectedWhisperTarget = validWhisperTargets.find((p) => p.uid === selectedWhisperPlayerId) || null;
+  // Strictly real other players only (exclude self, rival_ bots, and nameless entries),
+  // merged with any real conversation partners from privateChatMessages so incoming senders are always replyable.
+  const targetMap = new Map<string, { uid: string; name: string }>();
+  for (const p of Array.isArray(realPlayers) ? realPlayers : []) {
+    const uid = normalizeUid(p?.userId || p?.id || '');
+    const name = String(p?.username || p?.displayName || '').trim();
+    if (!uid || !name || uid.startsWith('rival_') || (currentUid && uid === currentUid)) continue;
+    if (!targetMap.has(uid)) {
+      targetMap.set(uid, { uid, name });
+    }
+  }
+  for (const msg of Array.isArray(privateChatMessages) ? privateChatMessages : []) {
+    const isMsgMe = Boolean(msg.isMe || (currentUid && normalizeUid(msg.userId || msg.senderId) === currentUid));
+    const peerUid = normalizeUid(isMsgMe ? msg.recipientId : (msg.senderId || msg.userId));
+    const peerName = String(isMsgMe ? (msg.recipientName || '') : (msg.sender || '')).trim();
+    if (!peerUid || !peerName || peerUid.startsWith('rival_') || (currentUid && peerUid === currentUid)) continue;
+    if (!targetMap.has(peerUid)) {
+      targetMap.set(peerUid, { uid: peerUid, name: peerName });
+    }
+  }
+  if (initialPrivatePlayerId && initialPrivatePlayerName) {
+    const initUid = normalizeUid(initialPrivatePlayerId);
+    const initName = String(initialPrivatePlayerName).trim();
+    if (initUid && initName && !initUid.startsWith('rival_') && (!currentUid || initUid !== currentUid) && !targetMap.has(initUid)) {
+      targetMap.set(initUid, { uid: initUid, name: initName });
+    }
+  }
+  const validWhisperTargets = Array.from(targetMap.values());
+
+  const normalizedSelectedWhisperId = normalizeUid(selectedWhisperPlayerId);
+  const selectedWhisperTarget =
+    validWhisperTargets.find((p) => p.uid === normalizedSelectedWhisperId || p.uid === selectedWhisperPlayerId) || null;
 
   // Real Supabase messages only (never mix global messages into private chat, zero fake/demo/default data)
   const baseMessages = activeTab === 'private'
@@ -220,8 +273,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     : (Array.isArray(chatMessages) ? chatMessages : []);
 
   const selectedDmChannel =
-    activeTab === 'private' && currentUid && selectedWhisperPlayerId
-      ? buildPrivateChannel(currentUid, selectedWhisperPlayerId)
+    activeTab === 'private' && currentUid && normalizedSelectedWhisperId
+      ? buildPrivateChannel(currentUid, normalizedSelectedWhisperId)
       : '';
 
   // Filter messages based on active tab
@@ -235,8 +288,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (activeTab === 'private') {
       // Strictly real private messages only
       if (msg.channel !== 'private' || !msg.dmChannel) return false;
-      if (selectedDmChannel) {
-        return msg.dmChannel === selectedDmChannel;
+      if (selectedDmChannel && normalizedSelectedWhisperId) {
+        if (msg.dmChannel === selectedDmChannel) return true;
+        const msgSenderCanonical = normalizeUid(msg.senderId || msg.userId);
+        const msgRecipientCanonical = normalizeUid(msg.recipientId);
+        return msgSenderCanonical === normalizedSelectedWhisperId || msgRecipientCanonical === normalizedSelectedWhisperId;
       }
       return true;
     }
@@ -400,6 +456,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               onClick={() => setActiveTab('private')}
               style={{
+                position: 'relative',
                 flex: 1,
                 height: '56px',
                 padding: '0 14px',
@@ -410,6 +467,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 fontWeight: '900',
                 whiteSpace: 'nowrap',
                 textAlign: 'center',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
                 transition: 'all 0.15s ease',
                 background:
                   activeTab === 'private'
@@ -426,7 +487,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     : 'inset 0 1px 0 rgba(147, 197, 253, 0.25)',
               }}
             >
-              الخاص
+              <span>الخاص</span>
+              {unreadPrivateCount > 0 && activeTab !== 'private' && (
+                <span
+                  style={{
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    fontSize: '15px',
+                    fontWeight: '900',
+                    minWidth: '24px',
+                    height: '24px',
+                    padding: '0 6px',
+                    borderRadius: '9999px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    border: '1.5px solid #fecaca',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
+                  }}
+                >
+                  {unreadPrivateCount > 99 ? '99+' : unreadPrivateCount}
+                </span>
+              )}
             </button>
 
           </div>
@@ -711,6 +793,45 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           >
                             VIP
                           </span>
+                        )}
+
+                        {activeTab === 'private' && isMe && msg.recipientName && (
+                          <span
+                            style={{
+                              fontSize: '16px',
+                              fontWeight: '800',
+                              color: '#7dd3fc',
+                              background: 'rgba(14, 116, 144, 0.35)',
+                              border: '1px solid rgba(56, 189, 248, 0.45)',
+                              borderRadius: '6px',
+                              padding: '1px 8px',
+                            }}
+                          >
+                            إلى @{msg.recipientName}
+                          </span>
+                        )}
+
+                        {activeTab === 'private' && !isMe && (msg.senderId || msg.userId) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const peer = normalizeUid(msg.senderId || msg.userId);
+                              if (peer) setSelectedWhisperPlayerId(peer);
+                            }}
+                            style={{
+                              background: 'linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%)',
+                              border: '1px solid #c4b5fd',
+                              color: '#ffffff',
+                              fontSize: '15px',
+                              fontWeight: '900',
+                              padding: '2px 10px',
+                              borderRadius: '7px',
+                              cursor: 'pointer',
+                              fontFamily: 'inherit',
+                            }}
+                          >
+                            رد 💬
+                          </button>
                         )}
                       </div>
                     )}

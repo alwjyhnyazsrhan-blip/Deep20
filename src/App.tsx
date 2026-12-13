@@ -1029,6 +1029,23 @@ export default function App() {
   // --- Real Multiplayer Friends & Tribe States ---
   const [friends, setFriends] = useState<string[]>([]);
   const [friendRequests, setFriendRequests] = useState<any[]>([]);
+  const [sentFriendRequestIds, setSentFriendRequestIds] = useState<string[]>([]);
+  const [dismissedFriendRequestIds, setDismissedFriendRequestIds] = useState<string[]>([]);
+  const [directMessageTarget, setDirectMessageTarget] = useState<{ uid: string; name: string; avatar?: string } | null>(null);
+  const [directMessageText, setDirectMessageText] = useState<string>('');
+  const [isSendingDirectMessage, setIsSendingDirectMessage] = useState<boolean>(false);
+  const [chatLaunchOptions, setChatLaunchOptions] = useState<{
+    tab: 'general' | 'private';
+    playerId?: string;
+    playerName?: string;
+    nonce: number;
+  }>({ tab: 'general', nonce: 0 });
+  const [unreadPrivateCount, setUnreadPrivateCount] = useState<number>(0);
+  const isChatTabOpenRef = useRef<boolean>(false);
+  isChatTabOpenRef.current = activeTab === 'chat';
+  const handlePrivateTabViewed = useCallback(() => {
+    setUnreadPrivateCount(0);
+  }, []);
   const [incomingTribeJoinRequests, setIncomingTribeJoinRequests] = useState<TribeJoinRequest[]>([]);
   const [outgoingTribeJoinRequests, setOutgoingTribeJoinRequests] = useState<TribeJoinRequest[]>([]);
   const [incomingTribeInvitations, setIncomingTribeInvitations] = useState<TribeInvitation[]>([]);
@@ -6818,35 +6835,65 @@ export default function App() {
     if (!isLoggedIn || !currentUser) return;
 
     let isMounted = true;
+    const getMyUidList = (): string[] => {
+      const rawCurrent = auth.currentUser?.uid || currentUser.uid || '';
+      const canonical = resolveCanonicalUid(rawCurrent);
+      return Array.from(
+        new Set(
+          [
+            rawCurrent,
+            canonical,
+            ...myAliasUids,
+            ...myAliasUids.map((id) => resolveCanonicalUid(id)),
+          ]
+            .map((id) => String(id || '').trim())
+            .filter(Boolean)
+        )
+      );
+    };
+
     const mapRowToChatMessage = (row: any): ChatMessage => {
-      const currentUid = auth.currentUser?.uid || currentUser.uid || '';
-      const msgUserId = row.user_id || '';
+      const myUidList = getMyUidList();
+      const myUidSet = new Set(myUidList);
+      const msgUserId = String(row.user_id || '').trim();
+      const canonicalMsgUserId = resolveCanonicalUid(msgUserId) || msgUserId;
       const timeStr = row.created_at
         ? new Date(row.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
         : '';
       const dmPeers = parsePrivateChannel(row.channel);
       const isPrivate = Boolean(dmPeers);
-      const peerUid = dmPeers ? (dmPeers[0] === currentUid ? dmPeers[1] : dmPeers[0]) : undefined;
-      const peerPlayer = peerUid
-        ? (realPlayersRef.current || []).find((p: any) => p.userId === peerUid || p.id === peerUid)
+      const peerUid = dmPeers
+        ? (myUidSet.has(dmPeers[0]) || myUidSet.has(resolveCanonicalUid(dmPeers[0])) ? dmPeers[1] : dmPeers[0])
+        : undefined;
+      const canonicalPeerUid = peerUid ? (resolveCanonicalUid(peerUid) || peerUid) : undefined;
+      const peerPlayer = canonicalPeerUid
+        ? (realPlayersRef.current || []).find(
+            (p: any) =>
+              getTargetDefenderId(p) === canonicalPeerUid ||
+              p.userId === canonicalPeerUid ||
+              p.id === canonicalPeerUid ||
+              p.userId === peerUid ||
+              p.id === peerUid
+          )
         : undefined;
       const peerName = peerPlayer
         ? resolveRealUsername(peerPlayer.username, peerPlayer.displayName, extractEmailUsername(peerPlayer.email))
         : undefined;
+      const isMsgMine = Boolean(msgUserId && (myUidSet.has(msgUserId) || myUidSet.has(canonicalMsgUserId)));
 
       return {
         id: String(row.id),
         sender: resolveRealUsername(row.user_name) || '',
-        senderId: msgUserId,
+        senderId: canonicalMsgUserId,
         avatar: row.user_avatar || '⚓',
         text: row.message || '',
         time: timeStr,
-        userId: msgUserId,
+        userId: canonicalMsgUserId,
         createdAt: row.created_at || '',
         status: 'sent',
-        isMe: !!currentUid && msgUserId === currentUid,
+        isMe: isMsgMine,
         channel: isPrivate ? 'private' : 'general',
-        ...(isPrivate ? { dmChannel: String(row.channel), recipientId: peerUid, recipientName: peerName } : {}),
+        ...(isPrivate ? { dmChannel: String(row.channel), recipientId: canonicalPeerUid, recipientName: peerName } : {}),
       };
     };
 
@@ -6861,7 +6908,11 @@ export default function App() {
     let chatRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const fetchChats = async () => {
-      const myUid = auth.currentUser?.uid || currentUser.uid || '';
+      const myUidList = getMyUidList();
+      const myUidSet = new Set(myUidList);
+      const dmOrFilter = myUidList
+        .flatMap((uid) => [`channel.like.dm_${uid}__%`, `channel.like.dm_%__${uid}`])
+        .join(',');
       try {
         const [globalRes, privateRes] = await Promise.all([
           supabase
@@ -6870,13 +6921,13 @@ export default function App() {
             .or('channel.eq.global,channel.is.null')
             .order('created_at', { ascending: false })
             .limit(50),
-          myUid
+          dmOrFilter
             ? supabase
                 .from('chats')
                 .select('*')
-                .or(`channel.like.dm_${myUid}__%,channel.like.dm_%__${myUid}`)
+                .or(dmOrFilter)
                 .order('created_at', { ascending: false })
-                .limit(100)
+                .limit(120)
             : Promise.resolve({ data: [], error: null }),
         ]);
 
@@ -6907,10 +6958,16 @@ export default function App() {
           );
         }
 
-        if (!privateRes.error && Array.isArray(privateRes.data) && myUid) {
+        if (!privateRes.error && Array.isArray(privateRes.data) && myUidList.length > 0) {
           const validPrivateRows = privateRes.data.filter((row: any) => {
             const peers = parsePrivateChannel(row?.channel);
-            return Boolean(peers && (peers[0] === myUid || peers[1] === myUid));
+            if (!peers) return false;
+            return (
+              myUidSet.has(peers[0]) ||
+              myUidSet.has(peers[1]) ||
+              myUidSet.has(resolveCanonicalUid(peers[0])) ||
+              myUidSet.has(resolveCanonicalUid(peers[1]))
+            );
           });
           setPrivateChatMessages(
             sortChatsChronologically(
@@ -6944,7 +7001,8 @@ export default function App() {
       'global-chats',
       (eventType, newRow, oldRow) => {
         if (!isMounted) return;
-        const myUid = auth.currentUser?.uid || currentUser.uid || '';
+        const myUidList = getMyUidList();
+        const myUidSet = new Set(myUidList);
         if (eventType === 'DELETE') {
           const deletedId = oldRow?.id ? String(oldRow.id) : '';
           if (deletedId) {
@@ -6958,9 +7016,15 @@ export default function App() {
         // Route private DM messages strictly to privateChatMessages for participants only
         const dmPeers = parsePrivateChannel(newRow.channel);
         if (dmPeers) {
-          if (!myUid || (dmPeers[0] !== myUid && dmPeers[1] !== myUid)) return;
+          const isParticipant =
+            myUidSet.has(dmPeers[0]) ||
+            myUidSet.has(dmPeers[1]) ||
+            myUidSet.has(resolveCanonicalUid(dmPeers[0])) ||
+            myUidSet.has(resolveCanonicalUid(dmPeers[1]));
+          if (!isParticipant) return;
           const mappedPrivate = mapRowToChatMessage(newRow);
           if (isAttackChatMessage(mappedPrivate.sender, mappedPrivate.text)) return;
+          let wasAdded = false;
           setPrivateChatMessages(prev => {
             const idx = prev.findIndex(m => m.id === mappedPrivate.id);
             if (idx >= 0) {
@@ -6968,8 +7032,17 @@ export default function App() {
               next[idx] = mappedPrivate;
               return sortChatsChronologically(next);
             }
+            wasAdded = true;
             return sortChatsChronologically([...prev, mappedPrivate]);
           });
+          if (eventType === 'INSERT' && !mappedPrivate.isMe) {
+            if (!isChatTabOpenRef.current) {
+              setUnreadPrivateCount((c) => c + 1);
+            }
+            if (wasAdded || !isChatTabOpenRef.current) {
+              showToast(`💬 رسالة خاصة جديدة من القبطان @${mappedPrivate.sender || 'قبطان'}!`, 'success');
+            }
+          }
           return;
         }
 
@@ -7006,7 +7079,7 @@ export default function App() {
       }
       unsubscribeChats();
     };
-  }, [isLoggedIn, currentUser?.uid, showToast]);
+  }, [isLoggedIn, currentUser?.uid, myAliasUids, showToast]);
 
   // --- Auto-scroll Chat to bottom when new messages arrive or when chat tab opens ---
   useEffect(() => {
@@ -9174,30 +9247,61 @@ export default function App() {
   useEffect(() => {
     if (!isLoggedIn || !currentUser) return;
 
+    const mySelfIdSet = new Set(
+      [
+        currentUser.uid,
+        resolveCanonicalUid(currentUser.uid),
+        ...myAliasUids,
+        ...myAliasUids.map((id) => resolveCanonicalUid(id)),
+      ]
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
+
     const processFriendRequests = async (allEvents: Record<string, any>[]) => {
-      const incoming: any[] = [];
+      const incomingBySender = new Map<string, any>();
+      const outgoingPendingSet = new Set<string>();
+
       for (const ev of allEvents) {
         if (ev.type !== 'FRIEND_REQUEST') continue;
-        const senderId = ev.attackerId || ev.payload?.senderId || '';
-        const receiverId = ev.defenderId || ev.payload?.receiverId || '';
-        const status = ev.status || 'PENDING';
+        const rawSenderId = String(ev.attackerId || ev.payload?.senderId || '').trim();
+        const rawReceiverId = String(ev.defenderId || ev.payload?.receiverId || '').trim();
+        const senderId = resolveCanonicalUid(rawSenderId) || rawSenderId;
+        const receiverId = resolveCanonicalUid(rawReceiverId) || rawReceiverId;
+        const status = String(ev.status || 'PENDING').toUpperCase();
 
-        if (receiverId === currentUser.uid && status === 'PENDING') {
-          incoming.push({
-            id: ev.id,
-            senderId,
-            senderName: ev.attackerName || ev.payload?.senderName || '',
-            senderAvatar: ev.attackerAvatar || ev.payload?.senderAvatar || '⚓',
-            receiverId,
-            status,
-            createdAt: ev.createdAt || new Date().toISOString(),
-          });
-        } else if (senderId === currentUser.uid && status === 'ACCEPTED') {
+        const isForMe = mySelfIdSet.has(rawReceiverId) || mySelfIdSet.has(receiverId);
+        const isFromMe = mySelfIdSet.has(rawSenderId) || mySelfIdSet.has(senderId);
+
+        if (isForMe && !isFromMe && status === 'PENDING' && senderId) {
+          const existing = incomingBySender.get(senderId);
+          if (existing) {
+            existing.allEventIds = Array.from(new Set([...(existing.allEventIds || [existing.id]), ev.id]));
+          } else {
+            incomingBySender.set(senderId, {
+              id: ev.id,
+              allEventIds: [ev.id],
+              senderId,
+              senderName: ev.attackerName || ev.payload?.senderName || 'قبطان',
+              senderAvatar: ev.attackerAvatar || ev.payload?.senderAvatar || '⚓',
+              receiverId,
+              status,
+              createdAt: ev.createdAt || new Date().toISOString(),
+            });
+          }
+        } else if (isFromMe && !isForMe && status === 'PENDING' && receiverId) {
+          outgoingPendingSet.add(receiverId);
+        } else if (isFromMe && !isForMe && status === 'ACCEPTED') {
           const newFriendId = receiverId;
-          if (newFriendId && !friendsRef.current.includes(newFriendId)) {
+          const acceptedByName = String(ev.receiverName || ev.payload?.targetName || '').trim();
+          if (newFriendId && !friendsRef.current.some((f) => (resolveCanonicalUid(f) || f) === newFriendId)) {
             const updated = Array.from(new Set([...friendsRef.current, newFriendId]));
             friendsRef.current = updated;
-            setFriends(prev => (prev.includes(newFriendId) ? prev : Array.from(new Set([...prev, newFriendId]))));
+            setFriends((prev) =>
+              prev.some((f) => (resolveCanonicalUid(f) || f) === newFriendId)
+                ? prev
+                : Array.from(new Set([...prev, newFriendId]))
+            );
             try {
               await runSerializedUserDocOp(currentUser.uid, () =>
                 upsertUserDoc(currentUser.uid, { friends: updated })
@@ -9205,15 +9309,34 @@ export default function App() {
             } catch (e) {
               console.error('[Supabase Update Accepted Friends Error]:', e);
             }
+            showToast(
+              acceptedByName
+                ? `🎉 قبل القبطان @${acceptedByName} طلب صداقتك!`
+                : '🎉 تم قبول طلب صداقتك!',
+              'success'
+            );
           }
           deleteHarborEvent(ev.id).catch((err) => console.error('[Supabase Delete FriendEvent Error]:', err));
+        } else if (isFromMe && !isForMe && status === 'DECLINED') {
+          const declinedByName = String(ev.receiverName || ev.payload?.targetName || '').trim();
+          showToast(
+            declinedByName
+              ? `رفض القبطان @${declinedByName} طلب الصداقة.`
+              : 'تم رفض طلب الصداقة.',
+            'info'
+          );
+          deleteHarborEvent(ev.id).catch((err) => console.error('[Supabase Delete Declined FriendEvent Error]:', err));
         }
       }
-      setFriendRequests(prev => (JSON.stringify(prev) === JSON.stringify(incoming) ? prev : incoming));
+
+      const incoming = Array.from(incomingBySender.values());
+      const outgoing = Array.from(outgoingPendingSet);
+      setFriendRequests((prev) => (JSON.stringify(prev) === JSON.stringify(incoming) ? prev : incoming));
+      setSentFriendRequestIds((prev) => (JSON.stringify(prev) === JSON.stringify(outgoing) ? prev : outgoing));
     };
 
     const loadFriendEvents = () => {
-      listHarborEventsByTypes(['FRIEND_REQUEST'], 60)
+      listHarborEventsByTypes(['FRIEND_REQUEST'], 200)
         .then((rows) => void processFriendRequests(rows))
         .catch((err) => {
           if (isTransientNetworkError(err)) {
@@ -9248,7 +9371,7 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [isLoggedIn, currentUser]);
+  }, [isLoggedIn, currentUser, myAliasUids, showToast]);
 
   // --- Real-time Tribe Join Requests & Invites Listener ---
   useEffect(() => {
@@ -13096,37 +13219,67 @@ export default function App() {
 
   // --- Real Multiplayer Friend Handlers ---
   const handleSendFriendRequest = async (targetPlayer: any) => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
+    const authUser = auth.currentUser || currentUser;
+    if (!authUser) {
       showToast('يجب تسجيل الدخول لإرسال طلب صداقة', 'error');
       return;
     }
+    const myCanonicalUid = resolveCanonicalUid(authUser.uid) || authUser.uid;
+    const mySelfIdSet = new Set(
+      [authUser.uid, myCanonicalUid, ...myAliasUids, ...myAliasUids.map((id) => resolveCanonicalUid(id))]
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
     const targetId = getTargetDefenderId(targetPlayer);
-    if (!targetId || targetId === currentUser.uid) return;
+    const targetName = resolveRealUsername(targetPlayer?.username, targetPlayer?.displayName) || 'القبطان';
+    if (!targetId || targetId.startsWith('rival_')) {
+      showToast('لا يمكن إرسال طلب صداقة لهذا الحساب', 'error');
+      return;
+    }
+    if (mySelfIdSet.has(targetId)) {
+      showToast('لا يمكنك إرسال طلب صداقة لنفسك', 'error');
+      return;
+    }
 
     try {
-      if (friends.includes(targetId)) {
-        showToast(`القبطان @${targetPlayer.username} صديقك بالفعل! 🌟`, 'success');
+      const alreadyFriend = friends.some((f) => (resolveCanonicalUid(f) || f) === targetId);
+      if (alreadyFriend) {
+        showToast(`القبطان @${targetName} صديقك بالفعل! 🌟`, 'success');
+        return;
+      }
+
+      // If this captain already sent us a pending friend request, accept it right away!
+      const incomingFromTarget = friendRequests.find(
+        (r) => (resolveCanonicalUid(r.senderId) || r.senderId) === targetId
+      );
+      if (incomingFromTarget) {
+        await handleAcceptFriendRequest(incomingFromTarget);
+        return;
+      }
+
+      if (sentFriendRequestIds.includes(targetId)) {
+        showToast(`⏳ لقد أرسلت طلب صداقة بالفعل إلى القبطان @${targetName} وبانتظار موافقته.`, 'info');
         return;
       }
 
       await insertHarborEvent({
         type: 'FRIEND_REQUEST',
-        attackerId: currentUser.uid,
+        attackerId: myCanonicalUid,
         attackerName: getEffectiveUsername(),
         attackerAvatar: avatar || '⚓',
         defenderId: targetId,
         payload: {
-          senderId: currentUser.uid,
+          senderId: myCanonicalUid,
           senderName: getEffectiveUsername(),
           senderAvatar: avatar || '⚓',
           receiverId: targetId,
-          targetName: targetPlayer.username || '',
+          targetName,
         },
         status: 'PENDING',
       });
 
-      showToast(`✉️ تم إرسال طلب الصداقة إلى القبطان @${targetPlayer.username} بنجاح!`, 'success');
+      setSentFriendRequestIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
+      showToast(`✉️ تم إرسال طلب الصداقة إلى القبطان @${targetName} وسيظهر له للقبول أو الرفض!`, 'success');
     } catch (err: any) {
       console.error("Error sending friend request:", err);
       showToast("تعذر إرسال طلب الصداقة: " + (err.message || 'خطأ غير متوقع'), "error");
@@ -13134,26 +13287,44 @@ export default function App() {
   };
 
   const handleAcceptFriendRequest = async (req: any) => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) return;
+    const authUser = auth.currentUser || currentUser;
+    if (!authUser) return;
+
+    const canonicalSenderId = resolveCanonicalUid(req.senderId) || String(req.senderId || '').trim();
+    if (!canonicalSenderId) return;
 
     try {
-      const updatedMyFriends = Array.from(new Set([...friends, req.senderId]));
+      const updatedMyFriends = Array.from(new Set([...friends, canonicalSenderId]));
+      friendsRef.current = updatedMyFriends;
       setFriends(updatedMyFriends);
-      setFriendRequests(prev => prev.filter(r => r.id !== req.id && r.senderId !== req.senderId));
+      setFriendRequests(prev =>
+        prev.filter(
+          (r) => r.id !== req.id && (resolveCanonicalUid(r.senderId) || r.senderId) !== canonicalSenderId
+        )
+      );
+      setDismissedFriendRequestIds((prev) => prev.filter((id) => id !== req.id));
 
       // 1. Update own user document in Supabase
-      await runSerializedUserDocOp(currentUser.uid, () =>
-        upsertUserDoc(currentUser.uid, {
+      await runSerializedUserDocOp(authUser.uid, () =>
+        upsertUserDoc(authUser.uid, {
           friends: updatedMyFriends
         })
       );
 
-      // 2. Mark friend request as ACCEPTED in Supabase harbor_events
-      if (req.id) {
-        await updateHarborEvent(req.id, {
-          status: 'ACCEPTED'
+      // 2. Mark primary friend request as ACCEPTED in Supabase harbor_events (so sender also gets synced)
+      const allIds: string[] = Array.isArray(req.allEventIds) && req.allEventIds.length > 0
+        ? req.allEventIds
+        : (req.id ? [req.id] : []);
+      if (allIds[0]) {
+        await updateHarborEvent(allIds[0], {
+          status: 'ACCEPTED',
+          receiverName: getEffectiveUsername(),
+          receiverAvatar: avatar || '⚓',
         });
+      }
+      // Clean up any extra duplicate rows from the same sender
+      for (const extraId of allIds.slice(1)) {
+        deleteHarborEvent(extraId).catch(() => {});
       }
 
       showToast(`🎉 أصبحت أنت والقبطان @${req.senderName} صديقين الآن!`, 'success');
@@ -13164,14 +13335,32 @@ export default function App() {
   };
 
   const handleDeclineFriendRequest = async (req: any) => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) return;
+    const authUser = auth.currentUser || currentUser;
+    if (!authUser) return;
+
+    const canonicalSenderId = resolveCanonicalUid(req.senderId) || String(req.senderId || '').trim();
 
     try {
-      setFriendRequests(prev => prev.filter(r => r.id !== req.id && r.senderId !== req.senderId));
-      if (req.id) {
-        await deleteHarborEvent(req.id);
+      setFriendRequests(prev =>
+        prev.filter(
+          (r) => r.id !== req.id && (resolveCanonicalUid(r.senderId) || r.senderId) !== canonicalSenderId
+        )
+      );
+      setDismissedFriendRequestIds((prev) => prev.filter((id) => id !== req.id));
+
+      const allIds: string[] = Array.isArray(req.allEventIds) && req.allEventIds.length > 0
+        ? req.allEventIds
+        : (req.id ? [req.id] : []);
+      if (allIds[0]) {
+        await updateHarborEvent(allIds[0], {
+          status: 'DECLINED',
+          receiverName: getEffectiveUsername(),
+        });
       }
+      for (const extraId of allIds.slice(1)) {
+        deleteHarborEvent(extraId).catch(() => {});
+      }
+
       showToast(`تم رفض طلب الصداقة من @${req.senderName}`, 'info');
     } catch (err: any) {
       console.error("Error declining friend request:", err);
@@ -13337,25 +13526,36 @@ export default function App() {
   };
 
   // --- Send Real Private Chat Message (1-to-1 Supabase DM channel) ---
-  const sendPrivateChatMessage = async (recipientUid: string, recipientName: string, rawText: string) => {
+  const sendPrivateChatMessage = async (
+    recipientUid: string,
+    recipientName: string,
+    rawText: string,
+    options?: { clearMainChatInput?: boolean }
+  ): Promise<boolean> => {
     const msgText = String(rawText || '').trim().slice(0, 1000);
-    if (!msgText) return;
+    if (!msgText) return false;
 
-    const authUser = auth.currentUser;
-    const activeUid = authUser?.uid || '';
+    const authUser = auth.currentUser || currentUser;
+    const rawActiveUid = String(authUser?.uid || '').trim();
+    const activeUid = resolveCanonicalUid(rawActiveUid) || rawActiveUid;
     if (!activeUid) {
       showToast('يجب تسجيل الدخول بحساب فعّال لإرسال رسالة خاصة', 'error');
-      return;
+      return false;
     }
 
     const resolvedRecipientUid = resolveCanonicalUid(recipientUid) || String(recipientUid || '').trim();
-    if (!resolvedRecipientUid || resolvedRecipientUid.startsWith('rival_') || resolvedRecipientUid === activeUid) {
+    const mySelfIdSet = new Set(
+      [rawActiveUid, activeUid, ...myAliasUids, ...myAliasUids.map((id) => resolveCanonicalUid(id))]
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
+    if (!resolvedRecipientUid || resolvedRecipientUid.startsWith('rival_') || mySelfIdSet.has(resolvedRecipientUid)) {
       showToast('يرجى اختيار لاعب حقيقي لإرسال رسالة خاصة إليه', 'error');
-      return;
+      return false;
     }
 
     const dmChannel = buildPrivateChannel(activeUid, resolvedRecipientUid);
-    if (!dmChannel) return;
+    if (!dmChannel) return false;
 
     const now = new Date();
     const createdAtIso = now.toISOString();
@@ -13382,7 +13582,9 @@ export default function App() {
       status: 'pending',
     };
     setPrivateChatMessages(prev => [...prev, optimisticMsg]);
-    setChatInput('');
+    if (options?.clearMainChatInput !== false) {
+      setChatInput('');
+    }
 
     try {
       const data = await insertChatMessage({
@@ -13401,6 +13603,7 @@ export default function App() {
           ? prev.filter(m => m.id !== tempId).map(m => (m.id === realId ? { ...m, status: 'sent' as const } : m))
           : prev.map(m => (m.id === tempId ? { ...m, id: realId, status: 'sent' as const } : m));
       });
+      return true;
     } catch (err: any) {
       console.error('[Private Chat Send Error]:', err);
       const readableError = err?.message || 'تعذر الاتصال بقاعدة بيانات Supabase';
@@ -13412,7 +13615,48 @@ export default function App() {
         )
       );
       showToast(`❌ فشل إرسال الرسالة الخاصة: ${readableError}`, 'error');
+      return false;
     }
+  };
+
+  const openDirectMessageModal = (targetPlayer: any) => {
+    const authUser = auth.currentUser || currentUser;
+    if (!authUser) {
+      showToast('يجب تسجيل الدخول لإرسال رسالة خاصة', 'error');
+      return;
+    }
+    const targetUid = getTargetDefenderId(targetPlayer);
+    const targetName = resolveRealUsername(targetPlayer?.username, targetPlayer?.displayName) || 'القبطان';
+    const mySelfIdSet = new Set(
+      [authUser.uid, resolveCanonicalUid(authUser.uid), ...myAliasUids, ...myAliasUids.map((id) => resolveCanonicalUid(id))]
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
+    if (!targetUid || targetUid.startsWith('rival_') || mySelfIdSet.has(targetUid)) {
+      showToast('لا يمكنك إرسال رسالة خاصة إلى هذا الحساب', 'error');
+      return;
+    }
+    setDirectMessageText('');
+    setDirectMessageTarget({
+      uid: targetUid,
+      name: targetName,
+      avatar: targetPlayer?.avatar || '⚓',
+    });
+  };
+
+  const openPrivateChatWithPlayer = (targetUid: string, targetName: string) => {
+    const canonicalUid = resolveCanonicalUid(targetUid) || targetUid;
+    setDirectMessageTarget(null);
+    setDirectMessageText('');
+    setInspectedPlayer(null);
+    setInspectedPlayerShipVisit(false);
+    setChatLaunchOptions({
+      tab: 'private',
+      playerId: canonicalUid,
+      playerName: targetName,
+      nonce: Date.now(),
+    });
+    setActiveTab('chat');
   };
 
   // --- Calculate User Rank based on Gold ---
@@ -15090,15 +15334,15 @@ export default function App() {
                 className="building-hotspot group cursor-pointer" 
                 style={{ 
                   position: 'absolute',
-                  left: ownHarborLayout.fishHouse.left, 
-                  top: ownHarborLayout.fishHouse.top, 
+                  left: `calc(${ownHarborLayout.fishHouse.left} - 1.5%)`, 
+                  top: `calc(${ownHarborLayout.fishHouse.top} - 1.2%)`, 
                   width: '180px',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  zIndex: 10,
+                  zIndex: 8,
                   willChange: 'transform'
                 }} 
                 onClick={() => {
@@ -15158,10 +15402,10 @@ export default function App() {
                 </div>
 
                 <div style={{
-                  width: '238px',
-                  height: '238px',
-                  minWidth: '238px',
-                  minHeight: '238px',
+                  width: '231px',
+                  height: '231px',
+                  minWidth: '231px',
+                  minHeight: '231px',
                   flexShrink: 0,
                   position: 'relative',
                   filter: portDestroyed
@@ -15178,8 +15422,8 @@ export default function App() {
                     key={`beach-fish-house-img-${fishStorageLevel}`}
                     src={getFishHouseImageUrl(fishStorageLevel)} 
                     alt={`بيت السمك - مستوى ${fishStorageLevel}`}
-                    width={238}
-                    height={238}
+                    width={231}
+                    height={231}
                     decoding="async"
                     loading="eager"
                     style={{
@@ -17512,6 +17756,13 @@ export default function App() {
           tribeId={tribeId}
           tribeName={tribeName}
           onOpenTribes={() => setActiveTab('tribes')}
+          initialTab={chatLaunchOptions.tab}
+          initialPrivatePlayerId={chatLaunchOptions.playerId}
+          initialPrivatePlayerName={chatLaunchOptions.playerName}
+          launchNonce={chatLaunchOptions.nonce}
+          unreadPrivateCount={unreadPrivateCount}
+          onPrivateTabViewed={handlePrivateTabViewed}
+          resolveCanonicalUid={resolveCanonicalUid}
         />
       )}
 
@@ -18173,15 +18424,8 @@ export default function App() {
                 </button>
 
                 <button 
-                  onClick={async () => {
-                    const text = prompt(`💬 اكتب رسالتك السريعة لتبثها باسم القبطان @${username} إلى القبطان @${inspectedPlayer.username}:`);
-                    if (!text || !text.trim()) return;
-                    try {
-                      await sendSecureChatMessage(username, avatar, `@${inspectedPlayer.username} ${text}`);
-                      showToast(`🎉 تم بث رسالتك بنجاح في الجزيرة!`, 'success');
-                    } catch (e) {
-                      console.error("Error messaging player:", e);
-                    }
+                  onClick={() => {
+                    openDirectMessageModal(inspectedPlayer);
                   }}
                   style={{
                     background: 'linear-gradient(to bottom, #7c3aed, #6d28d9)',
@@ -18202,28 +18446,58 @@ export default function App() {
                   <span style={{ fontSize: '32px' }}>💬</span> رسالة
                 </button>
 
-                <button 
-                  onClick={() => {
-                    void handleSendFriendRequest(inspectedPlayer);
-                  }}
-                  style={{
-                    background: 'linear-gradient(to bottom, #059669, #047857)',
-                    border: '2px solid #34d399',
-                    borderRadius: '16px',
-                    padding: '18px 16px',
-                    color: '#fff',
-                    fontWeight: '900',
-                    fontSize: '22px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '10px',
-                    boxShadow: '0 4px 12px rgba(5, 150, 105, 0.45)'
-                  }}
-                >
-                  <span style={{ fontSize: '32px' }}>➕</span> إضافة صديق
-                </button>
+                {(() => {
+                  const inspectedUid = getTargetDefenderId(inspectedPlayer);
+                  const isAlreadyFriend = Boolean(
+                    inspectedUid && friends.some((f) => (resolveCanonicalUid(f) || f) === inspectedUid)
+                  );
+                  const hasIncomingFromInspected = Boolean(
+                    inspectedUid &&
+                      friendRequests.some((r) => (resolveCanonicalUid(r.senderId) || r.senderId) === inspectedUid)
+                  );
+                  const isRequestPending = Boolean(inspectedUid && sentFriendRequestIds.includes(inspectedUid));
+                  return (
+                    <button
+                      onClick={() => {
+                        void handleSendFriendRequest(inspectedPlayer);
+                      }}
+                      style={{
+                        background: isAlreadyFriend
+                          ? 'linear-gradient(to bottom, #0f766e, #115e59)'
+                          : isRequestPending
+                          ? 'linear-gradient(to bottom, #b45309, #92400e)'
+                          : 'linear-gradient(to bottom, #059669, #047857)',
+                        border: isAlreadyFriend
+                          ? '2px solid #2dd4bf'
+                          : isRequestPending
+                          ? '2px solid #fbbf24'
+                          : '2px solid #34d399',
+                        borderRadius: '16px',
+                        padding: '18px 16px',
+                        color: '#fff',
+                        fontWeight: '900',
+                        fontSize: '22px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '10px',
+                        boxShadow: '0 4px 12px rgba(5, 150, 105, 0.45)'
+                      }}
+                    >
+                      <span style={{ fontSize: '32px' }}>
+                        {isAlreadyFriend ? '✅' : hasIncomingFromInspected ? '🤝' : isRequestPending ? '⏳' : '➕'}
+                      </span>
+                      {isAlreadyFriend
+                        ? 'صديقك'
+                        : hasIncomingFromInspected
+                        ? 'قبول الصداقة'
+                        : isRequestPending
+                        ? 'بانتظار القبول'
+                        : 'إضافة صديق'}
+                    </button>
+                  );
+                })()}
               </div>
 
               {/* Alliance Section */}
@@ -18463,6 +18737,26 @@ export default function App() {
                               }}
                             >
                               ➕ إضافة صديق
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisitedTribeDropdownOpen(false);
+                                openDirectMessageModal(inspectedPlayer);
+                              }}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                borderBottom: '1.5px solid rgba(250, 204, 21, 0.3)',
+                                color: '#e9d5ff',
+                                padding: '14px 18px',
+                                fontSize: '20px',
+                                fontWeight: '900',
+                                textAlign: 'right',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              💬 رسالة خاصة
                             </button>
                             <button
                               type="button"
@@ -24101,8 +24395,17 @@ export default function App() {
         {/* 5. شات (Chat) */}
         <div 
           className={`nav-item nav-item-chat ${activeTab === 'chat' ? 'active' : ''}`} 
-          onClick={() => setActiveTab('chat')} 
+          onClick={() => {
+            setChatLaunchOptions((prev) => ({
+              tab: unreadPrivateCount > 0 ? 'private' : 'general',
+              nonce: Date.now(),
+              playerId: unreadPrivateCount > 0 ? prev.playerId : undefined,
+              playerName: unreadPrivateCount > 0 ? prev.playerName : undefined,
+            }));
+            setActiveTab('chat');
+          }} 
           title="شات"
+          style={{ position: 'relative' }}
         >
           <img 
             src="/assets/icon_chat_bubble.png" 
@@ -24112,6 +24415,31 @@ export default function App() {
             decoding="async"
             loading="eager"
           />
+          {unreadPrivateCount > 0 && (
+            <span
+              style={{
+                position: 'absolute',
+                top: '-4px',
+                right: '-4px',
+                minWidth: '22px',
+                height: '22px',
+                padding: '0 6px',
+                borderRadius: '9999px',
+                background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+                border: '2px solid #fef08a',
+                color: '#ffffff',
+                fontSize: '13px',
+                fontWeight: 900,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.65)',
+                pointerEvents: 'none',
+              }}
+            >
+              {unreadPrivateCount > 99 ? '99+' : unreadPrivateCount}
+            </span>
+          )}
         </div>
 
         {/* 6. إعدادات (Settings) */}
@@ -24499,6 +24827,389 @@ export default function App() {
             >
               إغلاق ✖
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* === Incoming Real-Time Friend Request Modal (Accept / Reject) === */}
+      {(() => {
+        const visibleIncomingFriendRequests = friendRequests.filter(
+          (req) => !dismissedFriendRequestIds.includes(req.id)
+        );
+        if (visibleIncomingFriendRequests.length > 0) {
+          return (
+            <div
+              dir="rtl"
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 10050,
+                background: 'rgba(2, 10, 24, 0.72)',
+                backdropFilter: 'blur(4px)',
+                WebkitBackdropFilter: 'blur(4px)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '16px',
+                fontFamily: "'Cairo', 'Tajawal', sans-serif",
+              }}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  width: 'min(520px, 94vw)',
+                  maxHeight: '84vh',
+                  overflowY: 'auto',
+                  borderRadius: '20px',
+                  background: 'linear-gradient(180deg, #0b2d59 0%, #051630 100%)',
+                  border: '3px solid #38bdf8',
+                  boxShadow: '0 22px 55px rgba(0, 0, 0, 0.9), inset 0 0 20px rgba(56, 189, 248, 0.25)',
+                  padding: '22px',
+                  color: '#f8fafc',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    borderBottom: '1.5px solid rgba(56, 189, 248, 0.35)',
+                    paddingBottom: '12px',
+                    marginBottom: '16px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '23px', fontWeight: 900, color: '#fde047' }}>
+                    <span>🤝</span>
+                    <span>
+                      {visibleIncomingFriendRequests.length === 1
+                        ? 'طلب صداقة جديد'
+                        : `طلبات صداقة واردة (${visibleIncomingFriendRequests.length})`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDismissedFriendRequestIds((prev) =>
+                        Array.from(new Set([...prev, ...visibleIncomingFriendRequests.map((r) => r.id)]))
+                      )
+                    }
+                    title="إغلاق مؤقت"
+                    style={{
+                      background: 'rgba(15, 23, 42, 0.7)',
+                      border: '1.5px solid rgba(148, 163, 184, 0.5)',
+                      color: '#e2e8f0',
+                      width: '38px',
+                      height: '38px',
+                      borderRadius: '10px',
+                      fontSize: '20px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {visibleIncomingFriendRequests.map((req) => (
+                    <div
+                      key={req.id || req.senderId}
+                      style={{
+                        background: 'linear-gradient(180deg, rgba(12, 43, 82, 0.92) 0%, rgba(6, 22, 46, 0.96) 100%)',
+                        border: '1.5px solid rgba(56, 189, 248, 0.45)',
+                        borderRadius: '16px',
+                        padding: '16px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '14px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                        <div
+                          style={{
+                            width: '58px',
+                            height: '58px',
+                            borderRadius: '50%',
+                            border: '2px solid #facc15',
+                            background: '#03152e',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            overflow: 'hidden',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {renderInlineAvatar(req.senderAvatar, 54)}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: '21px', fontWeight: 900, color: '#38bdf8', wordBreak: 'break-word' }}>
+                            @{req.senderName}
+                          </div>
+                          <div style={{ fontSize: '16px', fontWeight: 700, color: '#e2e8f0', marginTop: '2px' }}>
+                            أرسل لك طلب صداقة، هل ترغب في قبوله؟
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                        <button
+                          type="button"
+                          onClick={() => void handleAcceptFriendRequest(req)}
+                          style={{
+                            background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                            border: '2px solid #86efac',
+                            color: '#ffffff',
+                            borderRadius: '12px',
+                            padding: '12px 16px',
+                            fontSize: '19px',
+                            fontWeight: 900,
+                            cursor: 'pointer',
+                            fontFamily: 'inherit',
+                            boxShadow: '0 4px 12px rgba(22, 163, 74, 0.45)',
+                          }}
+                        >
+                          قبول ✅
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeclineFriendRequest(req)}
+                          style={{
+                            background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+                            border: '2px solid #fca5a5',
+                            color: '#ffffff',
+                            borderRadius: '12px',
+                            padding: '12px 16px',
+                            fontSize: '19px',
+                            fontWeight: 900,
+                            cursor: 'pointer',
+                            fontFamily: 'inherit',
+                            boxShadow: '0 4px 12px rgba(220, 38, 38, 0.45)',
+                          }}
+                        >
+                          رفض ❌
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        }
+
+        if (friendRequests.length > 0 && activeTab !== 'chat') {
+          return (
+            <button
+              type="button"
+              dir="rtl"
+              onClick={() => setDismissedFriendRequestIds([])}
+              style={{
+                position: 'fixed',
+                bottom: '104px',
+                right: '16px',
+                zIndex: 9800,
+                background: 'linear-gradient(180deg, #059669 0%, #047857 100%)',
+                border: '2px solid #fef08a',
+                color: '#ffffff',
+                borderRadius: '14px',
+                padding: '10px 16px',
+                fontSize: '16px',
+                fontWeight: 900,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontFamily: "'Cairo', 'Tajawal', sans-serif",
+                boxShadow: '0 8px 24px rgba(0,0,0,0.75)',
+              }}
+            >
+              <span>🤝</span>
+              <span>طلبات الصداقة ({friendRequests.length})</span>
+            </button>
+          );
+        }
+        return null;
+      })()}
+
+      {/* === Quick Private Message Modal (From Captain's Card -> Private Chat) === */}
+      {directMessageTarget && (
+        <div
+          dir="rtl"
+          onClick={() => {
+            if (!isSendingDirectMessage) setDirectMessageTarget(null);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10060,
+            background: 'rgba(2, 10, 24, 0.78)',
+            backdropFilter: 'blur(4px)',
+            WebkitBackdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            fontFamily: "'Cairo', 'Tajawal', sans-serif",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(520px, 94vw)',
+              borderRadius: '20px',
+              background: 'linear-gradient(180deg, #0b2d59 0%, #051630 100%)',
+              border: '3px solid #a78bfa',
+              boxShadow: '0 22px 55px rgba(0, 0, 0, 0.92), inset 0 0 20px rgba(167, 139, 250, 0.22)',
+              padding: '22px',
+              color: '#f8fafc',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderBottom: '1.5px solid rgba(167, 139, 250, 0.35)',
+                paddingBottom: '12px',
+                marginBottom: '14px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
+                  style={{
+                    width: '48px',
+                    height: '48px',
+                    borderRadius: '50%',
+                    border: '2px solid #facc15',
+                    background: '#03152e',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                    flexShrink: 0,
+                  }}
+                >
+                  {renderInlineAvatar(directMessageTarget.avatar, 44)}
+                </div>
+                <div>
+                  <div style={{ fontSize: '21px', fontWeight: 900, color: '#fde047' }}>
+                    💬 رسالة خاصة إلى @{directMessageTarget.name}
+                  </div>
+                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#cbd5e1' }}>
+                    ستصل رسالتك مباشرة إلى الشات الخاص لهذا القبطان
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSendingDirectMessage}
+                onClick={() => setDirectMessageTarget(null)}
+                style={{
+                  background: 'rgba(15, 23, 42, 0.7)',
+                  border: '1.5px solid rgba(148, 163, 184, 0.5)',
+                  color: '#e2e8f0',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '10px',
+                  fontSize: '20px',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const trimmed = directMessageText.trim();
+                if (!trimmed || isSendingDirectMessage) return;
+                setIsSendingDirectMessage(true);
+                try {
+                  const ok = await sendPrivateChatMessage(
+                    directMessageTarget.uid,
+                    directMessageTarget.name,
+                    trimmed,
+                    { clearMainChatInput: false }
+                  );
+                  if (ok) {
+                    const targetName = directMessageTarget.name;
+                    setDirectMessageText('');
+                    setDirectMessageTarget(null);
+                    showToast(`✉️ تم إرسال رسالتك الخاصة إلى @${targetName} بنجاح!`, 'success');
+                  }
+                } finally {
+                  setIsSendingDirectMessage(false);
+                }
+              }}
+            >
+              <textarea
+                autoFocus
+                rows={4}
+                placeholder={`اكتب رسالتك الخاصة إلى @${directMessageTarget.name}...`}
+                value={directMessageText}
+                onChange={(e) => setDirectMessageText(e.target.value)}
+                dir="rtl"
+                style={{
+                  width: '100%',
+                  background: '#04142b',
+                  border: '2px solid #38bdf8',
+                  borderRadius: '14px',
+                  padding: '14px 16px',
+                  color: '#ffffff',
+                  fontFamily: 'inherit',
+                  fontSize: '20px',
+                  fontWeight: 700,
+                  outline: 'none',
+                  resize: 'none',
+                  boxSizing: 'border-box',
+                  marginBottom: '14px',
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
+                }}
+              />
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <button
+                  type="submit"
+                  disabled={!directMessageText.trim() || isSendingDirectMessage}
+                  style={{
+                    background: 'linear-gradient(180deg, #8b5cf6 0%, #6d28d9 100%)',
+                    border: '2px solid #c4b5fd',
+                    color: '#ffffff',
+                    borderRadius: '12px',
+                    padding: '12px 16px',
+                    fontSize: '18px',
+                    fontWeight: 900,
+                    cursor: directMessageText.trim() && !isSendingDirectMessage ? 'pointer' : 'not-allowed',
+                    opacity: directMessageText.trim() && !isSendingDirectMessage ? 1 : 0.6,
+                    fontFamily: 'inherit',
+                    boxShadow: '0 4px 12px rgba(124, 58, 237, 0.45)',
+                  }}
+                >
+                  {isSendingDirectMessage ? '⏳ جاري الإرسال...' : 'إرسال للخاص ✉️'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSendingDirectMessage}
+                  onClick={() => openPrivateChatWithPlayer(directMessageTarget.uid, directMessageTarget.name)}
+                  style={{
+                    background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
+                    border: '2px solid #7dd3fc',
+                    color: '#ffffff',
+                    borderRadius: '12px',
+                    padding: '12px 16px',
+                    fontSize: '18px',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  فتح الشات الخاص 💬
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
