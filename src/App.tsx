@@ -5154,10 +5154,31 @@ export default function App() {
   // --- Harbor Background Video Controller ---
   const shouldPlayHarborVideo =
     isLoggedIn &&
+    !loadingFirebase &&
     !portDestroyed &&
     bgTheme === 'classic' &&
     !disableAnimatedBackground &&
     !powerSaver;
+
+  const ensureHarborVideoPlaying = useCallback(
+    (preferUnmuted: boolean) => {
+      const video = videoRefA.current;
+      if (!video || !shouldPlayHarborVideo) return;
+      video.playsInline = true;
+      const wantMuted = !preferUnmuted || isMusicMuted;
+      video.muted = wantMuted;
+      video.volume = wantMuted ? 0 : 1;
+      const p = video.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          video.muted = true;
+          video.volume = 0;
+          video.play().catch(() => {});
+        });
+      }
+    },
+    [shouldPlayHarborVideo, isMusicMuted]
+  );
 
   useEffect(() => {
     const video = videoRefA.current;
@@ -5168,31 +5189,35 @@ export default function App() {
       } catch (e) {}
       return;
     }
-    video.muted = isMusicMuted;
-    video.volume = isMusicMuted ? 0 : 1;
-    video.play().catch(() => {
-      video.muted = true;
-      video.play().catch(() => {});
-    });
-  }, [shouldPlayHarborVideo, isMusicMuted]);
+    // Always start muted first so mobile/iframe autoplay succeeds reliably on mount,
+    // then unmute on user interaction when music is enabled.
+    ensureHarborVideoPlaying(!isMusicMuted);
+  }, [shouldPlayHarborVideo, isMusicMuted, ensureHarborVideoPlaying]);
 
   useEffect(() => {
     if (!shouldPlayHarborVideo) return;
-    const handleFirstInteraction = () => {
-      const video = videoRefA.current;
-      if (video && shouldPlayHarborVideo) {
-        video.muted = isMusicMuted;
-        video.volume = isMusicMuted ? 0 : 1;
-        video.play().catch(() => {});
+    const handleInteraction = () => {
+      ensureHarborVideoPlaying(true);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        const video = videoRefA.current;
+        if (video && video.paused) {
+          ensureHarborVideoPlaying(false);
+        }
       }
     };
-    window.addEventListener('click', handleFirstInteraction, { once: true });
-    window.addEventListener('touchstart', handleFirstInteraction, { once: true });
+    window.addEventListener('click', handleInteraction, { once: true });
+    window.addEventListener('touchend', handleInteraction, { once: true });
+    window.addEventListener('pointerdown', handleInteraction, { once: true });
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      window.removeEventListener('click', handleFirstInteraction);
-      window.removeEventListener('touchstart', handleFirstInteraction);
+      window.removeEventListener('click', handleInteraction);
+      window.removeEventListener('touchend', handleInteraction);
+      window.removeEventListener('pointerdown', handleInteraction);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [shouldPlayHarborVideo, isMusicMuted]);
+  }, [shouldPlayHarborVideo, isMusicMuted, ensureHarborVideoPlaying]);
 
   // --- Captain Level Calculation ---
   const playerLevel = Math.floor(exp / 100) + 1;
@@ -15258,10 +15283,17 @@ export default function App() {
             <video
               ref={videoRefA}
               src="/background_video.mp4?v=2"
+              autoPlay
               playsInline
               muted
               loop
               preload="auto"
+              onLoadedData={() => ensureHarborVideoPlaying(false)}
+              onCanPlay={() => {
+                if (videoRefA.current?.paused) {
+                  ensureHarborVideoPlaying(false);
+                }
+              }}
               style={{
                 position: 'absolute',
                 top: 0,
