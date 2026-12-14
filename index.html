@@ -2,8 +2,8 @@
 <html lang="ar" dir="rtl" class="notranslate">
   <head>
     <meta charset="UTF-8" />
-    <!-- تفعيل وضع مصمم الكمبيوتر الدائم مع قفل التكبير والتصغير لمنع التحريك المشوه -->
-    <meta name="viewport" id="game-viewport" content="width=1024, initial-scale=0.38, minimum-scale=0.38, maximum-scale=0.38, user-scalable=no" />
+    <!-- تفعيل وضع مصمم الكمبيوتر الدائم مع قفل التكبير والتصغير لمنع التحريك المشوه + إزاحة المحتوى فوق لوحة المفاتيح -->
+    <meta name="viewport" id="game-viewport" content="width=1024, initial-scale=0.38, minimum-scale=0.38, maximum-scale=0.38, user-scalable=no, interactive-widget=resizes-content" />
     <meta name="google" content="notranslate" />
     <title>Remix ملوك الاعماق</title>
     <meta name="description" content="لعبة ملوك الأعماق - مغامرات القراصنة والحروب البحرية الاستراتيجية مع نظام أمان متقدم ومنع تعدد الجلسات" />
@@ -28,12 +28,16 @@
             physicalWidth = window.innerWidth;
           }
 
+          var nextContent;
           if (physicalWidth < desktopWidth) {
             var scale = Math.floor((physicalWidth / desktopWidth) * 10000) / 10000;
-            // تثبيت المقياس تماماً (minimum-scale = maximum-scale = scale) لمنع أي تكبير أو تصغير
-            meta.setAttribute('content', 'width=' + desktopWidth + ', initial-scale=' + scale + ', minimum-scale=' + scale + ', maximum-scale=' + scale + ', user-scalable=no');
+            // تثبيت المقياس تماماً (minimum-scale = maximum-scale = scale) لمنع أي تكبير أو تصغير مع دعم رفع المحتوى فوق لوحة المفاتيح
+            nextContent = 'width=' + desktopWidth + ', initial-scale=' + scale + ', minimum-scale=' + scale + ', maximum-scale=' + scale + ', user-scalable=no, interactive-widget=resizes-content';
           } else {
-            meta.setAttribute('content', 'width=' + desktopWidth + ', initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no');
+            nextContent = 'width=' + desktopWidth + ', initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content';
+          }
+          if (meta.getAttribute('content') !== nextContent) {
+            meta.setAttribute('content', nextContent);
           }
           if (window.scrollX !== 0) {
             window.scrollTo(0, window.scrollY || 0);

@@ -43,7 +43,7 @@ import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, ChatMessage,
 import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId } from './data';
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
-import { isAttackChatMessage, isTribeChatMessage, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
+import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
 import {
   getOfflineHarborVideoUrl,
   getCachedHarborVideoUrlSync,
@@ -1823,8 +1823,8 @@ export default function App() {
 
   // --- Secure Real-Time Global Chat Notification Helper ---
   const sendSecureChatMessage = async (sender: string, avatarIcon: string, text: string) => {
-    // Attack messages and tribe chat messages are strictly disallowed in global chat
-    if (isAttackChatMessage(sender, text) || isTribeChatMessage(sender)) return;
+    // Only genuine player-typed messages are allowed in General Chat; block all automated notices
+    if (shouldHideFromGeneralChat(sender, text)) return;
 
     const activeUser = auth.currentUser || currentUser;
     if (!activeUser) return;
@@ -7008,7 +7008,7 @@ export default function App() {
             sortChatsChronologically(
               globalRes.data
                 .map(mapRowToChatMessage)
-                .filter((m) => !isAttackChatMessage(m.sender, m.text) && !isTribeChatMessage(m))
+                .filter((m) => !shouldHideFromGeneralChat(m))
             )
           );
         }
@@ -7103,7 +7103,7 @@ export default function App() {
 
         if (newRow.channel && newRow.channel !== 'global') return;
         const mapped = mapRowToChatMessage(newRow);
-        if (isAttackChatMessage(mapped.sender, mapped.text) || isTribeChatMessage(mapped, newRow.channel)) return;
+        if (shouldHideFromGeneralChat(mapped, undefined, newRow.channel)) return;
         setChatMessages(prev => {
           const idx = prev.findIndex(m => m.id === mapped.id);
           if (idx >= 0) {
@@ -12564,11 +12564,6 @@ export default function App() {
       setNewTribeName('');
       setNewTribeDesc('');
 
-      sendSecureChatMessage(
-        'إشعار التحالفات 🛡️',
-        '🛡️',
-        `🎉 قام القبطان @${resolvedLeaderName} بتأسيس تحالف جديد باسم [${resolvedName}]! انضموا الآن!`
-      );
       showToast("🎉 تم إنشاء القبيلة وحفظها في قاعدة البيانات بنجاح!", 'success');
 
       await Promise.all([
@@ -12784,11 +12779,6 @@ export default function App() {
           )
         );
 
-        sendSecureChatMessage(
-          'إشعار التحالفات 🛡️',
-          '🛡️',
-          `⚔️ انضم القبطان @${username} إلى التحالف [${targetTribe.name}]! مرحباً به!`
-        );
         showToast(`🎉 تم الانضمام إلى قبيلة [${targetTribe.name}] بنجاح!`, 'success');
 
         await Promise.all([
@@ -12891,12 +12881,6 @@ export default function App() {
         },
         status: 'PENDING',
       });
-
-      sendSecureChatMessage(
-        'إشعار التحالفات 🛡️',
-        targetTribe.emblem || '🛡️',
-        `⚔️ وافق شيخ القبيلة @${username} على انضمام القبطان @${req.applicantName} إلى قبيلة [${targetTribe.name}]! مرحباً به!`
-      );
 
       showToast(`✅ تمت الموافقة على انضمام القبطان @${req.applicantName} إلى القبيلة!`, 'success');
     } catch (err: any) {
@@ -13139,11 +13123,6 @@ export default function App() {
         });
       }
 
-      sendSecureChatMessage(
-        'إشعار التحالفات 🛡️',
-        updatedTribe.emblem || '🛡️',
-        `⚔️ قبل القبطان @${username} الدعوة وانضم إلى قبيلة [${updatedTribe.name}]! مرحباً به!`
-      );
       showToast(`🎉 تم قبول الدعوة والانضمام إلى قبيلة [${updatedTribe.name}] بنجاح!`, 'success');
     } catch (err: any) {
       console.error('Error accepting tribe invite:', err);
@@ -13494,12 +13473,6 @@ export default function App() {
           targetName: friendPlayer.username || '',
           targetEmail: friendPlayer.email || ''
         });
-
-        sendSecureChatMessage(
-          'هدية الصداقة 🎁',
-          '🎁',
-          `🎁 أرسل القبطان @${username} هدية صيد قيمة تحتوي على 500 ذهب إلى صديقه القبطان @${friendPlayer.username}!`
-        );
       } catch (err: any) {
         console.error("Error sending gift:", err);
         goldRef.current = prevGold;
@@ -21642,12 +21615,6 @@ export default function App() {
                                               appliedUpdatedAt: savedIso
                                             });
 
-                                          sendSecureChatMessage(
-                                            'مساعد الصيانة الأسطوري 🤝',
-                                            '👑',
-                                            `🤝 أرسل القبطان الشهم @${username} طاقم صيانة أسطورياً وقاموا بصيانة وإصلاح كامل أسطول القبطان @${inspectedPlayer.username} بنسبة 100% بنجاح! 👑🔧`
-                                          );
-
                                           showToast(`👑 تم إرسال مصلح يصلح جميع سفن ملوك الأعماق بنجاح! تم صيانة وإصلاح كامل أسطول القبطان @${inspectedPlayer.username} بنسبة 100%! ✨🔧`, 'success');
                                         } catch (e) {
                                           console.error(e);
@@ -21736,12 +21703,6 @@ export default function App() {
                                             appliedShips: persistedShips,
                                             appliedUpdatedAt: savedIso
                                           });
-
-                                          sendSecureChatMessage(
-                                            'دعم الأصدقاء 🤝',
-                                            '🔧',
-                                            `🤝 أرسل القبطان الشهم @${username} طاقم صيانة مجهزاً [${rep.name}] وقاموا بصيانة هيكل سفينة القبطان @${inspectedPlayer.username} بمقدار +${(Math.min(healAmount, maxHeart - currentHeart)).toLocaleString()} HP بنجاح!`
-                                          );
 
                                           showToast(`🔧 تم إرسال المصلح بنجاح! تم صيانة وإصلاح هيكل سفينة القبطان @${inspectedPlayer.username} بمقدار +${(Math.min(healAmount, maxHeart - currentHeart)).toLocaleString()} HP!`, 'success');
                                         } catch (e) {

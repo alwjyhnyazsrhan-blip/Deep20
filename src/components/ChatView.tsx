@@ -22,7 +22,7 @@ import {
   Crown, 
   Gift 
 } from 'lucide-react';
-import { isAttackChatMessage, isTribeChatMessage, buildPrivateChannel } from '../utils/chatFilter';
+import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel } from '../utils/chatFilter';
 
 export interface ChatMessage {
   id: string;
@@ -137,9 +137,126 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [reportSuccess, setReportSuccess] = useState(false);
 
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLInputElement>(null);
   const lastHandledLaunchNonceRef = useRef<number>(launchNonce);
   const resolveCanonicalUidRef = useRef(resolveCanonicalUid);
   resolveCanonicalUidRef.current = resolveCanonicalUid;
+
+  // Dynamic visualViewport tracking so the mobile virtual keyboard never covers the chat input box
+  const [viewportMetrics, setViewportMetrics] = useState<{ top: number; height: number } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const vv = window.visualViewport;
+    const h = Math.round(vv?.height || window.innerHeight || 0);
+    const t = Math.max(0, Math.round(vv?.offsetTop || 0));
+    return h > 0 ? { top: t, height: h } : null;
+  });
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  const [fallbackKeyboardLift, setFallbackKeyboardLift] = useState(false);
+  const baselineHeightRef = useRef<number>(
+    typeof window !== 'undefined'
+      ? Math.round(Math.max(window.innerHeight || 0, window.visualViewport?.height || 0))
+      : 0
+  );
+  const isInputFocusedRef = useRef<boolean>(false);
+  isInputFocusedRef.current = isInputFocused;
+
+  const syncViewportMetrics = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const vv = window.visualViewport;
+    const vvHeight = vv ? Math.round(vv.height) : 0;
+    const winHeight = Math.round(window.innerHeight || 0);
+    const visibleHeight =
+      vvHeight > 0 && winHeight > 0
+        ? Math.min(vvHeight, winHeight)
+        : (vvHeight || winHeight);
+    const offsetTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+
+    if (!isInputFocusedRef.current && visibleHeight > 0) {
+      baselineHeightRef.current = Math.max(baselineHeightRef.current, visibleHeight, winHeight);
+    }
+
+    if (visibleHeight > 0) {
+      setViewportMetrics((prev) =>
+        prev && prev.top === offsetTop && prev.height === visibleHeight
+          ? prev
+          : { top: offsetTop, height: visibleHeight }
+      );
+      if (baselineHeightRef.current - visibleHeight > 120) {
+        setFallbackKeyboardLift(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    syncViewportMetrics();
+
+    const vv = window.visualViewport;
+    const handleViewportChange = () => {
+      syncViewportMetrics();
+      if (isInputFocusedRef.current && chatScrollRef.current) {
+        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }
+    };
+    const handleOrientationChange = () => {
+      baselineHeightRef.current = 0;
+      setFallbackKeyboardLift(false);
+      setTimeout(syncViewportMetrics, 180);
+    };
+
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('orientationchange', handleOrientationChange);
+    vv?.addEventListener('resize', handleViewportChange);
+    vv?.addEventListener('scroll', handleViewportChange);
+
+    return () => {
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('orientationchange', handleOrientationChange);
+      vv?.removeEventListener('resize', handleViewportChange);
+      vv?.removeEventListener('scroll', handleViewportChange);
+    };
+  }, [syncViewportMetrics]);
+
+  useEffect(() => {
+    if (!isInputFocused) {
+      setFallbackKeyboardLift(false);
+      syncViewportMetrics();
+      return;
+    }
+
+    const scrollBottom = () => {
+      syncViewportMetrics();
+      if (chatScrollRef.current) {
+        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }
+    };
+
+    const t1 = window.setTimeout(scrollBottom, 80);
+    const t2 = window.setTimeout(scrollBottom, 240);
+    const t3 = window.setTimeout(() => {
+      scrollBottom();
+      // Fallback for mobile WebViews / locked iframes where the keyboard overlays without resizing visualViewport
+      const isCoarseMobile =
+        typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches) &&
+        Math.min(window.screen?.width || 1024, window.screen?.height || 1024) < 768;
+      const vv = window.visualViewport;
+      const currentVisible = Math.round(
+        vv && window.innerHeight
+          ? Math.min(vv.height, window.innerHeight)
+          : (vv?.height || window.innerHeight || 0)
+      );
+      if (isCoarseMobile && baselineHeightRef.current > 0 && baselineHeightRef.current - currentVisible <= 80) {
+        setFallbackKeyboardLift(true);
+      }
+    }, 400);
+
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [isInputFocused, syncViewportMetrics]);
 
   useEffect(() => {
     if (launchNonce > 0 && launchNonce !== lastHandledLaunchNonceRef.current) {
@@ -427,18 +544,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return true;
     }
 
-    // General tab: Strictly player chat messages sent by players in general channel
+    // General tab: Strictly player-typed chat messages in general channel
     const ch = String(msg.channel || 'general').toLowerCase();
     if (ch && ch !== 'general') return false;
-    if (isAttackChatMessage(msg) || isTribeChatMessage(msg)) return false;
+    if (shouldHideFromGeneralChat(msg)) return false;
 
-    // Exclude automated system announcements, broadcast alerts, or empty text
-    const sender = String(msg.sender || '').trim().toLowerCase();
     const text = String(msg.text || '').trim();
     if (!text) return false;
-
-    const systemSenders = ['نظام', 'الإدارة', 'القوات الصاروخية', 'رسالة التفجير', 'قنبلة الموت الأسود', 'السارق', 'بث عام', 'broadcast'];
-    if (systemSenders.some(sys => sender.includes(sys))) return false;
 
     return true; // Genuine player messages only
   });
@@ -498,18 +610,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return String(num).replace(/[0-9]/g, (w) => arabicNums[+w]);
   };
 
+  const effectiveViewportHeight =
+    viewportMetrics?.height || (typeof window !== 'undefined' ? window.innerHeight : 0);
+  const resolvedChatHeight =
+    fallbackKeyboardLift && effectiveViewportHeight > 0
+      ? `${Math.max(380, Math.round(effectiveViewportHeight * 0.56))}px`
+      : viewportMetrics && viewportMetrics.height > 0
+        ? `${viewportMetrics.height}px`
+        : '100dvh';
+
   return (
     <div 
       style={{
         position: 'fixed',
-        top: 0,
+        top: viewportMetrics ? `${viewportMetrics.top}px` : 0,
         right: 0,
-        bottom: 0,
+        bottom: viewportMetrics || fallbackKeyboardLift ? 'auto' : 0,
         left: 0,
         zIndex: 9999,
         width: '100%',
-        height: '100dvh',
-        maxHeight: '100%',
+        height: resolvedChatHeight,
+        maxHeight: resolvedChatHeight,
         minHeight: 0,
         background: 'linear-gradient(180deg, #06254d 0%, #03152e 55%, #020e22 100%)',
         color: '#f8fafc',
@@ -520,6 +641,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         flexDirection: 'column',
         overflow: 'hidden',
         boxSizing: 'border-box',
+        transition: 'height 0.14s ease-out',
       }}
     >
       {/* Main Royal Ocean-Blue Ornate Chat Frame */}
@@ -1793,7 +1915,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
             }}
           >
             <input
+              ref={chatInputRef}
               type="text"
+              enterKeyHint="send"
               placeholder={
                 activeTab === 'private'
                   ? selectedWhisperTarget
@@ -1803,13 +1927,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
+              onFocus={() => {
+                setShowEmojiPicker(false);
+                setShowActionMenu(false);
+                setIsInputFocused(true);
+                syncViewportMetrics();
+                setTimeout(() => {
+                  if (chatScrollRef.current) {
+                    chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+                  }
+                  chatInputRef.current?.scrollIntoView({ block: 'nearest' });
+                }, 120);
+              }}
+              onBlur={() => {
+                setIsInputFocused(false);
+                setFallbackKeyboardLift(false);
+              }}
               dir="rtl"
               style={{
                 flex: 1,
                 minWidth: 0,
                 height: '102px',
                 background: 'linear-gradient(180deg, #041730 0%, #031024 100%)',
-                border: '1.5px solid #2574c7',
+                border: isInputFocused ? '2px solid #38bdf8' : '1.5px solid #2574c7',
                 borderRadius: '10px',
                 padding: '0 22px',
                 color: '#ffffff',

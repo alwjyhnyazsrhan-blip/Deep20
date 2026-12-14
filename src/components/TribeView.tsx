@@ -1809,14 +1809,6 @@ export default function TribeView({
         'success'
       );
     }
-
-    if (sendChatMessage) {
-      sendChatMessage(
-        'نظام القبيلة 🛡️',
-        '🪙',
-        `تبرع القبطان @${username} بمبلغ 50 ذهب 🪙 لصالح قبيلة [${currentTribe.name}] (+50 نقطة لتبرعات القبيلة)!`
-      );
-    }
   };
 
   const handleAttackTribeMonster = async (attackMode: Exclude<MonsterAttackWeaponKey, 'fleet'>) => {
@@ -2269,14 +2261,6 @@ export default function TribeView({
         showToast(`🎉 تم تأسيس قبيلة [${resolvedName}] بنجاح مقابل 10,000,000 🪙!`, 'success');
       }
 
-      if (sendChatMessage) {
-        sendChatMessage(
-          'نظام القبيلة 🛡️',
-          newTribeEmblemInput || '🏴‍☠️',
-          `أسس القبطان @${realLeaderName || username} قبيلة جديدة [${resolvedName}]!`
-        );
-      }
-
       await Promise.all([
         runSerializedUserDocOp(realLeaderId, () =>
           upsertUserDoc(
@@ -2627,7 +2611,6 @@ export default function TribeView({
         listTribes().then((fresh) => setTribes?.(fresh)).catch(() => {}),
       ]);
 
-      sendChatMessage?.('إدارة القبيلة', '👑', announceText);
       showToast?.(`👑 تم ترقية [${targetName}] إلى قائد القبيلة بنجاح!`, 'success');
       setSelectedMemberActionTarget(null);
       setPendingMemberConfirm(null);
@@ -2726,7 +2709,6 @@ export default function TribeView({
         listTribes().then((fresh) => setTribes?.(fresh)).catch(() => {}),
       ]);
 
-      sendChatMessage?.('إدارة القبيلة', '🚫', announceText);
       showToast?.(`🚫 تم طرد [${targetName}] من القبيلة بنجاح.`, 'info');
       setSelectedMemberActionTarget(null);
       setPendingMemberConfirm(null);
