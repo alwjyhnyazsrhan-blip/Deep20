@@ -874,34 +874,73 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {activeTab === 'private' && (
           <div
             style={{
-              padding: '10px 14px',
-              background: 'linear-gradient(180deg, rgba(8, 28, 58, 0.96) 0%, rgba(4, 18, 38, 0.98) 100%)',
-              borderRadius: '12px',
-              border: '1.5px solid #2b8be6',
-              marginBottom: '8px',
+              padding: '14px 18px',
+              background: 'linear-gradient(180deg, rgba(8, 32, 66, 0.98) 0%, rgba(4, 18, 40, 0.99) 100%)',
+              borderRadius: '14px',
+              border: '2px solid #38bdf8',
+              boxShadow: '0 4px 16px rgba(0, 0, 0, 0.45)',
+              marginBottom: '10px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '8px',
+              gap: '12px',
               flexShrink: 0,
             }}
           >
             {/* Top row: Active partner indicator + Captain changer */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '23px', color: '#bae6fd', fontWeight: '800' }}>💬 الدردشة مع:</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '32px',
+                    color: '#e0f2fe',
+                    fontWeight: '900',
+                    textShadow: '0 2px 6px rgba(0, 0, 0, 0.75)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <span style={{ fontSize: '32px', lineHeight: 1 }}>💬</span>
+                  الدردشة مع:
+                </span>
                 {selectedWhisperTarget ? (
-                  <span style={{ fontSize: '25px', fontWeight: '900', color: '#fde047', background: 'rgba(234, 179, 8, 0.25)', padding: '4px 16px', borderRadius: '10px', border: '1.5px solid #ca8a04', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
+                  <span
+                    style={{
+                      fontSize: '34px',
+                      fontWeight: '900',
+                      color: '#fef08a',
+                      background: 'linear-gradient(180deg, rgba(202, 138, 4, 0.42) 0%, rgba(133, 77, 14, 0.55) 100%)',
+                      padding: '8px 22px',
+                      borderRadius: '12px',
+                      border: '2.5px solid #facc15',
+                      boxShadow: '0 2px 10px rgba(250, 204, 21, 0.25)',
+                      textShadow: '0 2px 6px rgba(0, 0, 0, 0.85)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: '14px',
+                        height: '14px',
+                        borderRadius: '50%',
+                        background: '#4ade80',
+                        boxShadow: '0 0 8px #22c55e',
+                        display: 'inline-block',
+                        flexShrink: 0,
+                      }}
+                    />
                     @{selectedWhisperTarget.name}
                   </span>
                 ) : (
-                  <span style={{ fontSize: '20px', color: '#94a3b8' }}>لا توجد محادثة محددة</span>
+                  <span style={{ fontSize: '26px', color: '#cbd5e1', fontWeight: '800' }}>لا توجد محادثة محددة</span>
                 )}
               </div>
 
               {/* Quick Dropdown for picking a new or other captain */}
               {validWhisperTargets.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <select
                     value={selectedWhisperTarget?.uid || ''}
                     onChange={(e) => {
@@ -916,14 +955,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       }
                     }}
                     style={{
-                      background: '#051b36',
+                      background: '#062040',
                       color: '#fde047',
-                      border: '2px solid #2b8be6',
-                      borderRadius: '10px',
-                      padding: '8px 16px',
+                      border: '2px solid #38bdf8',
+                      borderRadius: '12px',
+                      padding: '10px 18px',
                       fontFamily: 'inherit',
-                      fontSize: '20px',
-                      fontWeight: '800',
+                      fontSize: '26px',
+                      fontWeight: '900',
                       cursor: 'pointer',
                     }}
                   >
@@ -943,49 +982,70 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <div
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  overflowX: 'auto',
-                  paddingBottom: '2px',
-                  WebkitOverflowScrolling: 'touch',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  borderTop: '1px solid rgba(56, 189, 248, 0.28)',
+                  paddingTop: '10px',
                 }}
               >
-                <span style={{ fontSize: '14px', color: '#7dd3fc', fontWeight: 'bold', flexShrink: 0 }}>
+                <span
+                  style={{
+                    fontSize: '26px',
+                    color: '#bae6fd',
+                    fontWeight: '900',
+                    textShadow: '0 2px 4px rgba(0, 0, 0, 0.7)',
+                  }}
+                >
                   المحادثات الأخيرة:
                 </span>
-                {recentConversationPartners.map((peer) => {
-                  const isActive = selectedWhisperTarget?.uid === peer.uid;
-                  return (
-                    <button
-                      key={peer.uid}
-                      type="button"
-                      onClick={() => {
-                        setSelectedWhisperPlayerId(peer.uid);
-                        try {
-                          localStorage.setItem('last_private_chat_uid', peer.uid);
-                          localStorage.setItem('last_private_chat_name', peer.name);
-                        } catch {}
-                      }}
-                      style={{
-                        background: isActive
-                          ? 'linear-gradient(180deg, #ca8a04 0%, #854d0e 100%)'
-                          : 'rgba(15, 35, 65, 0.9)',
-                        color: isActive ? '#ffffff' : '#93c5fd',
-                        border: isActive ? '1.5px solid #fef08a' : '1px solid #1e4976',
-                        borderRadius: '9999px',
-                        padding: '3px 12px',
-                        fontSize: '15px',
-                        fontWeight: '900',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      @{peer.name} {isActive ? '✓' : ''}
-                    </button>
-                  );
-                })}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    overflowX: 'auto',
+                    padding: '4px 2px 6px 2px',
+                    WebkitOverflowScrolling: 'touch',
+                  }}
+                >
+                  {recentConversationPartners.map((peer) => {
+                    const isActive = selectedWhisperTarget?.uid === peer.uid;
+                    return (
+                      <button
+                        key={peer.uid}
+                        type="button"
+                        onClick={() => {
+                          setSelectedWhisperPlayerId(peer.uid);
+                          try {
+                            localStorage.setItem('last_private_chat_uid', peer.uid);
+                            localStorage.setItem('last_private_chat_name', peer.name);
+                          } catch {}
+                        }}
+                        style={{
+                          background: isActive
+                            ? 'linear-gradient(180deg, #eab308 0%, #a16207 100%)'
+                            : 'linear-gradient(180deg, rgba(20, 52, 96, 0.98) 0%, rgba(11, 32, 64, 0.98) 100%)',
+                          color: isActive ? '#ffffff' : '#e0f2fe',
+                          border: isActive ? '2.5px solid #fef08a' : '2px solid #38bdf8',
+                          borderRadius: '14px',
+                          padding: '10px 22px',
+                          fontSize: '28px',
+                          fontWeight: '900',
+                          textShadow: '0 2px 4px rgba(0, 0, 0, 0.8)',
+                          boxShadow: isActive
+                            ? '0 3px 12px rgba(234, 179, 8, 0.45)'
+                            : '0 2px 8px rgba(0, 0, 0, 0.4)',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        @{peer.name} {isActive ? '✓' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
