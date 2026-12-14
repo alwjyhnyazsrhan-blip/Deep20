@@ -130,7 +130,7 @@ export const SUBMARINE_UPGRADE_4_IMAGE = "https://raw.githubusercontent.com/alwj
 export const SUBMARINE_UPGRADE_MAX_IMAGE = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_5_red_dragon.png";
 
 const getLocalShipUrl = (lvl: number): string => {
-  const num = Number(lvl) > 0 ? Number(lvl) : 1;
+  const num = Math.round(Number(lvl)) > 0 ? Math.round(Number(lvl)) : 1;
   if (num <= 1) {
     return FISHERMAN_BOAT_IMAGE;
   }
@@ -239,8 +239,7 @@ const getLocalShipUrl = (lvl: number): string => {
   if (num >= 37) {
     return SUBMARINE_UPGRADE_MAX_IMAGE;
   }
-  const safeLvl = Math.max(1, Math.min(num, 30));
-  return `/ships/ship_${String(safeLvl).padStart(2, '0')}.webp`;
+  return FISHERMAN_BOAT_IMAGE;
 };
 
 export const getShipImageUrl = (level: number): string => {
