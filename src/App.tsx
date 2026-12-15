@@ -414,7 +414,12 @@ export default function App() {
 
   // --- Authentication State ---
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
-    return Boolean(auth.currentUser);
+    try {
+      if (auth.currentUser) return true;
+      return localStorage.getItem('kod_is_logged_in') === 'true';
+    } catch {
+      return Boolean(auth.currentUser);
+    }
   });
   const [currentUser, setCurrentUser] = useState<any>(() => auth.currentUser);
 
@@ -6588,10 +6593,16 @@ export default function App() {
       clearTimeout(quickTimer);
       if (user) {
         setCurrentUser(user);
+        try {
+          localStorage.setItem('kod_is_logged_in', 'true');
+        } catch {}
         await loadAndSubscribeUserDocRef.current?.(user);
       } else {
         setCurrentUser(null);
         setIsLoggedIn(false);
+        try {
+          localStorage.removeItem('kod_is_logged_in');
+        } catch {}
         isLoadedFromFirebase.current = false;
         activeAuthUidRef.current = null;
         setUserDocReadyUid(null);
@@ -9782,6 +9793,9 @@ export default function App() {
     setShowHarborLoading(true);
     setHarborSceneMounted(false);
     setIsLoggedIn(true);
+    try {
+      localStorage.setItem('kod_is_logged_in', 'true');
+    } catch {}
 
     if (authUser) {
       await registerNewUserSession(authUser.uid);

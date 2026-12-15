@@ -147,7 +147,7 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
     let fadeTimer: number | null = null;
     let lastTime = performance.now();
 
-    const MIN_SCENE_SWEEP_MS = 1400; // Smooth cinematic sweep before entering main scene
+    const MIN_SCENE_SWEEP_MS = 1470; // 5% slower cinematic sweep before entering main scene
     const MAX_FORCE_COMPLETE_MS = 4500;
 
     const tick = (now: number) => {
