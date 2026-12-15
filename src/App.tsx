@@ -13983,7 +13983,22 @@ export default function App() {
     );
   }
 
-  if (!loadingFirebase && !isLoggedIn) {
+  if (loadingFirebase && !isLoggedIn) {
+    return (
+      <>
+        {renderGlobalToastOverlay()}
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: '#040914',
+          }}
+        />
+      </>
+    );
+  }
+
+  if (!isLoggedIn) {
     const handleSelectAccount = (name: string, email: string) => {
       let selectedAvatar = '⚓';
       if (email.toLowerCase().includes('neyaz')) {
@@ -14035,8 +14050,8 @@ export default function App() {
     }
   }
 
-  const isPreEntryLoading = loadingFirebase || showHarborLoading;
-  const shouldMountMainScene = !loadingFirebase && (!showHarborLoading || harborSceneMounted);
+  const isPreEntryLoading = isLoggedIn && showHarborLoading;
+  const shouldMountMainScene = isLoggedIn && !loadingFirebase && (!showHarborLoading || harborSceneMounted);
 
   return (
     <>
@@ -25308,7 +25323,7 @@ export default function App() {
       {isPreEntryLoading && (
         <HarborLoadingScreen
           mode={loadingFirebase ? 'boot' : 'scene'}
-          backgroundUrl={getHarborBackgroundUrl(bgTheme)}
+          backgroundUrl="/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.jpg"
           assetUrls={harborPreloadAssets}
           isSceneReady={!loadingFirebase && (!currentUser || userDocReadyUid === currentUser.uid)}
           onPreReveal={() => setHarborSceneMounted(true)}

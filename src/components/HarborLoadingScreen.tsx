@@ -59,7 +59,7 @@ const preloadImage = (url: string): Promise<void> =>
 
 export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
   mode = 'scene',
-  backgroundUrl = '/backgrounds/harbor_main.webp',
+  backgroundUrl = '/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.jpg',
   assetUrls = [],
   isSceneReady = true,
   initialProgress = 0,
@@ -471,9 +471,8 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
           position: absolute;
           inset: 0;
           background-size: cover;
-          background-position: center bottom;
+          background-position: center center;
           background-repeat: no-repeat;
-          filter: brightness(0.92) contrast(1.04);
           z-index: 0;
         }
 
