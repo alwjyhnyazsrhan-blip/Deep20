@@ -7646,6 +7646,25 @@ export default function App() {
     const mountTime = Date.now() - 4000;
     const seenGlobalNotifs = new Set<string>();
 
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+
+    const triggerBrowserPushNotification = (title: string, body: string) => {
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      if (Notification.permission === 'granted' && document.hidden) {
+        try {
+          new Notification(title, {
+            body,
+            icon: '/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.jpg',
+            tag: 'kingdom-attack-alert',
+          });
+        } catch (e) {
+          console.debug('Browser notification push failed:', e);
+        }
+      }
+    };
+
     const handleGlobalNotifEvent = (ev: Record<string, any> | null) => {
       if (!ev || ev.type !== 'GLOBAL_NOTIFICATION') return;
       if (seenGlobalNotifs.has(ev.id)) return;
@@ -7667,6 +7686,7 @@ export default function App() {
           ...data,
           id: ev.id
         });
+        triggerBrowserPushNotification(title, message);
       }
     };
 
