@@ -409,12 +409,12 @@ export default function RegisterScreen({
       <div
         style={{
           position: 'relative',
-          width: 'min(92vw, 880px)',
+          width: 'min(94vw, 960px)',
           margin: 'auto',
           background: 'linear-gradient(180deg, rgba(7, 14, 29, 0.96) 0%, rgba(4, 9, 20, 0.98) 100%)',
           border: '2px solid rgba(217, 152, 42, 0.44)',
-          borderRadius: '36px',
-          padding: '48px 48px 46px',
+          borderRadius: '38px',
+          padding: '54px 54px 50px',
           boxSizing: 'border-box',
           boxShadow:
             '0 32px 80px rgba(0, 0, 0, 0.85), 0 0 60px rgba(6, 182, 212, 0.08), inset 0 1px 0 rgba(254, 240, 138, 0.12)',
