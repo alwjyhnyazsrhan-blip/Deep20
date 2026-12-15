@@ -71,3 +71,12 @@ button, [role="button"] {
 .animate-spin-slow {
   animation: spin 12s linear infinite;
 }
+
+#chat-message-input::placeholder,
+.chat-dm-textarea::placeholder {
+  color: #93c5fd;
+  -webkit-text-fill-color: #93c5fd;
+  opacity: 0.92;
+  font-weight: 800;
+}
+

@@ -25232,6 +25232,7 @@ export default function App() {
               }}
             >
               <textarea
+                className="chat-dm-textarea"
                 autoFocus
                 rows={4}
                 placeholder={`اكتب رسالتك الخاصة إلى @${directMessageTarget.name}...`}
@@ -25240,14 +25241,17 @@ export default function App() {
                 dir="rtl"
                 style={{
                   width: '100%',
-                  background: '#04142b',
-                  border: '2px solid #38bdf8',
+                  background: '#0b2952',
+                  border: '2.5px solid #38bdf8',
                   borderRadius: '14px',
-                  padding: '14px 16px',
+                  padding: '16px 18px',
                   color: '#ffffff',
+                  WebkitTextFillColor: '#ffffff',
+                  caretColor: '#fde047',
                   fontFamily: 'inherit',
-                  fontSize: '20px',
-                  fontWeight: 700,
+                  fontSize: '32px',
+                  lineHeight: 1.45,
+                  fontWeight: 900,
                   outline: 'none',
                   resize: 'none',
                   boxSizing: 'border-box',

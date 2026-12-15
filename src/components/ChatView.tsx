@@ -1975,6 +1975,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             }}
           >
             <input
+              id="chat-message-input"
               ref={chatInputRef}
               type="text"
               enterKeyHint="send"
@@ -2007,18 +2008,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
               style={{
                 flex: 1,
                 minWidth: 0,
-                height: '102px',
-                background: 'linear-gradient(180deg, #041730 0%, #031024 100%)',
-                border: isInputFocused ? '2px solid #38bdf8' : '1.5px solid #2574c7',
-                borderRadius: '10px',
-                padding: '0 22px',
+                height: '106px',
+                background: 'linear-gradient(180deg, #0b2952 0%, #071d3d 100%)',
+                border: isInputFocused ? '3px solid #fde047' : '2px solid #38bdf8',
+                borderRadius: '12px',
+                padding: '0 24px',
                 color: '#ffffff',
+                WebkitTextFillColor: '#ffffff',
+                caretColor: '#fde047',
                 fontFamily: "'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif",
-                fontSize: '28px',
-                lineHeight: '1.4',
-                fontWeight: '700',
+                fontSize: '42px',
+                lineHeight: '1.3',
+                fontWeight: '900',
+                textShadow: '0 1px 3px rgba(0, 0, 0, 0.7)',
                 outline: 'none',
-                boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.6)',
+                boxShadow: isInputFocused
+                  ? 'inset 0 2px 10px rgba(0,0,0,0.55), 0 0 14px rgba(253, 224, 71, 0.35)'
+                  : 'inset 0 2px 8px rgba(0,0,0,0.55)',
                 boxSizing: 'border-box',
                 userSelect: 'text',
                 WebkitUserSelect: 'text',
@@ -2031,8 +2037,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               disabled={!chatInput.trim()}
               title="إرسال"
               style={{
-                width: '76px',
-                height: '102px',
+                width: '78px',
+                height: '106px',
                 borderRadius: '12px',
                 background: 'linear-gradient(180deg, #fde047 0%, #eab308 55%, #b45309 100%)',
                 border: '2px solid #fef08a',
