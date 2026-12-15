@@ -6805,7 +6805,7 @@ export default function App() {
 
     saveTimeoutRef.current = setTimeout(() => {
       saveData();
-    }, 1500);
+    }, 400);
 
     return () => {
       if (saveTimeoutRef.current) {
