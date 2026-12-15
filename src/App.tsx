@@ -128,6 +128,7 @@ import { ShipStatusBars } from './components/ShipStatusBars';
 import TopBarHud from './components/TopBarHud';
 import ProfileAvatarModal, { isImageAvatarValue } from './components/ProfileAvatarModal';
 import RealisticBurnEffect from './components/RealisticBurnEffect';
+import HarborInfernoOverlay from './components/HarborInfernoOverlay';
 import { TribeMonsterHarborBattle } from './components/TribeMonsterHarborBattle';
 import tribeMonsterIconImg from './assets/images/tribe_monster_icon_1796481600139.jpg';
 
@@ -15254,43 +15255,30 @@ export default function App() {
       <div id="harbor-viewport">
         <div 
           id="map-canvas" 
-          style={(() => {
-            const shakeStyle = isOwnHarborShaking ? { animation: 'shake-viewport-extreme 0.65s ease-out infinite' } : {};
-            return {
-              ...shakeStyle,
+          style={isOwnHarborShaking ? { animation: 'shake-viewport-extreme 0.65s ease-out infinite' } : undefined}
+        >
+          {/* Dedicated harbor background image layer so burned sea/backdrop color grading never affects ships or UI */}
+          <div
+            data-harbor-bg="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
               backgroundImage: `url('${getHarborBackgroundUrl(bgTheme)}')`,
               backgroundSize: '100% 100%',
               backgroundPosition: 'center',
-              backgroundRepeat: 'no-repeat'
-            };
-          })()}
-        >
-          {/* Apocalyptic Dark Fire & Smoke Atmosphere for Destroyed Port */}
+              backgroundRepeat: 'no-repeat',
+              zIndex: 0,
+              pointerEvents: 'none',
+              filter: portDestroyed
+                ? 'brightness(0.56) contrast(1.26) saturate(0.38) sepia(0.58) hue-rotate(-34deg)'
+                : 'none',
+              transition: 'filter 0.8s ease',
+            }}
+          />
+
+          {/* Photorealistic Harbor-Wide Inferno: Shoreline Blazes, Billowing Smoke, Water Fire Reflections, Embers & Ash */}
           {portDestroyed && (
-            <>
-              <div 
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'radial-gradient(ellipse at center, rgba(239, 68, 68, 0.28) 0%, rgba(40, 15, 5, 0.65) 70%, rgba(15, 5, 0, 0.9) 100%)',
-                  pointerEvents: 'none',
-                  zIndex: 5,
-                  mixBlendMode: 'multiply'
-                }}
-              />
-              <div 
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: '50%',
-                  background: 'linear-gradient(to bottom, rgba(185, 28, 28, 0.45) 0%, rgba(239, 68, 68, 0.15) 70%, transparent 100%)',
-                  pointerEvents: 'none',
-                  zIndex: 6
-                }}
-              />
-            </>
+            <HarborInfernoOverlay bgTheme={bgTheme} lowGraphics={lowGraphics || powerSaver} />
           )}
 
           {bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
@@ -15330,7 +15318,10 @@ export default function App() {
                 zIndex: 2,
                 pointerEvents: 'none',
                 opacity: isBgVideoReady ? 1 : 0,
-                transition: 'opacity 0.25s ease',
+                filter: portDestroyed
+                  ? 'brightness(0.56) contrast(1.26) saturate(0.38) sepia(0.58) hue-rotate(-34deg)'
+                  : 'none',
+                transition: 'opacity 0.25s ease, filter 0.8s ease',
                 transform: 'translateZ(0)',
                 willChange: 'transform',
               }}
@@ -15469,7 +15460,7 @@ export default function App() {
                   flexShrink: 0,
                   position: 'relative',
                   filter: portDestroyed
-                    ? 'brightness(1.06) contrast(1.12) saturate(1.12) drop-shadow(0 0 18px rgba(249, 115, 22, 0.78))'
+                    ? 'brightness(0.76) contrast(1.24) saturate(0.86) sepia(0.16) drop-shadow(0 0 22px rgba(249, 115, 22, 0.78))'
                     : 'drop-shadow(0 14px 22px rgba(0,0,0,0.65))',
                   transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
                   backfaceVisibility: 'hidden',
@@ -15502,7 +15493,7 @@ export default function App() {
 
                   {/* Realistic fire, smoke and scorch rising from burned fish house */}
                   {portDestroyed && (
-                    <RealisticBurnEffect variant="building" seed="own-fish-house" />
+                    <RealisticBurnEffect variant="building" seed="own-fish-house" intensity={1.25} />
                   )}
                 </div>
               </div>
@@ -15580,7 +15571,7 @@ export default function App() {
                   flexShrink: 0,
                   position: 'relative',
                   filter: portDestroyed
-                    ? 'brightness(1.06) contrast(1.12) saturate(1.12) drop-shadow(0 0 18px rgba(249, 115, 22, 0.78))'
+                    ? 'brightness(0.76) contrast(1.24) saturate(0.86) sepia(0.16) drop-shadow(0 0 22px rgba(249, 115, 22, 0.78))'
                     : 'drop-shadow(0 12px 20px rgba(0,0,0,0.5))',
                   transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
                   backfaceVisibility: 'hidden',
@@ -15616,7 +15607,7 @@ export default function App() {
 
                   {/* Realistic fire, smoke and scorch rising from burned ship tower */}
                   {portDestroyed && (
-                    <RealisticBurnEffect variant="building" seed="own-ship-tower" />
+                    <RealisticBurnEffect variant="building" seed="own-ship-tower" intensity={1.25} />
                   )}
                 </div>
               </div>
@@ -19518,6 +19509,10 @@ export default function App() {
                   objectFit: 'cover',
                   zIndex: 1,
                   pointerEvents: 'none',
+                  filter: inspectedPlayer.portDestroyed
+                    ? 'brightness(0.56) contrast(1.26) saturate(0.38) sepia(0.58) hue-rotate(-34deg)'
+                    : 'none',
+                  transition: 'filter 0.8s ease',
                   transform: 'translateZ(0)',
                   willChange: 'transform',
                 }}
@@ -19538,23 +19533,33 @@ export default function App() {
                 backgroundPosition: 'center bottom',
                 backgroundRepeat: 'no-repeat',
                 zIndex: 0,
-                pointerEvents: 'none'
+                pointerEvents: 'none',
+                filter: inspectedPlayer.portDestroyed
+                  ? 'brightness(0.56) contrast(1.26) saturate(0.38) sepia(0.58) hue-rotate(-34deg)'
+                  : 'none',
+                transition: 'filter 0.8s ease',
               }} 
             />
 
-            {/* Ambient water tint / burned fire-smoke atmosphere layer */}
+            {/* Ambient water tint layer */}
             <div 
               data-harbor-bg="true"
               style={{
                 position: 'absolute',
                 inset: 0,
                 zIndex: 3,
-                background: inspectedPlayer.portDestroyed
-                  ? 'radial-gradient(ellipse at center, rgba(239, 68, 68, 0.25) 0%, rgba(40, 15, 5, 0.62) 70%, rgba(15, 5, 0, 0.85) 100%)'
-                  : 'rgba(2, 35, 64, 0.15)',
+                background: inspectedPlayer.portDestroyed ? 'rgba(14, 10, 8, 0.16)' : 'rgba(2, 35, 64, 0.15)',
                 pointerEvents: 'none'
               }} 
             />
+
+            {/* Photorealistic Harbor-Wide Inferno for Destroyed Visited Harbor */}
+            {inspectedPlayer.portDestroyed && (
+              <HarborInfernoOverlay
+                bgTheme={inspectedPlayer.bgTheme}
+                lowGraphics={lowGraphics || powerSaver}
+              />
+            )}
 
             {/* Real-time particles overlay for visited port combat & destruction */}
             <div style={{ position: 'absolute', inset: 0, zIndex: (isAtomicBombActive || showSmallRocketExplosion || showMediumRocketExplosion || showLargeRocketExplosion) ? 9999 : 4, pointerEvents: 'none' }}>
@@ -19621,7 +19626,7 @@ export default function App() {
                 flexShrink: 0,
                 position: 'relative',
                 filter: inspectedPlayer.portDestroyed 
-                  ? 'brightness(1.06) contrast(1.12) saturate(1.12) drop-shadow(0 0 16px rgba(249,115,22,0.78))'
+                  ? 'brightness(0.76) contrast(1.24) saturate(0.86) sepia(0.16) drop-shadow(0 0 20px rgba(249,115,22,0.78))'
                   : 'drop-shadow(0 14px 22px rgba(0,0,0,0.65))',
                 transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
                 display: 'flex',
@@ -19649,7 +19654,7 @@ export default function App() {
                 />
 
                 {inspectedPlayer.portDestroyed && (
-                  <RealisticBurnEffect variant="building" seed={`visited-fish-${inspectedPlayer.userId || 'p'}`} />
+                  <RealisticBurnEffect variant="building" seed={`visited-fish-${inspectedPlayer.userId || 'p'}`} intensity={1.25} />
                 )}
               </div>
             </div>
@@ -19723,7 +19728,7 @@ export default function App() {
                 flexShrink: 0,
                 position: 'relative',
                 filter: inspectedPlayer.portDestroyed
-                  ? 'brightness(1.06) contrast(1.12) saturate(1.12) drop-shadow(0 0 16px rgba(249,115,22,0.78))'
+                  ? 'brightness(0.76) contrast(1.24) saturate(0.86) sepia(0.16) drop-shadow(0 0 20px rgba(249,115,22,0.78))'
                   : 'drop-shadow(0 12px 20px rgba(0,0,0,0.5))',
                 transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
                 display: 'flex',
@@ -19750,7 +19755,7 @@ export default function App() {
                 />
 
                 {inspectedPlayer.portDestroyed && (
-                  <RealisticBurnEffect variant="building" seed={`visited-tower-${inspectedPlayer.userId || 'p'}`} />
+                  <RealisticBurnEffect variant="building" seed={`visited-tower-${inspectedPlayer.userId || 'p'}`} intensity={1.25} />
                 )}
               </div>
             </div>

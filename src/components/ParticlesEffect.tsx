@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
+import { getFireNoiseSprites } from '../utils/fireNoiseSprites';
 
 export interface ParticlesEffectProps {
-  // Option to auto-emit harbor damage if active
+  // Preserved prop for API compatibility (continuous harbor inferno is rendered by HarborInfernoOverlay)
   portDestroyed?: boolean;
 }
 
@@ -17,10 +18,13 @@ interface Particle {
   gravity: number;
   life: number;
   maxLife: number;
+  rot: number;
+  vr: number;
+  spriteIdx: number;
   type: 'fire' | 'smoke' | 'spark' | 'water' | 'gold';
 }
 
-export default function ParticlesEffect({ portDestroyed }: ParticlesEffectProps) {
+export default function ParticlesEffect({ portDestroyed: _portDestroyed }: ParticlesEffectProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<Particle[]>([]);
   const animationRef = useRef<number | null>(null);
@@ -56,6 +60,8 @@ export default function ParticlesEffect({ portDestroyed }: ParticlesEffectProps)
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const sprites = getFireNoiseSprites();
+
     const render = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -66,13 +72,16 @@ export default function ParticlesEffect({ portDestroyed }: ParticlesEffectProps)
         p.x += p.vx;
         p.y += p.vy;
         p.vy += p.gravity;
+        p.rot += p.vr;
         p.life -= 1;
 
         if (p.type === 'smoke') {
-          p.size += 0.2;
-          p.alpha = Math.max(0, p.life / p.maxLife);
+          p.size += 0.45;
+          p.vx *= 0.985;
+          p.alpha = Math.max(0, (p.life / p.maxLife) * 0.78);
         } else if (p.type === 'fire') {
-          p.size = Math.max(0.1, p.size * 0.96);
+          p.size = Math.max(0.1, p.size * 0.975);
+          p.vx *= 0.97;
           p.alpha = Math.max(0, p.life / p.maxLife);
         } else {
           p.alpha = Math.max(0, p.life / p.maxLife);
@@ -87,19 +96,40 @@ export default function ParticlesEffect({ portDestroyed }: ParticlesEffectProps)
         ctx.globalAlpha = p.alpha;
 
         if (p.type === 'fire') {
-          ctx.shadowBlur = 10;
-          ctx.shadowColor = p.color;
-          ctx.fillStyle = p.color;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          const drawSz = p.size * 3.1;
+          ctx.drawImage(
+            sprites.flameWisp[p.spriteIdx % sprites.flameWisp.length],
+            -drawSz * 0.5,
+            -drawSz * 0.5,
+            drawSz,
+            drawSz
+          );
+        } else if (p.type === 'smoke') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          const drawSz = p.size * 3.0;
+          ctx.drawImage(
+            sprites.smokeDark[p.spriteIdx % sprites.smokeDark.length],
+            -drawSz * 0.5,
+            -drawSz * 0.5,
+            drawSz,
+            drawSz
+          );
         } else if (p.type === 'spark') {
+          ctx.globalCompositeOperation = 'lighter';
           ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.size;
+          ctx.lineWidth = Math.max(1, p.size * 0.85);
+          ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
-          ctx.lineTo(p.x - p.vx * 1.5, p.y - p.vy * 1.5);
+          ctx.lineTo(p.x - p.vx * 2.2, p.y - p.vy * 2.2);
           ctx.stroke();
+
+          const glowSz = p.size * 4.2;
+          ctx.drawImage(sprites.emberGlow, p.x - glowSz * 0.5, p.y - glowSz * 0.5, glowSz, glowSz);
         } else if (p.type === 'gold') {
           ctx.shadowBlur = 8;
           ctx.shadowColor = '#fbbf24';
@@ -150,89 +180,100 @@ export default function ParticlesEffect({ portDestroyed }: ParticlesEffectProps)
           y: py,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed - (1 + Math.random() * 2),
-          size: 1 + Math.random() * 3,
-          color: Math.random() > 0.4 ? '#fbbf24' : '#ffffff',
+          size: 1 + Math.random() * 2.8,
+          color: Math.random() > 0.4 ? '#fde68a' : '#ffffff',
           alpha: 1,
           decay: 0.02,
-          gravity: 0.15,
-          life: 20 + Math.random() * 25,
-          maxLife: 45,
-          type: 'spark'
+          gravity: 0.14,
+          life: 22 + Math.random() * 26,
+          maxLife: 48,
+          rot: 0,
+          vr: 0,
+          spriteIdx: i,
+          type: 'spark',
         });
       }
 
       for (let i = 0; i < actualCount * 0.5; i++) {
         const angle = Math.random() * Math.PI * 2;
-        const speed = 0.5 + Math.random() * 4;
-        const colors = ['#ef4444', '#f97316', '#facc15', '#ffffff'];
-        const color = colors[Math.floor(Math.random() * colors.length)];
+        const speed = 0.5 + Math.random() * 3.8;
         particles.push({
-          x: px + (Math.random() - 0.5) * 15,
-          y: py + (Math.random() - 0.5) * 15,
+          x: px + (Math.random() - 0.5) * 18,
+          y: py + (Math.random() - 0.5) * 18,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 1,
-          size: 6 + Math.random() * 10,
-          color,
+          vy: Math.sin(angle) * speed - 1.2,
+          size: 10 + Math.random() * 14,
+          color: '#f97316',
           alpha: 1,
           decay: 0.03,
-          gravity: -0.05,
-          life: 15 + Math.random() * 18,
-          maxLife: 33,
-          type: 'fire'
+          gravity: -0.06,
+          life: 18 + Math.random() * 20,
+          maxLife: 38,
+          rot: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 0.06,
+          spriteIdx: Math.floor(Math.random() * 3),
+          type: 'fire',
         });
       }
 
       for (let i = 0; i < actualCount * 0.4; i++) {
         const angle = Math.random() * Math.PI * 2;
-        const speed = 0.2 + Math.random() * 2;
-        const shade = 40 + Math.floor(Math.random() * 60);
-        const color = `rgb(${shade}, ${shade}, ${shade})`;
+        const speed = 0.2 + Math.random() * 2.2;
         particles.push({
-          x: px + (Math.random() - 0.5) * 20,
+          x: px + (Math.random() - 0.5) * 24,
           y: py + (Math.random() - 0.5) * 20,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 0.8,
-          size: 10 + Math.random() * 14,
-          color,
+          vy: Math.sin(angle) * speed - 0.9,
+          size: 14 + Math.random() * 18,
+          color: '#262322',
           alpha: 0.8,
           decay: 0.01,
-          gravity: -0.08,
-          life: 25 + Math.random() * 35,
-          maxLife: 60,
-          type: 'smoke'
+          gravity: -0.06,
+          life: 32 + Math.random() * 38,
+          maxLife: 70,
+          rot: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 0.03,
+          spriteIdx: Math.floor(Math.random() * 3),
+          type: 'smoke',
         });
       }
     } else if (type === 'fire-ember') {
       for (let i = 0; i < count; i++) {
         particles.push({
-          x: px + (Math.random() - 0.5) * 40,
+          x: px + (Math.random() - 0.5) * 32,
           y: py + (Math.random() - 0.5) * 10,
-          vx: (Math.random() - 0.5) * 1.5,
-          vy: -1.5 - Math.random() * 2,
-          size: 4 + Math.random() * 6,
-          color: Math.random() > 0.5 ? '#f97316' : '#ef4444',
+          vx: (Math.random() - 0.5) * 1.4,
+          vy: -1.6 - Math.random() * 1.8,
+          size: 7 + Math.random() * 9,
+          color: '#f97316',
           alpha: 0.9,
           decay: 0.02,
           gravity: -0.03,
-          life: 20 + Math.random() * 20,
-          maxLife: 40,
-          type: 'fire'
+          life: 20 + Math.random() * 18,
+          maxLife: 38,
+          rot: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 0.04,
+          spriteIdx: Math.floor(Math.random() * 3),
+          type: 'fire',
         });
 
-        if (Math.random() > 0.65) {
+        if (Math.random() > 0.55) {
           particles.push({
-            x: px + (Math.random() - 0.5) * 45,
+            x: px + (Math.random() - 0.5) * 36,
             y: py - 10,
-            vx: (Math.random() - 0.5) * 1,
-            vy: -0.8 - Math.random() * 1,
-            size: 8 + Math.random() * 10,
-            color: 'rgba(70, 65, 60, 0.5)',
-            alpha: 0.5,
+            vx: (Math.random() - 0.5) * 0.9,
+            vy: -0.9 - Math.random() * 1.1,
+            size: 12 + Math.random() * 14,
+            color: '#2a2624',
+            alpha: 0.6,
             decay: 0.01,
-            gravity: -0.05,
-            life: 25 + Math.random() * 25,
-            maxLife: 50,
-            type: 'smoke'
+            gravity: -0.04,
+            life: 28 + Math.random() * 28,
+            maxLife: 56,
+            rot: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 0.02,
+            spriteIdx: Math.floor(Math.random() * 3),
+            type: 'smoke',
           });
         }
       }
@@ -253,7 +294,10 @@ export default function ParticlesEffect({ portDestroyed }: ParticlesEffectProps)
           gravity: 0.18,
           life: 22 + Math.random() * 18,
           maxLife: 40,
-          type: 'water'
+          rot: 0,
+          vr: 0,
+          spriteIdx: 0,
+          type: 'water',
         });
       }
     } else if (type === 'gold-gain') {
@@ -272,7 +316,10 @@ export default function ParticlesEffect({ portDestroyed }: ParticlesEffectProps)
           gravity: 0.12,
           life: 25 + Math.random() * 20,
           maxLife: 45,
-          type: 'gold'
+          rot: 0,
+          vr: 0,
+          spriteIdx: 0,
+          type: 'gold',
         });
       }
     }
@@ -291,25 +338,6 @@ export default function ParticlesEffect({ portDestroyed }: ParticlesEffectProps)
       window.removeEventListener('spawn-pirate-particles', handleSpawnRequest);
     };
   }, []);
-
-  // Continuous effect if the port is destroyed
-  useEffect(() => {
-    if (!portDestroyed) return;
-
-    const interval = setInterval(() => {
-      const locations = [
-        { x: 12, y: 35 },
-        { x: 74, y: 22 },
-        { x: 45, y: 48 },
-        { x: 50, y: 55 },
-        { x: 30, y: 42 }
-      ];
-      const loc = locations[Math.floor(Math.random() * locations.length)];
-      spawnExplosion(loc.x, loc.y, 2, 'fire-ember');
-    }, 1200);
-
-    return () => clearInterval(interval);
-  }, [portDestroyed]);
 
   return (
     <canvas
