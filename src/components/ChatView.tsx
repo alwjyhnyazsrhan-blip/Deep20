@@ -1481,24 +1481,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '12px',
+                    gap: '16px',
                     width: '100%',
                     direction: 'ltr', // Avatar on Left, Right-aligned RTL content on Right
                     background: msg.status === 'failed'
                       ? 'linear-gradient(180deg, rgba(84, 16, 24, 0.96) 0%, rgba(44, 8, 14, 0.98) 100%)'
                       : isGoldCard
-                      ? 'linear-gradient(180deg, rgba(16, 46, 84, 0.96) 0%, rgba(8, 26, 52, 0.98) 100%)'
-                      : 'linear-gradient(180deg, rgba(10, 34, 68, 0.96) 0%, rgba(5, 20, 44, 0.98) 100%)',
+                      ? 'linear-gradient(180deg, rgba(16, 46, 84, 0.97) 0%, rgba(8, 26, 52, 0.99) 100%)'
+                      : 'linear-gradient(180deg, rgba(10, 34, 68, 0.97) 0%, rgba(5, 20, 44, 0.99) 100%)',
                     border: msg.status === 'failed'
-                      ? '1.8px solid #ef4444'
+                      ? '2px solid #ef4444'
                       : isGoldCard
-                      ? '1.8px solid #eab308'
-                      : '1.5px solid #2367b5',
-                    borderRadius: '14px',
-                    padding: '8px 16px 8px 10px',
+                      ? '2px solid #eab308'
+                      : '2px solid #2b8be6',
+                    borderRadius: '16px',
+                    padding: '14px 20px 14px 14px',
                     boxShadow: isGoldCard
-                      ? '0 2px 12px rgba(0, 0, 0, 0.45), inset 0 0 12px rgba(234, 179, 8, 0.14)'
-                      : '0 2px 10px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(147, 197, 253, 0.1)',
+                      ? '0 3px 14px rgba(0, 0, 0, 0.5), inset 0 0 12px rgba(234, 179, 8, 0.16)'
+                      : '0 3px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(147, 197, 253, 0.14)',
                     boxSizing: 'border-box',
                   }}
                 >
@@ -1506,22 +1506,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div
                     style={{
                       position: 'relative',
-                      width: '72px',
-                      height: '72px',
+                      width: '84px',
+                      height: '84px',
                       flexShrink: 0,
                     }}
                   >
                     <div
                       style={{
-                        width: '72px',
-                        height: '72px',
+                        width: '84px',
+                        height: '84px',
                         borderRadius: '50%',
-                        border: isGoldCard ? '2.5px solid #facc15' : '2.5px solid #38bdf8',
+                        border: isGoldCard ? '3px solid #facc15' : '3px solid #38bdf8',
                         overflow: 'hidden',
                         background: '#031728',
                         boxShadow: isGoldCard
-                          ? '0 0 10px rgba(250, 204, 21, 0.5)'
-                          : '0 0 10px rgba(56, 189, 248, 0.45)',
+                          ? '0 0 12px rgba(250, 204, 21, 0.55)'
+                          : '0 0 12px rgba(56, 189, 248, 0.5)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -1544,16 +1544,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <div
                         style={{
                           position: 'absolute',
-                          bottom: '-4px',
+                          bottom: '-5px',
                           left: '50%',
                           transform: 'translateX(-50%)',
-                          minWidth: '32px',
-                          height: '24px',
-                          padding: '0 7px',
+                          minWidth: '38px',
+                          height: '28px',
+                          padding: '0 8px',
                           background: 'linear-gradient(180deg, #0b3366 0%, #04152e 100%)',
-                          border: isGoldCard ? '1.5px solid #facc15' : '1.5px solid #38bdf8',
+                          border: isGoldCard ? '2px solid #facc15' : '2px solid #38bdf8',
                           borderRadius: '9999px',
-                          boxShadow: '0 2px 6px rgba(0, 0, 0, 0.75)',
+                          boxShadow: '0 2px 6px rgba(0, 0, 0, 0.8)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -1563,7 +1563,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       >
                         <span
                           style={{
-                            fontSize: '16px',
+                            fontSize: '20px',
                             fontWeight: '900',
                             color: '#ffffff',
                             lineHeight: 1,
@@ -1585,7 +1585,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       textAlign: 'right',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '3px',
+                      gap: '6px',
                     }}
                   >
                     {/* Sender Name + VIP Badge */}
@@ -1595,16 +1595,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'flex-start',
-                          gap: '8px',
+                          gap: '10px',
                           flexWrap: 'wrap',
                         }}
                       >
                         <span
                           style={{
-                            fontSize: '23px',
+                            fontSize: '30px',
                             fontWeight: '900',
-                            color: (isGoldCard || details.isVip) ? '#facc15' : '#f8fafc',
-                            textShadow: '0 1px 2px rgba(0, 0, 0, 0.75)',
+                            color: (isGoldCard || details.isVip) ? '#fde047' : '#f8fafc',
+                            textShadow: '0 2px 4px rgba(0, 0, 0, 0.85)',
                           }}
                         >
                           {msg.sender}
@@ -1615,12 +1615,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             style={{
                               background: 'linear-gradient(180deg, #fde047 0%, #d97706 100%)',
                               color: '#1e1002',
-                              fontSize: '15px',
+                              fontSize: '20px',
                               fontWeight: '900',
-                              padding: '2px 8px',
-                              borderRadius: '5px',
+                              padding: '3px 10px',
+                              borderRadius: '6px',
                               lineHeight: 1.2,
-                              border: '1px solid #fef08a',
+                              border: '1.5px solid #fef08a',
                               boxShadow: '0 1px 4px rgba(0,0,0,0.45)',
                             }}
                           >
@@ -1631,13 +1631,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         {activeTab === 'private' && isMe && msg.recipientName && (
                           <span
                             style={{
-                              fontSize: '16px',
-                              fontWeight: '800',
-                              color: '#7dd3fc',
-                              background: 'rgba(14, 116, 144, 0.35)',
-                              border: '1px solid rgba(56, 189, 248, 0.45)',
-                              borderRadius: '6px',
-                              padding: '1px 8px',
+                              fontSize: '22px',
+                              fontWeight: '900',
+                              color: '#bae6fd',
+                              background: 'rgba(14, 116, 144, 0.45)',
+                              border: '1.5px solid rgba(56, 189, 248, 0.65)',
+                              borderRadius: '8px',
+                              padding: '3px 12px',
                             }}
                           >
                             إلى @{msg.recipientName}
@@ -1661,12 +1661,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             }}
                             style={{
                               background: 'linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%)',
-                              border: '1px solid #c4b5fd',
+                              border: '1.5px solid #c4b5fd',
                               color: '#ffffff',
-                              fontSize: '15px',
+                              fontSize: '22px',
                               fontWeight: '900',
-                              padding: '2px 10px',
-                              borderRadius: '7px',
+                              padding: '4px 14px',
+                              borderRadius: '9px',
                               cursor: 'pointer',
                               fontFamily: 'inherit',
                             }}
@@ -1680,14 +1680,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     {/* Message Body Text */}
                     <div
                       style={{
-                        fontSize: '25px',
-                        fontWeight: '700',
+                        fontSize: '38px',
+                        fontWeight: '900',
                         color: '#ffffff',
-                        lineHeight: '1.45',
+                        lineHeight: '1.4',
                         wordBreak: 'break-word',
                         textAlign: 'right',
                         whiteSpace: 'pre-line',
-                        textShadow: '0 1px 2px rgba(0, 0, 0, 0.7)',
+                        textShadow: '0 2px 4px rgba(0, 0, 0, 0.85)',
                       }}
                     >
                       {msg.text}
@@ -1699,17 +1699,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         display: 'flex',
                         justifyContent: 'flex-start',
                         alignItems: 'center',
-                        gap: '10px',
+                        gap: '12px',
                         flexWrap: 'wrap',
-                        marginTop: '1px',
+                        marginTop: '2px',
                       }}
                     >
                       {msg.time && (
                         <span
                           style={{
-                            fontSize: '17px',
-                            color: '#cbd5e1',
-                            fontWeight: '700',
+                            fontSize: '22px',
+                            color: '#e2e8f0',
+                            fontWeight: '800',
                             fontVariantNumeric: 'tabular-nums',
                           }}
                         >
@@ -1717,12 +1717,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         </span>
                       )}
                       {msg.status === 'pending' && (
-                        <span style={{ fontSize: '14px', color: '#fde047', fontWeight: '700' }}>
+                        <span style={{ fontSize: '20px', color: '#fde047', fontWeight: '800' }}>
                           ⏳ جاري الإرسال...
                         </span>
                       )}
                       {msg.status === 'failed' && (
-                        <span style={{ fontSize: '14px', color: '#fca5a5', fontWeight: '800' }}>
+                        <span style={{ fontSize: '20px', color: '#fca5a5', fontWeight: '800' }}>
                           ⚠️ {msg.errorMsg || 'تعذر حفظ الرسالة في السيرفر'}
                         </span>
                       )}
