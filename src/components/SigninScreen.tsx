@@ -23,7 +23,6 @@ import {
 import { registerNewUserSession, setLoginInProgress } from '../services/sessionManager';
 import { extractEmailUsername, resolveRealUsername } from '../utils/playerIdentity';
 import { emitToast } from '../services/financialTransaction';
-import tribeMonsterIconImg from '../assets/images/tribe_monster_icon_1796481600139.jpg';
 
 interface SigninScreenProps {
   onSuccess: (name: string, email: string) => void;
@@ -32,7 +31,8 @@ interface SigninScreenProps {
 }
 
 const REMEMBER_IDENTIFIER_KEY = 'kod_remembered_login_id';
-const SAVED_AUTH_AVATAR_KEY = 'kod_auth_preview_avatar';
+const DEFAULT_LOGIN_AVATAR = '/assets/auth_login_avatar.png';
+const SAVED_LOGIN_AVATAR_KEY = 'kod_login_avatar_v2';
 
 export default function SigninScreen({
   onSuccess,
@@ -55,9 +55,9 @@ export default function SigninScreen({
   const [error, setError] = useState('');
   const [avatarPreview, setAvatarPreview] = useState<string>(() => {
     try {
-      return localStorage.getItem(SAVED_AUTH_AVATAR_KEY) || tribeMonsterIconImg;
+      return localStorage.getItem(SAVED_LOGIN_AVATAR_KEY) || DEFAULT_LOGIN_AVATAR;
     } catch {
-      return tribeMonsterIconImg;
+      return DEFAULT_LOGIN_AVATAR;
     }
   });
 
@@ -126,7 +126,7 @@ export default function SigninScreen({
       if (result) {
         setAvatarPreview(result);
         try {
-          localStorage.setItem(SAVED_AUTH_AVATAR_KEY, result);
+          localStorage.setItem(SAVED_LOGIN_AVATAR_KEY, result);
         } catch {
           // Ignore storage quota errors for large local previews
         }
@@ -543,7 +543,7 @@ export default function SigninScreen({
                 alt="شعار هامور ملوك الأعماق"
                 referrerPolicy="no-referrer"
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = tribeMonsterIconImg;
+                  (e.currentTarget as HTMLImageElement).src = DEFAULT_LOGIN_AVATAR;
                 }}
                 style={{
                   width: '100%',
@@ -564,13 +564,13 @@ export default function SigninScreen({
               aria-label="اختيار صورة رمزية"
               style={{
                 position: 'absolute',
-                left: '-2px',
-                bottom: '4px',
-                width: '56px',
-                height: '56px',
+                left: '-4px',
+                bottom: '-2px',
+                width: '62px',
+                height: '62px',
                 borderRadius: '50%',
                 background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)',
-                border: '3px solid #070e1d',
+                border: '4px solid #050a16',
                 color: '#0b0f17',
                 display: 'flex',
                 alignItems: 'center',
@@ -579,7 +579,7 @@ export default function SigninScreen({
                 boxShadow: '0 6px 16px rgba(0, 0, 0, 0.65)',
               }}
             >
-              <ImagePlus size={26} strokeWidth={2.4} />
+              <ImagePlus size={27} strokeWidth={2.4} />
             </button>
           </div>
 

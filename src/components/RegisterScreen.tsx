@@ -25,8 +25,8 @@ interface RegisterScreenProps {
   onNavigateToLanding: () => void;
 }
 
-const DEFAULT_REGISTER_AVATAR = '/assets/aistudio/IMG-20261201-WA0002_056d4b9a.jpg';
-const SAVED_AUTH_AVATAR_KEY = 'kod_auth_preview_avatar';
+const DEFAULT_REGISTER_AVATAR = '/assets/auth_register_avatar.png';
+const SAVED_REGISTER_AVATAR_KEY = 'kod_register_avatar_v2';
 
 export default function RegisterScreen({
   onSuccess,
@@ -44,7 +44,13 @@ export default function RegisterScreen({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [avatarPreview, setAvatarPreview] = useState<string>(DEFAULT_REGISTER_AVATAR);
+  const [avatarPreview, setAvatarPreview] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SAVED_REGISTER_AVATAR_KEY) || DEFAULT_REGISTER_AVATAR;
+    } catch {
+      return DEFAULT_REGISTER_AVATAR;
+    }
+  });
   const [showTermsModal, setShowTermsModal] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -57,7 +63,7 @@ export default function RegisterScreen({
       if (result) {
         setAvatarPreview(result);
         try {
-          localStorage.setItem(SAVED_AUTH_AVATAR_KEY, result);
+          localStorage.setItem(SAVED_REGISTER_AVATAR_KEY, result);
         } catch {
           // Ignore storage quota errors
         }
@@ -466,7 +472,7 @@ export default function RegisterScreen({
                 alt="شعار مملكة ملوك الأعماق"
                 referrerPolicy="no-referrer"
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = '/backgrounds/harbor_main.webp';
+                  (e.currentTarget as HTMLImageElement).src = DEFAULT_REGISTER_AVATAR;
                 }}
                 style={{
                   width: '100%',
@@ -486,13 +492,13 @@ export default function RegisterScreen({
               aria-label="اختيار صورة رمزية"
               style={{
                 position: 'absolute',
-                left: '-2px',
-                bottom: '4px',
-                width: '54px',
-                height: '54px',
+                left: '-4px',
+                bottom: '-2px',
+                width: '60px',
+                height: '60px',
                 borderRadius: '50%',
                 background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)',
-                border: '3px solid #070e1d',
+                border: '4px solid #050a16',
                 color: '#0b0f17',
                 display: 'flex',
                 alignItems: 'center',
@@ -501,7 +507,7 @@ export default function RegisterScreen({
                 boxShadow: '0 6px 16px rgba(0, 0, 0, 0.65)',
               }}
             >
-              <ImagePlus size={25} strokeWidth={2.4} />
+              <ImagePlus size={26} strokeWidth={2.4} />
             </button>
           </div>
 
