@@ -147,8 +147,8 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
     let fadeTimer: number | null = null;
     let lastTime = performance.now();
 
-    const MIN_SCENE_SWEEP_MS = 1470; // 5% slower cinematic sweep before entering main scene
-    const MAX_FORCE_COMPLETE_MS = 4500;
+    const MIN_SCENE_SWEEP_MS = 4500; // Much slower, deliberate cinematic loading speed
+    const MAX_FORCE_COMPLETE_MS = 8000;
 
     const tick = (now: number) => {
       const dt = Math.min((now - lastTime) / 1000, 0.08);
@@ -156,12 +156,10 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
       const elapsed = now - mountTimeRef.current;
 
       if (modeRef.current === 'boot') {
-        // While Firebase auth is bootstrapping, advance smoothly up to 76% waiting for scene mode
-        const bootCurve = 74 * (1 - Math.exp(-elapsed / 1600));
+        const bootCurve = 74 * (1 - Math.exp(-elapsed / 3200));
         const assetBonus = assetsRatioRef.current * 10;
         targetRef.current = Math.max(targetRef.current, Math.min(78, bootCurve + assetBonus));
       } else {
-        // Pre-entry scene loading: blend real asset progress + fonts + cloud profile readiness
         const timeGate = Math.min(1, elapsed / MIN_SCENE_SWEEP_MS);
         const rawRealProgress =
           assetsRatioRef.current * 64 +
@@ -175,15 +173,14 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
         if (canFinish) {
           targetRef.current = 100;
         } else {
-          // Never jump ahead of smooth time gate, and cap at 94% until truly ready
           const pacedTarget = Math.min(94, Math.max(timeGate * 84, rawRealProgress * (0.35 + 0.65 * timeGate)));
           targetRef.current = Math.max(targetRef.current, pacedTarget);
         }
       }
 
-      // Exponential smoothing (frame-rate independent lerp)
+      // Exponential smoothing (slower lerp factor for gentle movement)
       const diff = targetRef.current - displayRef.current;
-      const speed = targetRef.current >= 100 ? 8.5 : 5.2;
+      const speed = targetRef.current >= 100 ? 5.0 : 2.2;
       const factor = 1 - Math.exp(-dt * speed);
       displayRef.current += diff * factor;
 
