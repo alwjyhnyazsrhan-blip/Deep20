@@ -130,8 +130,6 @@ import ProfileAvatarModal, { isImageAvatarValue } from './components/ProfileAvat
 import RealisticBurnEffect from './components/RealisticBurnEffect';
 import { TribeMonsterHarborBattle } from './components/TribeMonsterHarborBattle';
 import tribeMonsterIconImg from './assets/images/tribe_monster_icon_1796481600139.jpg';
-// @ts-ignore
-import destroyedPortImg from './assets/images/destroyed_port_1784900250438.jpg';
 
 import { auth } from './firebase';
 import {
@@ -15258,15 +15256,6 @@ export default function App() {
           id="map-canvas" 
           style={(() => {
             const shakeStyle = isOwnHarborShaking ? { animation: 'shake-viewport-extreme 0.65s ease-out infinite' } : {};
-            if (portDestroyed || bgTheme === 'destroyed') {
-              return { 
-                ...shakeStyle,
-                backgroundImage: `url('${destroyedPortImg}')`,
-                backgroundSize: '100% 100%',
-                backgroundPosition: 'center',
-                backgroundRepeat: 'no-repeat'
-              };
-            }
             return {
               ...shakeStyle,
               backgroundImage: `url('${getHarborBackgroundUrl(bgTheme)}')`,
@@ -15304,7 +15293,7 @@ export default function App() {
             </>
           )}
 
-          {!portDestroyed && bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
+          {bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
             <video
               ref={videoRefA}
               src={bgVideoSrc}
@@ -19507,7 +19496,7 @@ export default function App() {
             }}
           >
             {/* Real animated water background video - served from local offline cache Blob URL */}
-            {!inspectedPlayer.portDestroyed && (!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
+            {(!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
               <video
                 src={bgVideoSrc}
                 playsInline
@@ -19535,7 +19524,7 @@ export default function App() {
               />
             )}
             
-            {/* Fallback/Main background image - shows destroyed port if visited port is destroyed */}
+            {/* Main background image */}
             <div 
               data-harbor-bg="true"
               style={{
@@ -19544,9 +19533,7 @@ export default function App() {
                 left: 0,
                 width: '100%',
                 height: '100%',
-                backgroundImage: inspectedPlayer.portDestroyed 
-                  ? `url('${destroyedPortImg}')` 
-                  : `url('${getHarborBackgroundUrl(inspectedPlayer.bgTheme)}')`,
+                backgroundImage: `url('${getHarborBackgroundUrl(inspectedPlayer.bgTheme)}')`,
                 backgroundSize: '100% 100%',
                 backgroundPosition: 'center bottom',
                 backgroundRepeat: 'no-repeat',
@@ -19555,14 +19542,16 @@ export default function App() {
               }} 
             />
 
-            {/* Ambient water tint layer */}
+            {/* Ambient water tint / burned fire-smoke atmosphere layer */}
             <div 
               data-harbor-bg="true"
               style={{
                 position: 'absolute',
                 inset: 0,
                 zIndex: 3,
-                background: inspectedPlayer.portDestroyed ? 'rgba(0,0,0,0.45)' : 'rgba(2, 35, 64, 0.15)',
+                background: inspectedPlayer.portDestroyed
+                  ? 'radial-gradient(ellipse at center, rgba(239, 68, 68, 0.25) 0%, rgba(40, 15, 5, 0.62) 70%, rgba(15, 5, 0, 0.85) 100%)'
+                  : 'rgba(2, 35, 64, 0.15)',
                 pointerEvents: 'none'
               }} 
             />
