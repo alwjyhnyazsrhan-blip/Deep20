@@ -15281,7 +15281,7 @@ export default function App() {
             <HarborInfernoOverlay bgTheme={bgTheme} lowGraphics={lowGraphics || powerSaver} />
           )}
 
-          {bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
+          {!portDestroyed && bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
             <video
               ref={videoRefA}
               src={bgVideoSrc}
@@ -19487,7 +19487,7 @@ export default function App() {
             }}
           >
             {/* Real animated water background video - served from local offline cache Blob URL */}
-            {(!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
+            {!inspectedPlayer.portDestroyed && (!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
               <video
                 src={bgVideoSrc}
                 playsInline

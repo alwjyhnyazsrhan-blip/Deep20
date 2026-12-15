@@ -308,13 +308,13 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
     let lastTime = performance.now();
 
     const drawWaterReflections = (t: number) => {
-      // A. Subtle dark soot & oil-slick patches drifting across the open sea
+      // A. Still dark soot & oil-slick patches resting on the frozen burned sea
       bCtx.save();
       bCtx.globalCompositeOperation = 'multiply';
       const slickCount = lowGraphics ? 3 : 5;
       for (let s = 0; s < slickCount; s++) {
-        const sx = W * (0.42 + s * 0.12) + Math.sin(t * 0.55 + s * 2.1) * W * 0.04;
-        const sy = H * (0.46 + (s % 3) * 0.15) + Math.cos(t * 0.4 + s * 1.7) * H * 0.015;
+        const sx = W * (0.42 + s * 0.12);
+        const sy = H * (0.46 + (s % 3) * 0.15);
         const rx = W * (0.14 + (s % 2) * 0.06);
         const ry = H * (0.045 + (s % 2) * 0.02);
         const slickGrad = bCtx.createRadialGradient(sx, sy, 2, sx, sy, rx);
@@ -328,32 +328,9 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
       }
       bCtx.restore();
 
-      // B. Shimmering fiery amber-crimson reflections dancing across the darkened sea waves
+      // B. Still-water ambient firelight reflections (flickering gently with flames, no moving waves)
       bCtx.save();
       bCtx.globalCompositeOperation = 'screen';
-
-      // Broad sea-wide horizon & mid-water fiery sky reflection ripples
-      const seaFlicker = 0.8 + 0.14 * Math.sin(t * 4.8) + 0.06 * Math.cos(t * 10.3);
-      const seaBands = lowGraphics ? 10 : 18;
-      for (let sb = 0; sb < seaBands; sb++) {
-        const frac = sb / seaBands;
-        const by = H * (0.39 + frac * 0.47);
-        const cx = W * (0.58 + Math.sin(t * 1.4 + sb * 0.9) * 0.08);
-        const bw = W * (0.28 + (1 - frac * 0.4) * 0.34) * (0.75 + 0.25 * Math.sin(t * 3.1 + sb * 1.7));
-        const bh = Math.max(1.4, (1.8 + frac * 3.2) * (W / 640));
-        const alpha = (0.18 + (1 - Math.abs(frac - 0.35)) * 0.16) * seaFlicker;
-
-        const seaGrad = bCtx.createLinearGradient(cx - bw * 0.5, by, cx + bw * 0.5, by);
-        seaGrad.addColorStop(0, 'rgba(180, 42, 14, 0)');
-        seaGrad.addColorStop(0.25, `rgba(215, 72, 18, ${alpha * 0.72})`);
-        seaGrad.addColorStop(0.5, `rgba(249, 138, 36, ${alpha})`);
-        seaGrad.addColorStop(0.75, `rgba(215, 72, 18, ${alpha * 0.72})`);
-        seaGrad.addColorStop(1, 'rgba(160, 28, 12, 0)');
-        bCtx.fillStyle = seaGrad;
-        bCtx.beginPath();
-        bCtx.ellipse(cx, by, bw * 0.5, bh, 0, 0, Math.PI * 2);
-        bCtx.fill();
-      }
 
       for (let hIdx = 0; hIdx < hotspots.length; hIdx++) {
         const hs = hotspots[hIdx];
@@ -364,56 +341,27 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
         const spanY = hs.waterReflectSpan * H;
         const maxWidth = hs.waterReflectWidth * W;
 
-        // Sync reflection brightness to live flame flicker
+        // Soft vertical flame-glow reflection synced to fire flicker on calm dead water
         const flicker =
-          0.78 +
-          0.16 * Math.sin(t * 6.4 + hIdx * 2.1) +
-          0.09 * Math.cos(t * 13.7 + hIdx * 4.3);
+          0.84 +
+          0.11 * Math.sin(t * 5.2 + hIdx * 2.1) +
+          0.05 * Math.cos(t * 11.3 + hIdx * 4.3);
 
-        // Soft warm fire wash on the water surface
         const washGrad = bCtx.createRadialGradient(
           cx,
-          startY + spanY * 0.25,
+          startY + spanY * 0.28,
           2,
           cx,
-          startY + spanY * 0.35,
+          startY + spanY * 0.36,
           Math.max(maxWidth, spanY) * 0.85
         );
-        washGrad.addColorStop(0, `rgba(255, 138, 36, ${0.32 * flicker * hs.scale})`);
-        washGrad.addColorStop(0.5, `rgba(220, 68, 16, ${0.18 * flicker * hs.scale})`);
+        washGrad.addColorStop(0, `rgba(255, 142, 38, ${0.3 * flicker * hs.scale})`);
+        washGrad.addColorStop(0.5, `rgba(220, 68, 16, ${0.16 * flicker * hs.scale})`);
         washGrad.addColorStop(1, 'rgba(180, 30, 10, 0)');
         bCtx.fillStyle = washGrad;
         bCtx.beginPath();
-        bCtx.ellipse(cx, startY + spanY * 0.35, maxWidth * 0.85, spanY * 0.68, 0, 0, Math.PI * 2);
+        bCtx.ellipse(cx, startY + spanY * 0.36, maxWidth * 0.82, spanY * 0.65, 0, 0, Math.PI * 2);
         bCtx.fill();
-
-        // Broken horizontal shimmering wave light strips dancing across ripples
-        const bands = lowGraphics ? 10 : 18;
-        for (let b = 0; b < bands; b++) {
-          const frac = b / bands; // 0 (near shore) .. 1 (further out)
-          const by = startY + frac * spanY;
-          const waveShift =
-            Math.sin(t * 2.9 + b * 1.15 + hIdx * 3.1) * (6 + frac * 14) +
-            Math.cos(t * 5.2 - b * 0.85) * 4;
-          const bandW =
-            maxWidth *
-            (0.28 + (1 - frac) * 0.56) *
-            (0.65 + 0.35 * Math.sin(t * 4.7 + b * 2.3 + hIdx));
-          const bandH = Math.max(1.2, (1.4 + frac * 2.6) * (W / 640));
-          const bandAlpha = (1 - frac * 0.78) * 0.48 * flicker;
-
-          const grad = bCtx.createLinearGradient(cx + waveShift - bandW * 0.5, by, cx + waveShift + bandW * 0.5, by);
-          grad.addColorStop(0, 'rgba(249, 115, 22, 0)');
-          grad.addColorStop(0.28, `rgba(251, 146, 36, ${bandAlpha * 0.85})`);
-          grad.addColorStop(0.5, `rgba(255, 225, 130, ${bandAlpha})`);
-          grad.addColorStop(0.72, `rgba(249, 115, 22, ${bandAlpha * 0.85})`);
-          grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
-
-          bCtx.fillStyle = grad;
-          bCtx.beginPath();
-          bCtx.ellipse(cx + waveShift, by, bandW * 0.5, bandH, 0, 0, Math.PI * 2);
-          bCtx.fill();
-        }
       }
 
       bCtx.restore();
