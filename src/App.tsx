@@ -422,7 +422,7 @@ export default function App() {
     return <GoogleLoginTunnelHelper />;
   }
 
-  const [authScreen, setAuthScreen] = useState<'landing' | 'login' | 'register'>('landing');
+  const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
 
   const [loadingFirebase, setLoadingFirebase] = useState<boolean>(true);
   const [showHarborLoading, setShowHarborLoading] = useState<boolean>(true);
@@ -13958,7 +13958,7 @@ export default function App() {
                   setSessionTerminationNotice(null);
                   isSessionTerminated.current = false;
                   setIsLoggedIn(false);
-                  setAuthScreen('landing');
+                  setAuthScreen('login');
                   try {
                     await auth.signOut();
                   } catch (e) {}
@@ -14011,18 +14011,6 @@ export default function App() {
       handleLoginSuccess(name, selectedAvatar, 'سيرفر الأسطورة 1', 'صياد البحار');
     };
 
-    if (authScreen === 'landing') {
-      return (
-        <>
-          {renderGlobalToastOverlay()}
-          <LandingScreen
-            onStartFree={() => setAuthScreen('register')}
-            onLogin={() => setAuthScreen('login')}
-          />
-        </>
-      );
-    }
-
     if (authScreen === 'login') {
       return (
         <>
@@ -14030,7 +14018,7 @@ export default function App() {
           <SigninScreen
             onSuccess={handleSelectAccount}
             onNavigateToRegister={() => setAuthScreen('register')}
-            onNavigateToLanding={() => setAuthScreen('landing')}
+            onNavigateToLanding={() => setAuthScreen('login')}
           />
         </>
       );
@@ -14043,7 +14031,7 @@ export default function App() {
           <RegisterScreen
             onSuccess={handleSelectAccount}
             onNavigateToLogin={() => setAuthScreen('login')}
-            onNavigateToLanding={() => setAuthScreen('landing')}
+            onNavigateToLanding={() => setAuthScreen('login')}
           />
         </>
       );
