@@ -129,11 +129,35 @@ const PIRATE_FORTRESS_HARBOR_LAYOUT: HarborThemeLayout = {
   },
 };
 
+const DESTROYED_PORT_HARBOR_LAYOUT: HarborThemeLayout = {
+  fishHouse: { left: '7%', top: '24%' },
+  shipTowerOwn: { left: '72%', top: '26%' },
+  shipTowerVisited: { left: '72%', top: '22%' },
+  woodenSign: { left: '36%', top: '28%' },
+  docks: {
+    s1: { l: '8%', t: '38%' },
+    s2: { l: '24%', t: '44%' },
+    s3: { l: '6%', t: '50%' },
+    s4: { l: '35%', t: '39%' },
+    s5: { l: '24%', t: '47%' },
+  },
+  fishSpots: {
+    s1: { l: '33%', t: '38%' },
+    s2: { l: '34%', t: '44%' },
+    s3: { l: '18%', t: '48%' },
+    s4: { l: '42%', t: '40%' },
+    s5: { l: '28%', t: '46%' },
+  },
+};
+
 export const getHarborThemeLayout = (
   bgTheme?: string,
   portDestroyed?: boolean
 ): HarborThemeLayout => {
-  if (!portDestroyed && bgTheme === 'pirate_fortress') {
+  if (portDestroyed || bgTheme === 'destroyed') {
+    return DESTROYED_PORT_HARBOR_LAYOUT;
+  }
+  if (bgTheme === 'pirate_fortress') {
     return PIRATE_FORTRESS_HARBOR_LAYOUT;
   }
   return CLASSIC_HARBOR_LAYOUT;
