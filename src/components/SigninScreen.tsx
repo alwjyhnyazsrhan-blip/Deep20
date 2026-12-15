@@ -1,11 +1,29 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { auth } from '../firebase';
-import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import {
+  signInWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
+  sendPasswordResetEmail,
+} from 'firebase/auth';
 import { findUsersByEmail, findUsersByUsername, getUserDoc } from '../services/supabaseDb';
-import { Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Loader2,
+  AlertCircle,
+  Crown,
+  UserCheck,
+  Lock,
+  ArrowLeft,
+  X,
+  ImagePlus,
+  Check,
+} from 'lucide-react';
 import { registerNewUserSession, setLoginInProgress } from '../services/sessionManager';
 import { extractEmailUsername, resolveRealUsername } from '../utils/playerIdentity';
 import { emitToast } from '../services/financialTransaction';
+import tribeMonsterIconImg from '../assets/images/tribe_monster_icon_1796481600139.jpg';
 
 interface SigninScreenProps {
   onSuccess: (name: string, email: string) => void;
@@ -13,45 +31,72 @@ interface SigninScreenProps {
   onNavigateToLanding: () => void;
 }
 
-export default function SigninScreen({ onSuccess, onNavigateToRegister, onNavigateToLanding }: SigninScreenProps) {
-  const [email, setEmail] = useState('');
+const REMEMBER_IDENTIFIER_KEY = 'kod_remembered_login_id';
+const SAVED_AUTH_AVATAR_KEY = 'kod_auth_preview_avatar';
+
+export default function SigninScreen({
+  onSuccess,
+  onNavigateToRegister,
+  onNavigateToLanding,
+}: SigninScreenProps) {
+  const [email, setEmail] = useState(() => {
+    try {
+      return localStorage.getItem(REMEMBER_IDENTIFIER_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
   const [error, setError] = useState('');
+  const [avatarPreview, setAvatarPreview] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SAVED_AUTH_AVATAR_KEY) || tribeMonsterIconImg;
+    } catch {
+      return tribeMonsterIconImg;
+    }
+  });
+
   const googleLoginInProgress = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [showDomainModal, setShowDomainModal] = useState(false);
+  const [currentHostname, setCurrentHostname] = useState('');
+  const [googleEmailFallback, setGoogleEmailFallback] = useState('');
+  const [fallbackLoading, setFallbackLoading] = useState(false);
+  const [fallbackSuccess, setFallbackSuccess] = useState(false);
 
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
-      // Allow any origin that ends with .run.app or is our known preview host or localhost
-      const isTrustedOrigin = event.origin.endsWith('run.app') || 
-                              event.origin.endsWith('firebaseapp.com') ||
-                              event.origin.includes('localhost') ||
-                              event.origin.includes('127.0.0.1');
+      const isTrustedOrigin =
+        event.origin.endsWith('run.app') ||
+        event.origin.endsWith('firebaseapp.com') ||
+        event.origin.includes('localhost') ||
+        event.origin.includes('127.0.0.1');
       if (!isTrustedOrigin) return;
 
       if (event.data && event.data.type === 'GOOGLE_TUNNEL_SUCCESS') {
-        const { idToken, email: tunnelEmail, displayName, photoURL } = event.data;
+        const { idToken, displayName } = event.data;
         setGoogleLoading(true);
         setError('');
         setLoginInProgress(true);
         try {
-          const { GoogleAuthProvider, signInWithCredential } = await import('firebase/auth');
-          const credential = GoogleAuthProvider.credential(idToken);
+          const { GoogleAuthProvider: GProvider, signInWithCredential } = await import('firebase/auth');
+          const credential = GProvider.credential(idToken);
           const result = await signInWithCredential(auth, credential);
-          
+
           if (result.user && result.user.email) {
             const name = resolveRealUsername(
               displayName,
               result.user.displayName,
               extractEmailUsername(result.user.email)
             );
-
-            // Register fresh active session directly in Supabase, terminating all other devices
             await registerNewUserSession(result.user.uid);
             setLoginInProgress(false);
-
             onSuccess(name, result.user.email);
           }
         } catch (err: any) {
@@ -72,52 +117,27 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
     return () => window.removeEventListener('message', handleMessage);
   }, [onSuccess]);
 
-  const [emailFocused, setEmailFocused] = useState(false);
-  const [passwordFocused, setPasswordFocused] = useState(false);
-
-  const [dimensions, setDimensions] = useState({ width: '100%', height: '100%' });
-
-  useEffect(() => {
-    const handleResize = () => {
-      // Fit poster into viewport with some safe margins
-      const parentWidth = window.innerWidth * 0.95;
-      const parentHeight = window.innerHeight * 0.92;
-      const imgAspect = 1050 / 1498; // Exact aspect ratio of WA0057.jpg (1050x1498)
-
-      let width = 0;
-      let height = 0;
-
-      if (parentWidth / parentHeight > imgAspect) {
-        // Parent container is wider: constrain by height
-        height = parentHeight;
-        width = parentHeight * imgAspect;
-      } else {
-        // Parent container is taller: constrain by width
-        width = parentWidth;
-        height = parentWidth / imgAspect;
+  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (result) {
+        setAvatarPreview(result);
+        try {
+          localStorage.setItem(SAVED_AUTH_AVATAR_KEY, result);
+        } catch {
+          // Ignore storage quota errors for large local previews
+        }
       }
-
-      setDimensions({
-        width: `${width}px`,
-        height: `${height}px`,
-      });
     };
+    reader.readAsDataURL(file);
+  };
 
-    window.addEventListener('resize', handleResize);
-    handleResize();
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  const [showDomainModal, setShowDomainModal] = useState(false);
-  const [currentHostname, setCurrentHostname] = useState('');
-  const [googleEmailFallback, setGoogleEmailFallback] = useState('');
-  const [fallbackLoading, setFallbackLoading] = useState(false);
-  const [fallbackSuccess, setFallbackSuccess] = useState(false);
-
-  const generateShadowPassword = (email: string) => {
-    // Generate a deterministic and secure password based on email and kingofdeep project-specific salt
-    const salt = "kingofdeep_captain_salt_99!";
-    const enc = btoa(email.toLowerCase() + salt).replace(/[^a-zA-Z0-9]/g, "");
+  const generateShadowPassword = (mail: string) => {
+    const salt = 'kingofdeep_captain_salt_99!';
+    const enc = btoa(mail.toLowerCase() + salt).replace(/[^a-zA-Z0-9]/g, '');
     return `Capt_${enc.slice(0, 15)}_${enc.length}!`;
   };
 
@@ -136,41 +156,44 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
     const displayName = googleEmailFallback.split('@')[0];
 
     try {
-      // Try logging in
       const result = await signInWithEmailAndPassword(auth, googleEmailFallback.trim(), shadowPassword);
       if (result.user && result.user.email) {
-        const name = resolveRealUsername(result.user.displayName, displayName, extractEmailUsername(result.user.email));
-
+        const name = resolveRealUsername(
+          result.user.displayName,
+          displayName,
+          extractEmailUsername(result.user.email)
+        );
         await registerNewUserSession(result.user.uid);
         setLoginInProgress(false);
-
         setFallbackSuccess(true);
         setTimeout(() => {
           setShowDomainModal(false);
           onSuccess(name, result.user.email || '');
-        }, 1500);
+        }, 1200);
       }
     } catch (err: any) {
-      // If user doesn't exist, create account
-      if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {
+      if (
+        err.code === 'auth/user-not-found' ||
+        err.code === 'auth/invalid-credential' ||
+        err.code === 'auth/wrong-password'
+      ) {
         try {
           const { createUserWithEmailAndPassword, updateProfile } = await import('firebase/auth');
           setLoginInProgress(true);
-          const registerResult = await createUserWithEmailAndPassword(auth, googleEmailFallback.trim(), shadowPassword);
-          
+          const registerResult = await createUserWithEmailAndPassword(
+            auth,
+            googleEmailFallback.trim(),
+            shadowPassword
+          );
           if (registerResult.user) {
-            await updateProfile(registerResult.user, {
-              displayName: displayName
-            });
-
+            await updateProfile(registerResult.user, { displayName });
             await registerNewUserSession(registerResult.user.uid);
             setLoginInProgress(false);
-
             setFallbackSuccess(true);
             setTimeout(() => {
               setShowDomainModal(false);
               onSuccess(displayName, googleEmailFallback.trim());
-            }, 1500);
+            }, 1200);
           }
         } catch (regErr: any) {
           setLoginInProgress(false);
@@ -188,9 +211,41 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
     }
   };
 
+  const handleForgotPassword = async () => {
+    const cleanInput = email.trim();
+    if (!cleanInput) {
+      setError('أدخل بريدك الإلكتروني أو اسم المستخدم أولاً لإرسال رابط استعادة كلمة المرور.');
+      return;
+    }
+
+    setResetLoading(true);
+    setError('');
+    try {
+      let targetEmail = cleanInput;
+      if (!targetEmail.includes('@')) {
+        const matched = await findUsersByUsername(targetEmail, 1);
+        if (matched.length > 0 && matched[0]?.email) {
+          targetEmail = matched[0].email;
+        } else {
+          throw new Error('لم يتم العثور على بريد إلكتروني مرتبط باسم المستخدم هذا.');
+        }
+      }
+      await sendPasswordResetEmail(auth, targetEmail);
+      emitToast(`تم إرسال رابط استعادة كلمة المرور إلى ${targetEmail}`, 'success');
+    } catch (err: any) {
+      const msg =
+        err?.message && err.message.includes('بريد إلكتروني')
+          ? err.message
+          : 'تعذر إرسال رابط الاستعادة. تأكد من صحة البريد الإلكتروني المدخل.';
+      setError(msg);
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
   const handleSignin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
+    if (!email.trim() || !password) {
       setError('يرجى ملء جميع الحقول المطلوبة.');
       return;
     }
@@ -201,11 +256,19 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
 
     try {
       let targetEmail = email.trim();
-      
-      // If it's a username (doesn't contain @), query Supabase for the matching email
+
+      try {
+        if (rememberMe) {
+          localStorage.setItem(REMEMBER_IDENTIFIER_KEY, targetEmail);
+        } else {
+          localStorage.removeItem(REMEMBER_IDENTIFIER_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
       if (!targetEmail.includes('@')) {
         const matchedByUsername = await findUsersByUsername(targetEmail, 1);
-
         if (matchedByUsername.length > 0) {
           const userData = matchedByUsername[0];
           if (userData && userData.email) {
@@ -220,7 +283,6 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
 
       const result = await signInWithEmailAndPassword(auth, targetEmail, password);
       if (result.user && result.user.email) {
-        // Fetch the registered username from Supabase if available
         let firestoreUsername = '';
         try {
           const userData = await getUserDoc(result.user.uid);
@@ -237,10 +299,8 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
           extractEmailUsername(result.user.email)
         );
 
-        // Register fresh active session directly in Supabase, terminating all other devices
         await registerNewUserSession(result.user.uid);
         setLoginInProgress(false);
-
         onSuccess(finalUsername, result.user.email);
       }
     } catch (err: any) {
@@ -249,7 +309,11 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
       let message = 'حدث خطأ أثناء تسجيل الدخول. يرجى التحقق من صحة البيانات.';
       if (err.message && (err.message.includes('اسم المستخدم') || err.message.includes('بريد إلكتروني'))) {
         message = err.message;
-      } else if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
+      } else if (
+        err.code === 'auth/invalid-credential' ||
+        err.code === 'auth/user-not-found' ||
+        err.code === 'auth/wrong-password'
+      ) {
         message = 'اسم المستخدم/البريد الإلكتروني أو كلمة المرور غير صحيحة.';
       } else if (err.code === 'auth/invalid-email') {
         message = 'صيغة البريد الإلكتروني غير صالحة.';
@@ -272,9 +336,7 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
 
     try {
       const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({
-        prompt: 'select_account'
-      });
+      provider.setCustomParameters({ prompt: 'select_account' });
 
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
@@ -282,8 +344,6 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
       if (user && user.email) {
         const cleanEmail = user.email.toLowerCase().trim();
         let firestoreUsername = '';
-
-        // Check if there is already a user profile in Supabase
         try {
           const matchedUsers = await findUsersByEmail(cleanEmail, 1);
           if (matchedUsers.length > 0) {
@@ -299,31 +359,30 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
           extractEmailUsername(user.email)
         );
 
-        // Register fresh active session directly in Supabase, terminating all other devices
         await registerNewUserSession(user.uid);
         setLoginInProgress(false);
-
         onSuccess(name, user.email);
       }
     } catch (err: any) {
       setLoginInProgress(false);
-      if (err.code === 'auth/cancelled-popup-request' || err.code === 'auth/popup-closed-by-user') {
-        console.warn('Google auth popup dismissed:', err.code);
-      } else {
-        console.warn('Google auth popup notice:', err);
-      }
       let userFriendlyMessage = 'حدث خطأ غير متوقع أثناء تسجيل الدخول عبر Google.';
-      
+
       if (err.code === 'auth/popup-blocked') {
-        userFriendlyMessage = 'تم حظر النافذة المنبثقة من قبل المتصفح. يرجى تفعيل النوافذ المنبثقة أو استخدام الدخول السريع أدناه.';
+        userFriendlyMessage = 'تم حظر النافذة المنبثقة من قبل المتصفح. يمكنك استخدام الدخول السريع أدناه.';
         setShowDomainModal(true);
-      } else if (err.code === 'auth/cancelled-popup-request' || err.code === 'auth/popup-closed-by-user') {
-        userFriendlyMessage = 'تم إغلاق نافذة تسجيل الدخول. يمكنك المحاولة مجدداً أو استخدام الدخول السريع.';
+      } else if (
+        err.code === 'auth/cancelled-popup-request' ||
+        err.code === 'auth/popup-closed-by-user'
+      ) {
+        userFriendlyMessage = 'تم إغلاق نافذة تسجيل الدخول عبر Google.';
       } else if (err.code === 'auth/network-request-failed') {
-        userFriendlyMessage = 'تعذر الاتصال بالنافذة المنبثقة داخل إطار العرض. تم فتح بوابة الدخول السريع ببريد Google.';
+        userFriendlyMessage = 'تعذر فتح نافذة Google المنبثقة. تم فتح بوابة الدخول السريع ببريد Google.';
         setCurrentHostname(window.location.hostname);
         setShowDomainModal(true);
-      } else if (err.code === 'auth/unauthorized-domain' || (err.message && err.message.includes('unauthorized-domain'))) {
+      } else if (
+        err.code === 'auth/unauthorized-domain' ||
+        (err.message && err.message.includes('unauthorized-domain'))
+      ) {
         userFriendlyMessage = 'هذا النطاق غير مصرّح به لتسجيل الدخول عبر Google في مشروع Firebase.';
         setCurrentHostname(window.location.hostname);
         setShowDomainModal(true);
@@ -339,276 +398,729 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
   return (
     <div
       id="signin-screen-container"
-      className="min-h-screen w-full bg-[#04060b] text-white flex flex-col items-center justify-center font-['Cairo',_sans-serif] relative p-4 overflow-hidden select-none"
       dir="rtl"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        width: '100vw',
+        minWidth: '1024px',
+        height: '100dvh',
+        overflowY: 'auto',
+        overflowX: 'hidden',
+        background:
+          'radial-gradient(ellipse at 20% 85%, rgba(8, 145, 178, 0.22) 0%, transparent 52%), radial-gradient(ellipse at 82% 80%, rgba(217, 119, 6, 0.16) 0%, transparent 48%), linear-gradient(180deg, #020812 0%, #051121 55%, #020a14 100%)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '36px 28px',
+        boxSizing: 'border-box',
+        fontFamily: '"Cairo", system-ui, sans-serif',
+        color: '#f8fafc',
+      }}
     >
-      {/* Deep Sea Blurred Epic Background */}
-      <div 
-        className="absolute inset-0 bg-cover bg-center filter blur-lg scale-105 opacity-30 z-0 pointer-events-none"
-        style={{ backgroundImage: `url('https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/IMG-20260722-WA0057.jpg')` }}
+      {/* Hidden Avatar File Picker */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleAvatarFileChange}
+        style={{ display: 'none' }}
       />
-      <div className="absolute inset-0 bg-black/60 z-0 pointer-events-none" />
 
-      {/* Main Poster Container with exact Mockup Aspect Ratio */}
+      {/* Error Toast Banner */}
+      {error && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '28px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 80,
+            width: 'min(90vw, 760px)',
+            background: 'rgba(69, 10, 10, 0.96)',
+            border: '2px solid rgba(239, 68, 68, 0.65)',
+            borderRadius: '20px',
+            padding: '18px 22px',
+            color: '#fee2e2',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '14px',
+            boxShadow: '0 20px 50px rgba(0,0,0,0.75)',
+          }}
+        >
+          <AlertCircle size={30} color="#f87171" style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, fontSize: '23px', fontWeight: 700, lineHeight: 1.45 }}>{error}</div>
+          <button
+            type="button"
+            onClick={() => setError('')}
+            aria-label="إغلاق التنبيه"
+            style={{
+              background: 'rgba(239, 68, 68, 0.18)',
+              border: 'none',
+              color: '#fca5a5',
+              borderRadius: '10px',
+              width: '40px',
+              height: '40px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <X size={22} />
+          </button>
+        </div>
+      )}
+
+      {/* Main Abyssal Royal Auth Card */}
       <div
-        id="signin-poster"
-        className="relative rounded-2xl shadow-[0_25px_60px_rgba(0,0,0,0.95)] overflow-hidden z-10 transition-all duration-300 flex flex-col items-center justify-center bg-slate-950"
-        style={{ 
-          width: dimensions.width, 
-          height: dimensions.height,
+        style={{
+          position: 'relative',
+          width: 'min(92vw, 880px)',
+          margin: 'auto',
+          background: 'linear-gradient(180deg, rgba(7, 14, 29, 0.96) 0%, rgba(4, 9, 20, 0.98) 100%)',
+          border: '2px solid rgba(217, 152, 42, 0.44)',
+          borderRadius: '36px',
+          padding: '54px 48px 50px',
+          boxSizing: 'border-box',
+          boxShadow:
+            '0 32px 80px rgba(0, 0, 0, 0.85), 0 0 60px rgba(6, 182, 212, 0.08), inset 0 1px 0 rgba(254, 240, 138, 0.12)',
         }}
       >
-        {/* Complete high-fidelity graphic illustration serving as the exact locked background */}
-        <img
-          src="https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/IMG-20260722-WA0057.jpg"
-          alt="بوابة تسجيل الدخول"
-          className="absolute inset-0 w-full h-full object-fill pointer-events-none z-0"
-          referrerPolicy="no-referrer"
-        />
-        
-        {/* Dynamic Alerts rendered as an elegant fixed top-center toast to prevent any overlapping inside the graphic */}
-        {error && (
-          <div 
-            className="fixed top-6 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[90%] bg-red-950/95 border-2 border-red-500/50 rounded-2xl p-4 text-red-100 flex items-start gap-3 shadow-[0_20px_50px_rgba(239,68,68,0.45)] animate-slide-in font-['Cairo',_sans-serif]"
-            dir="rtl"
-          >
-            <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-            <div className="flex-1 text-right">
-              <h5 className="font-extrabold text-xs sm:text-sm text-red-300">تنبيه من مرسى السفينة</h5>
-              <p className="text-[11px] sm:text-xs mt-1 leading-relaxed font-bold">{error}</p>
-            </div>
-            <button 
-              onClick={() => setError('')} 
-              className="text-red-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-red-900/50 text-xs font-black shrink-0"
+        {/* Top-Right Close Button */}
+        <button
+          type="button"
+          onClick={onNavigateToLanding}
+          aria-label="العودة للشاشة الرئيسية"
+          style={{
+            position: 'absolute',
+            top: '-22px',
+            left: 'auto',
+            right: '-22px',
+            width: '74px',
+            height: '74px',
+            borderRadius: '50%',
+            background: 'rgba(30, 41, 59, 0.92)',
+            border: '2px solid rgba(148, 163, 184, 0.35)',
+            color: '#f8fafc',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            boxShadow: '0 10px 26px rgba(0, 0, 0, 0.65)',
+            transition: 'transform 160ms ease, background 160ms ease',
+          }}
+        >
+          <X size={34} strokeWidth={2.4} />
+        </button>
+
+        {/* Top Circular Avatar Medallion with Golden Halo & Image-Upload Trigger */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            marginBottom: '26px',
+          }}
+        >
+          <div style={{ position: 'relative', width: '176px', height: '176px', marginBottom: '24px' }}>
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                borderRadius: '50%',
+                padding: '5px',
+                background: 'linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #b45309 100%)',
+                boxShadow:
+                  '0 0 42px rgba(245, 158, 11, 0.45), 0 12px 30px rgba(0, 0, 0, 0.75)',
+                boxSizing: 'border-box',
+              }}
             >
-              ✕
+              <img
+                src={avatarPreview}
+                alt="شعار هامور ملوك الأعماق"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = tribeMonsterIconImg;
+                }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: '50%',
+                  objectFit: 'cover',
+                  display: 'block',
+                  background: '#0b172a',
+                }}
+              />
+            </div>
+
+            {/* Bottom-left overlapping golden avatar change button */}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="اختيار صورة رمزية"
+              aria-label="اختيار صورة رمزية"
+              style={{
+                position: 'absolute',
+                left: '-2px',
+                bottom: '4px',
+                width: '56px',
+                height: '56px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)',
+                border: '3px solid #070e1d',
+                color: '#0b0f17',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                boxShadow: '0 6px 16px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              <ImagePlus size={26} strokeWidth={2.4} />
             </button>
           </div>
-        )}
 
-        {/* Form Container */}
-        <form onSubmit={handleSignin} className="absolute inset-0 z-20 pointer-events-none">
-          
-          {/* Email / Username Input */}
-          <div 
-            className="absolute pointer-events-auto"
-            style={{ top: '35.4%', left: '29.2%', width: '40.6%', height: '4.2%' }}
+          {/* Royal Brand Crown Tag */}
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '10px',
+              padding: '8px 28px',
+              borderRadius: '999px',
+              background: 'rgba(245, 158, 11, 0.1)',
+              border: '1.5px solid rgba(245, 158, 11, 0.45)',
+              color: '#f5c451',
+              fontSize: '25px',
+              fontWeight: 800,
+              marginBottom: '18px',
+            }}
           >
-            <div className="relative w-full h-full flex items-center">
+            <Crown size={24} color="#fbbf24" />
+            <span>هامور ملوك الأعماق</span>
+          </div>
+
+          <h1
+            style={{
+              margin: '0 0 8px',
+              fontSize: '50px',
+              fontWeight: 900,
+              color: '#ffffff',
+              textAlign: 'center',
+              lineHeight: 1.2,
+              letterSpacing: '-0.01em',
+            }}
+          >
+            مرحباً بعودتك إلى الأعماق
+          </h1>
+
+          <p
+            style={{
+              margin: 0,
+              fontSize: '26px',
+              fontWeight: 600,
+              color: '#8e9eb8',
+              textAlign: 'center',
+            }}
+          >
+            سجل دخولك للوصول إلى مملكة البحار
+          </p>
+        </div>
+
+        {/* Segmented Auth Mode Switcher */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '10px',
+            padding: '9px',
+            borderRadius: '22px',
+            background: '#0c1628',
+            border: '1.5px solid rgba(148, 163, 184, 0.16)',
+            marginBottom: '34px',
+          }}
+        >
+          <button
+            type="button"
+            style={{
+              height: '72px',
+              borderRadius: '16px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #fbbf24 0%, #ea8c00 100%)',
+              color: '#090d16',
+              fontSize: '28px',
+              fontWeight: 900,
+              fontFamily: 'inherit',
+              cursor: 'default',
+              boxShadow: '0 8px 24px rgba(245, 158, 11, 0.34)',
+            }}
+          >
+            تسجيل الدخول
+          </button>
+
+          <button
+            type="button"
+            onClick={onNavigateToRegister}
+            style={{
+              height: '72px',
+              borderRadius: '16px',
+              border: 'none',
+              background: 'transparent',
+              color: '#cbd5e1',
+              fontSize: '28px',
+              fontWeight: 800,
+              fontFamily: 'inherit',
+              cursor: 'pointer',
+              transition: 'color 160ms ease, background 160ms ease',
+            }}
+          >
+            إنشاء حساب
+          </button>
+        </div>
+
+        {/* Login Form */}
+        <form onSubmit={handleSignin} style={{ display: 'flex', flexDirection: 'column', gap: '26px' }}>
+          {/* Field 1: Email or Username */}
+          <div>
+            <label
+              htmlFor="login-email-input"
+              style={{
+                display: 'block',
+                fontSize: '26px',
+                fontWeight: 800,
+                color: '#e2e8f0',
+                marginBottom: '12px',
+                textAlign: 'right',
+              }}
+            >
+              البريد الإلكتروني أو اسم المستخدم
+            </label>
+            <div
+              style={{
+                position: 'relative',
+                display: 'flex',
+                alignItems: 'center',
+                background: '#0e172a',
+                border: '1.8px solid rgba(148, 163, 184, 0.22)',
+                borderRadius: '20px',
+                height: '86px',
+                padding: '0 22px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <UserCheck size={30} color="#22d3ee" style={{ flexShrink: 0, marginLeft: '16px' }} />
               <input
                 id="login-email-input"
                 type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                onFocus={() => setEmailFocused(true)}
-                onBlur={() => setEmailFocused(false)}
-                className={`w-full h-full rounded-lg pr-4 pl-4 text-[11px] sm:text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-amber-500/35 transition-all text-right ${
-                  emailFocused || email !== ''
-                    ? 'bg-[#e5caa0] border border-[#664b30]/40 text-[#2b1604]'
-                    : 'bg-transparent border border-transparent text-transparent placeholder-transparent'
-                }`}
+                placeholder="king@hammour-depths.com أو اسم اللاعب"
                 required
+                autoComplete="username"
+                style={{
+                  flex: 1,
+                  height: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: '#ffffff',
+                  fontSize: '26px',
+                  fontWeight: 700,
+                  fontFamily: 'inherit',
+                  textAlign: 'right',
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
+                }}
               />
             </div>
           </div>
 
-          {/* Password Input */}
-          <div 
-            className="absolute pointer-events-auto"
-            style={{ top: '41.7%', left: '29.2%', width: '40.6%', height: '4.2%' }}
-          >
-            <div className="relative w-full h-full flex items-center">
+          {/* Field 2: Password */}
+          <div>
+            <label
+              htmlFor="login-password-input"
+              style={{
+                display: 'block',
+                fontSize: '26px',
+                fontWeight: 800,
+                color: '#e2e8f0',
+                marginBottom: '12px',
+                textAlign: 'right',
+              }}
+            >
+              كلمة المرور
+            </label>
+            <div
+              style={{
+                position: 'relative',
+                display: 'flex',
+                alignItems: 'center',
+                background: '#0e172a',
+                border: '1.8px solid rgba(148, 163, 184, 0.22)',
+                borderRadius: '20px',
+                height: '86px',
+                padding: '0 22px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <Lock size={30} color="#22d3ee" style={{ flexShrink: 0, marginLeft: '16px' }} />
               <input
                 id="login-password-input"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                onFocus={() => setPasswordFocused(true)}
-                onBlur={() => setPasswordFocused(false)}
-                className={`w-full h-full rounded-lg pr-4 pl-12 text-[11px] sm:text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-amber-500/35 transition-all text-right ${
-                  passwordFocused || password !== ''
-                    ? 'bg-[#e5caa0] border border-[#664b30]/40 text-[#2b1604]'
-                    : 'bg-transparent border border-transparent text-transparent placeholder-transparent'
-                }`}
+                placeholder="••••••••"
                 required
+                autoComplete="current-password"
+                style={{
+                  flex: 1,
+                  height: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: '#ffffff',
+                  fontSize: '26px',
+                  fontWeight: 700,
+                  fontFamily: 'inherit',
+                  textAlign: 'right',
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
+                }}
               />
-              
               <button
                 type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className={`absolute left-3 w-5 h-5 flex items-center justify-center text-[#664b30]/75 hover:text-[#2b1604] transition-opacity duration-200 z-10 ${
-                  passwordFocused || password !== '' ? 'opacity-100' : 'opacity-0'
-                }`}
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
               >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showPassword ? <EyeOff size={30} /> : <Eye size={30} />}
               </button>
             </div>
           </div>
 
-          {/* Submit Button */}
+          {/* Remember Me & Forgot Password Row */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginTop: '2px',
+              marginBottom: '6px',
+            }}
+          >
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '14px',
+                cursor: 'pointer',
+                fontSize: '25px',
+                fontWeight: 700,
+                color: '#cbd5e1',
+              }}
+            >
+              <span
+                onClick={(e) => {
+                  e.preventDefault();
+                  setRememberMe((prev) => !prev);
+                }}
+                role="checkbox"
+                aria-checked={rememberMe}
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setRememberMe((prev) => !prev);
+                  }
+                }}
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '9px',
+                  background: rememberMe ? '#ffffff' : 'rgba(15, 23, 42, 0.9)',
+                  border: rememberMe
+                    ? '2px solid #ffffff'
+                    : '2px solid rgba(148, 163, 184, 0.45)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#090d16',
+                  transition: 'all 150ms ease',
+                }}
+              >
+                {rememberMe && <Check size={22} strokeWidth={3.2} />}
+              </span>
+              <span onClick={() => setRememberMe((prev) => !prev)}>تذكرني</span>
+            </label>
+
+            <button
+              type="button"
+              onClick={handleForgotPassword}
+              disabled={resetLoading}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#f5b82e',
+                fontSize: '25px',
+                fontWeight: 800,
+                fontFamily: 'inherit',
+                cursor: resetLoading ? 'wait' : 'pointer',
+                padding: '4px 6px',
+              }}
+            >
+              {resetLoading ? 'جاري الإرسال...' : 'نسيت كلمة المرور؟'}
+            </button>
+          </div>
+
+          {/* Primary Submit CTA (Cyan -> Gold Horizontal Gradient) */}
           <button
             id="login-submit-btn"
             type="submit"
             disabled={loading || googleLoading}
-            className="absolute pointer-events-auto rounded-lg overflow-hidden flex items-center justify-center cursor-pointer transition-all active:scale-[0.97] hover:bg-yellow-500/10 hover:shadow-[0_0_20px_rgba(251,191,36,0.35)]"
-            style={{ top: '48.1%', left: '29.2%', width: '40.6%', height: '4.3%' }}
+            style={{
+              width: '100%',
+              height: '88px',
+              borderRadius: '22px',
+              border: 'none',
+              background:
+                'linear-gradient(90deg, #06b6d4 0%, #22d3ee 30%, #a5be5a 64%, #f59e0b 100%)',
+              color: '#070b14',
+              fontSize: '31px',
+              fontWeight: 900,
+              fontFamily: 'inherit',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '14px',
+              cursor: loading || googleLoading ? 'not-allowed' : 'pointer',
+              opacity: loading || googleLoading ? 0.75 : 1,
+              boxShadow:
+                '0 14px 36px rgba(6, 182, 212, 0.28), 0 8px 26px rgba(245, 158, 11, 0.24)',
+              transition: 'transform 150ms ease, filter 150ms ease',
+            }}
           >
-            {loading && (
-              <Loader2 className="w-5 h-5 animate-spin text-[#fbd172] z-10" />
+            {loading ? (
+              <Loader2 size={32} className="animate-spin" />
+            ) : (
+              <>
+                <span>دخول ملوك الأعماق</span>
+                <ArrowLeft size={30} strokeWidth={2.8} />
+              </>
             )}
           </button>
 
-          {/* Google Login Button */}
+          {/* Divider */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '18px',
+              margin: '6px 0',
+            }}
+          >
+            <div style={{ flex: 1, height: '1.5px', background: 'rgba(148, 163, 184, 0.2)' }} />
+            <span style={{ fontSize: '23px', fontWeight: 700, color: '#7c8da8', whiteSpace: 'nowrap' }}>
+              أو المتابعة عبر
+            </span>
+            <div style={{ flex: 1, height: '1.5px', background: 'rgba(148, 163, 184, 0.2)' }} />
+          </div>
+
+          {/* Google Sign-In Button */}
           <button
             id="login-google-btn"
             type="button"
             onClick={handleGoogleLogin}
             disabled={loading || googleLoading}
-            className="absolute pointer-events-auto rounded-lg overflow-hidden flex items-center justify-center cursor-pointer transition-all active:scale-[0.97] hover:bg-white/10"
-            style={{ top: '58.3%', left: '29.2%', width: '40.6%', height: '4.3%' }}
+            style={{
+              width: '100%',
+              height: '82px',
+              borderRadius: '20px',
+              background: '#0c1526',
+              border: '1.8px solid rgba(148, 163, 184, 0.22)',
+              color: '#f8fafc',
+              fontSize: '27px',
+              fontWeight: 800,
+              fontFamily: 'inherit',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '16px',
+              cursor: loading || googleLoading ? 'not-allowed' : 'pointer',
+              transition: 'background 150ms ease, border-color 150ms ease',
+            }}
           >
-            {googleLoading && (
-              <Loader2 className="w-5 h-5 animate-spin text-amber-600 z-10" />
+            {googleLoading ? (
+              <Loader2 size={30} className="animate-spin" color="#f59e0b" />
+            ) : (
+              <>
+                <svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                  />
+                </svg>
+                <span>المتابعة باستخدام Google</span>
+              </>
             )}
           </button>
-
-          {/* Forgot Password Link */}
-          <button
-            type="button"
-            onClick={() => emitToast('ميزة استعادة كلمة المرور عبر البريد الإلكتروني قيد التهيئة!', 'info')}
-            className="absolute pointer-events-auto rounded flex items-center justify-center cursor-pointer bg-transparent border-none text-transparent"
-            style={{ top: '65.2%', left: '35%', width: '30%', height: '2.5%' }}
-          >
-            نسيت كلمة المرور؟
-          </button>
-
-          {/* Navigate to Register Link */}
-          <button
-            id="goto-register-btn"
-            type="button"
-            onClick={onNavigateToRegister}
-            className="absolute pointer-events-auto rounded flex items-center justify-center cursor-pointer bg-transparent border-none text-transparent"
-            style={{ top: '68.2%', left: '35%', width: '30%', height: '2.5%' }}
-          >
-            إنشاء حساب جديد
-          </button>
-
-          {/* Quick Landing Back-button inside top helm/logo area if they click logo */}
-          <div 
-            onClick={onNavigateToLanding}
-            className="absolute pointer-events-auto cursor-pointer"
-            style={{ top: '1.2%', left: '44%', width: '12%', height: '8%' }}
-            title="العودة لشاشة البدء"
-          />
-
         </form>
       </div>
 
       {/* Domain Authorization Helper Modal / Google Quick Entry */}
       {showDomainModal && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
-          <div className="bg-[#0b101d] border-2 border-amber-600/70 rounded-2xl p-6 max-w-md w-full text-right shadow-[0_0_50px_rgba(217,119,6,0.45)] relative overflow-hidden font-['Cairo',_sans-serif]">
-            {/* Decorative golden bar */}
-            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-amber-600 via-yellow-400 to-amber-600" />
-            
-            {/* Success State */}
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 90,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            background: 'rgba(2, 6, 15, 0.88)',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          <div
+            style={{
+              background: '#0a1222',
+              border: '2px solid rgba(245, 158, 11, 0.55)',
+              borderRadius: '26px',
+              padding: '32px',
+              width: 'min(92vw, 640px)',
+              textAlign: 'right',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.85)',
+            }}
+          >
             {fallbackSuccess ? (
-              <div className="py-8 text-center flex flex-col items-center justify-center animate-pulse">
-                <span className="text-5xl mb-4">⚓</span>
-                <h3 className="text-2xl font-bold text-yellow-400 mb-2">مرحباً بك يا قبطان!</h3>
-                <p className="text-sm text-gray-300">جاري إعداد سفينتك ومزامنة بياناتك مع خوادم اللعبة...</p>
+              <div style={{ padding: '32px 0', textAlign: 'center' }}>
+                <div style={{ fontSize: '56px', marginBottom: '14px' }}>⚓</div>
+                <h3 style={{ fontSize: '32px', fontWeight: 900, color: '#fbbf24', margin: '0 0 10px' }}>
+                  مرحباً بك يا قبطان!
+                </h3>
+                <p style={{ fontSize: '22px', color: '#cbd5e1', margin: 0 }}>
+                  جاري تجهيز سفينتك ومزامنة بياناتك...
+                </p>
               </div>
             ) : (
               <>
-                <h3 className="text-xl font-bold text-amber-500 mb-2 border-b border-amber-600/20 pb-2 flex items-center gap-2 justify-center">
-                  ⚓ بوابة الدخول السريع لـ Google
+                <h3
+                  style={{
+                    fontSize: '28px',
+                    fontWeight: 900,
+                    color: '#fbbf24',
+                    margin: '0 0 14px',
+                    textAlign: 'center',
+                  }}
+                >
+                  بوابة الدخول السريع لـ Google
                 </h3>
-                
-                <p className="text-xs text-gray-300 mb-4 leading-relaxed text-center">
-                  أهلاً بك! لتجنب أخطاء النطاقات غير المصرح بها على هذا الرابط، يمكنك الآن تسجيل الدخول أو إنشاء حساب جديد فوراً باستخدام بريد Google الخاص بك دون الحاجة لكلمة مرور!
+                <p style={{ fontSize: '21px', color: '#cbd5e1', lineHeight: 1.6, margin: '0 0 22px', textAlign: 'center' }}>
+                  يمكنك الدخول فوراً باستخدام بريد Google الخاص بك عند تعذر النافذة المنبثقة.
                 </p>
 
-                <form onSubmit={handleGoogleFallbackLogin} className="space-y-3">
-                  <div className="relative">
-                    <span className="absolute right-3 top-2.5 text-gray-400 text-sm">📧</span>
-                    <input
-                      type="email"
-                      required
-                      placeholder="أدخل بريد Google الإلكتروني الخاص بك"
-                      value={googleEmailFallback}
-                      onChange={(e) => setGoogleEmailFallback(e.target.value)}
-                      className="w-full bg-black/50 border border-amber-600/30 rounded-xl py-2.5 pl-3 pr-10 text-xs text-center text-yellow-100 placeholder-gray-500 focus:outline-none focus:border-amber-500 font-bold text-right"
-                    />
-                  </div>
+                <form onSubmit={handleGoogleFallbackLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <input
+                    type="email"
+                    required
+                    placeholder="أدخل بريد Google الإلكتروني"
+                    value={googleEmailFallback}
+                    onChange={(e) => setGoogleEmailFallback(e.target.value)}
+                    style={{
+                      width: '100%',
+                      height: '72px',
+                      background: '#0e172a',
+                      border: '1.5px solid rgba(245, 158, 11, 0.4)',
+                      borderRadius: '16px',
+                      padding: '0 20px',
+                      color: '#ffffff',
+                      fontSize: '23px',
+                      fontWeight: 700,
+                      fontFamily: 'inherit',
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                    }}
+                  />
 
                   <button
                     type="submit"
                     disabled={fallbackLoading}
-                    className="w-full bg-gradient-to-r from-amber-600 to-yellow-500 hover:from-amber-500 hover:to-yellow-400 text-black text-xs py-3 rounded-xl font-black transition-all active:scale-[0.98] shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                    style={{
+                      width: '100%',
+                      height: '74px',
+                      borderRadius: '16px',
+                      border: 'none',
+                      background: 'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)',
+                      color: '#090d16',
+                      fontSize: '25px',
+                      fontWeight: 900,
+                      fontFamily: 'inherit',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '10px',
+                    }}
                   >
-                    {fallbackLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <>دخول سريع آمن كقبطان ⛵</>
-                    )}
+                    {fallbackLoading ? <Loader2 size={26} className="animate-spin" /> : 'دخول سريع آمن'}
                   </button>
                 </form>
 
-                {/* Show Domain manual setup toggle details at the bottom */}
-                <div className="mt-5 pt-3 border-t border-amber-600/10 text-center">
-                  <details className="group">
-                    <summary className="text-[10px] text-gray-500 hover:text-amber-500 cursor-pointer select-none transition-colors outline-none list-none">
-                      ⚙️ هل تريد تهيئة الدومين بالكامل في Firebase؟ (للمطورين)
-                    </summary>
-                    <div className="mt-3 text-right bg-black/30 border border-amber-600/10 rounded-xl p-3 text-[11px] text-gray-400 leading-relaxed max-h-48 overflow-y-auto">
-                      <p className="mb-2">
-                        إذا كنت تريد تفعيل نافذة Google المنبثقة الرسمية، أضف هذا النطاق المضيف إلى مشروع Firebase:
-                      </p>
-                      <code className="block bg-black/60 text-yellow-300 font-mono text-center p-1.5 rounded mb-3 select-all font-bold text-xs break-all">
-                        {currentHostname || window.location.hostname}
-                      </code>
-                      <p className="font-bold text-white mb-1">خطوات الإضافة:</p>
-                      <ol className="list-decimal list-inside space-y-1 text-[10px]">
-                        <li>افتح لوحة تحكم Firebase Console واذهب إلى Authentication.</li>
-                        <li>اضغط على تبويب Settings ثم Authorized Domains.</li>
-                        <li>اضغط على Add Domain وأضف النطاق الموضح أعلاه.</li>
-                      </ol>
-                    </div>
-                  </details>
-                </div>
+                {currentHostname && (
+                  <div style={{ marginTop: '16px', fontSize: '18px', color: '#94a3b8', textAlign: 'center' }}>
+                    النطاق الحالي: <span style={{ color: '#fde047', fontFamily: 'monospace' }}>{currentHostname}</span>
+                  </div>
+                )}
 
-                <div className="flex gap-2 justify-end mt-4">
-                  <button
-                    type="button"
-                    onClick={() => window.open(window.location.href, '_blank')}
-                    className="flex-1 bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 text-[11px] py-2 rounded-lg font-bold transition-all border border-amber-500/40 cursor-pointer flex items-center justify-center gap-1"
-                  >
-                    <span>فتح في تبويب مستقل</span>
-                    <span>↗</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowDomainModal(false)}
-                    className="flex-1 bg-gray-900 hover:bg-gray-800 text-gray-400 hover:text-white text-[11px] py-2 rounded-lg font-bold transition-all border border-gray-800 cursor-pointer"
-                  >
-                    إغلاق البوابة
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDomainModal(false)}
+                  style={{
+                    width: '100%',
+                    height: '62px',
+                    marginTop: '18px',
+                    borderRadius: '14px',
+                    background: 'rgba(30, 41, 59, 0.7)',
+                    border: '1px solid rgba(148, 163, 184, 0.25)',
+                    color: '#cbd5e1',
+                    fontSize: '22px',
+                    fontWeight: 700,
+                    fontFamily: 'inherit',
+                    cursor: 'pointer',
+                  }}
+                >
+                  إغلاق
+                </button>
               </>
             )}
           </div>
         </div>
       )}
-
-      <style>{`
-        @keyframes slide-in {
-          0% { transform: translate(-50%, -100%) scale(0.9); opacity: 0; }
-          100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
-        }
-        .animate-slide-in {
-          animation: slide-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-      `}</style>
     </div>
   );
 }

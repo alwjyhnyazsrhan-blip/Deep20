@@ -1,10 +1,23 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { auth } from '../firebase';
-import { createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, updateProfile } from 'firebase/auth';
+import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { findUsersByEmail, findUsersByUsername, upsertUserDoc } from '../services/supabaseDb';
-import { AlertCircle, Loader2, Eye, EyeOff } from 'lucide-react';
+import {
+  AlertCircle,
+  Loader2,
+  Eye,
+  EyeOff,
+  Crown,
+  User,
+  Mail,
+  Lock,
+  CheckCircle2,
+  X,
+  ImagePlus,
+  Check,
+} from 'lucide-react';
 import { registerNewUserSession, setLoginInProgress } from '../services/sessionManager';
-import { extractEmailUsername, isDisallowedDefaultUsername, resolveRealUsername } from '../utils/playerIdentity';
+import { isDisallowedDefaultUsername } from '../utils/playerIdentity';
 
 interface RegisterScreenProps {
   onSuccess: (name: string, email: string) => void;
@@ -12,58 +25,50 @@ interface RegisterScreenProps {
   onNavigateToLanding: () => void;
 }
 
-export default function RegisterScreen({ onSuccess, onNavigateToLogin, onNavigateToLanding }: RegisterScreenProps) {
+const DEFAULT_REGISTER_AVATAR = '/assets/aistudio/IMG-20261201-WA0002_056d4b9a.jpg';
+const SAVED_AUTH_AVATAR_KEY = 'kod_auth_preview_avatar';
+
+export default function RegisterScreen({
+  onSuccess,
+  onNavigateToLogin,
+  onNavigateToLanding,
+}: RegisterScreenProps) {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(true);
-  
+
   const [showPassword, setShowPassword] = useState(false);
-  
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const googleRegisterInProgress = useRef(false);
+  const [avatarPreview, setAvatarPreview] = useState<string>(DEFAULT_REGISTER_AVATAR);
+  const [showTermsModal, setShowTermsModal] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [usernameFocused, setUsernameFocused] = useState(false);
-  const [emailFocused, setEmailFocused] = useState(false);
-  const [passwordFocused, setPasswordFocused] = useState(false);
-
-  const [dimensions, setDimensions] = useState({ width: '100%', height: '100%' });
-
-  useEffect(() => {
-    const handleResize = () => {
-      // Fit poster into viewport with some safe margins
-      const parentWidth = window.innerWidth * 0.95;
-      const parentHeight = window.innerHeight * 0.92;
-      const imgAspect = 1024 / 1536; // Exact aspect ratio of WA0058.jpg (1024x1536, i.e. 2/3)
-
-      let width = 0;
-      let height = 0;
-
-      if (parentWidth / parentHeight > imgAspect) {
-        // Window is wider: constrain by height
-        height = parentHeight;
-        width = parentHeight * imgAspect;
-      } else {
-        // Window is taller: constrain by width
-        width = parentWidth;
-        height = parentWidth / imgAspect;
+  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (result) {
+        setAvatarPreview(result);
+        try {
+          localStorage.setItem(SAVED_AUTH_AVATAR_KEY, result);
+        } catch {
+          // Ignore storage quota errors
+        }
       }
-
-      setDimensions({
-        width: `${width}px`,
-        height: `${height}px`,
-      });
     };
-
-    window.addEventListener('resize', handleResize);
-    handleResize();
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+    reader.readAsDataURL(file);
+  };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !email.trim() || !password) {
+    if (!username.trim() || !email.trim() || !password || !confirmPassword) {
       setError('يرجى ملء جميع الحقول المطلوبة.');
       return;
     }
@@ -73,8 +78,13 @@ export default function RegisterScreen({ onSuccess, onNavigateToLogin, onNavigat
       return;
     }
 
+    if (password !== confirmPassword) {
+      setError('كلمتا المرور غير متطابقتين. يرجى التأكد وإعادة المحاولة.');
+      return;
+    }
+
     if (!agreedToTerms) {
-      setError('يرجى الموافقة على الشروط والأحكام للمتابعة.');
+      setError('يرجى الموافقة على الشروط والأحكام وسياسة الخصوصية للمتابعة.');
       return;
     }
 
@@ -93,20 +103,18 @@ export default function RegisterScreen({ onSuccess, onNavigateToLogin, onNavigat
         return;
       }
 
-      // 1. Check if email is already in use in Supabase
       const existingEmailUsers = await findUsersByEmail(cleanEmail, 1);
       if (existingEmailUsers.length > 0) {
         setLoginInProgress(false);
-        setError('❌ هذا البريد الإلكتروني مستخدم بالفعل لحساب آخر. لا يمكن إنشاء أكثر من حساب بنفس البريد الإلكتروني.');
+        setError('هذا البريد الإلكتروني مستخدم بالفعل لحساب آخر. لا يمكن إنشاء أكثر من حساب بنفس البريد الإلكتروني.');
         setLoading(false);
         return;
       }
 
-      // 2. Check if username is already taken in Supabase
       const existingUsernameUsers = await findUsersByUsername(cleanUsername, 1);
       if (existingUsernameUsers.length > 0) {
         setLoginInProgress(false);
-        setError('❌ اسم المستخدم هذا مسجل بالفعل لدى لاعب آخر. يرجى اختيار اسم غير مكرر.');
+        setError('اسم المستخدم هذا مسجل بالفعل لدى لاعب آخر. يرجى اختيار اسم غير مكرر.');
         setLoading(false);
         return;
       }
@@ -115,7 +123,7 @@ export default function RegisterScreen({ onSuccess, onNavigateToLogin, onNavigat
       if (result.user && result.user.email) {
         await updateProfile(result.user, { displayName: cleanUsername }).catch(() => {});
         const nowIso = new Date().toISOString();
-        // Save complete initial player profile & achievements to Supabase
+
         try {
           await upsertUserDoc(result.user.uid, {
             userId: result.user.uid,
@@ -134,9 +142,78 @@ export default function RegisterScreen({ onSuccess, onNavigateToLogin, onNavigat
             shipTowerLevel: 1,
             shipTowerUpgrade: null,
             ships: [
-              { id: 's1', name: 'قارب', status: 'docked', left: '45%', top: '38%', scaleX: 1, moving: false, exists: true, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-              { id: 's2', name: 'قارب', status: 'docked', left: '45%', top: '47%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-              { id: 's3', name: 'قارب', status: 'docked', left: '45%', top: '56%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
+              {
+                id: 's1',
+                name: 'قارب',
+                status: 'docked',
+                left: '45%',
+                top: '38%',
+                scaleX: 1,
+                moving: false,
+                exists: true,
+                crewPower: 0,
+                hasNetUpgrade: false,
+                hasEngineUpgrade: false,
+                level: 1,
+                hook: 50,
+                cargo: 500,
+                heart: 500,
+                maxHeart: 500,
+                energySyncedToCargo: true,
+                durationStr: '4د',
+                power: 10,
+                armor: 10,
+                fishTypes: ['هامور'],
+                imgEmoji: '🛶',
+              },
+              {
+                id: 's2',
+                name: 'قارب',
+                status: 'docked',
+                left: '45%',
+                top: '47%',
+                scaleX: 1,
+                moving: false,
+                exists: false,
+                crewPower: 0,
+                hasNetUpgrade: false,
+                hasEngineUpgrade: false,
+                level: 1,
+                hook: 50,
+                cargo: 500,
+                heart: 500,
+                maxHeart: 500,
+                energySyncedToCargo: true,
+                durationStr: '4د',
+                power: 10,
+                armor: 10,
+                fishTypes: ['هامور'],
+                imgEmoji: '🛶',
+              },
+              {
+                id: 's3',
+                name: 'قارب',
+                status: 'docked',
+                left: '45%',
+                top: '56%',
+                scaleX: 1,
+                moving: false,
+                exists: false,
+                crewPower: 0,
+                hasNetUpgrade: false,
+                hasEngineUpgrade: false,
+                level: 1,
+                hook: 50,
+                cargo: 500,
+                heart: 500,
+                maxHeart: 500,
+                energySyncedToCargo: true,
+                durationStr: '4د',
+                power: 10,
+                armor: 10,
+                fishTypes: ['هامور'],
+                imgEmoji: '🛶',
+              },
             ],
             crew: [
               { id: 'c1', name: 'القبطان صخر', role: 'قبطان البحار', power: 30, cost: 150, avatar: '👨‍✈️', hired: false },
@@ -215,16 +292,14 @@ export default function RegisterScreen({ onSuccess, onNavigateToLogin, onNavigat
             bgTheme: 'classic',
             profileTheme: 'default',
             createdAt: nowIso,
-            updatedAt: nowIso
+            updatedAt: nowIso,
           });
         } catch (dbErr) {
           console.error('[Supabase Register Error] Error setting initial profile:', dbErr);
         }
 
-        // Register unique active session directly in Supabase to invalidate any old sessions
         await registerNewUserSession(result.user.uid);
         setLoginInProgress(false);
-
         onSuccess(cleanUsername, result.user.email);
       }
     } catch (err: any) {
@@ -245,300 +320,718 @@ export default function RegisterScreen({ onSuccess, onNavigateToLogin, onNavigat
     }
   };
 
-  const handleGoogleLogin = async () => {
-    if (googleRegisterInProgress.current) return;
-    googleRegisterInProgress.current = true;
-    setLoading(true);
-    setError('');
-    setLoginInProgress(true);
-
-    try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({
-        prompt: 'select_account'
-      });
-
-      const result = await signInWithPopup(auth, provider);
-      const user = result.user;
-
-      if (user && user.email) {
-        const cleanEmail = user.email.toLowerCase().trim();
-        let existingFirestoreUsername = '';
-
-        // Check if there is an existing username in Supabase
-        try {
-          const matchedUsers = await findUsersByEmail(cleanEmail, 1);
-          if (matchedUsers.length > 0) {
-            existingFirestoreUsername = matchedUsers[0].username || '';
-          }
-        } catch (dbErr: any) {
-          console.error('[Supabase Google Register Check Error]:', dbErr);
-        }
-
-        const name = resolveRealUsername(
-          existingFirestoreUsername,
-          user.displayName,
-          extractEmailUsername(user.email)
-        );
-
-        // Register unique active session directly in Supabase to invalidate any old sessions
-        await registerNewUserSession(user.uid);
-        setLoginInProgress(false);
-
-        onSuccess(name, user.email);
-      }
-    } catch (err: any) {
-      setLoginInProgress(false);
-      if (err.code === 'auth/cancelled-popup-request' || err.code === 'auth/popup-closed-by-user') {
-        console.warn('Google auth register popup dismissed:', err.code);
-      } else {
-        console.warn('Google auth register notice:', err);
-      }
-      let userFriendlyMessage = 'حدث خطأ غير متوقع أثناء تسجيل الدخول أو إنشاء الحساب عبر Google.';
-      
-      if (err.code === 'auth/popup-blocked') {
-        userFriendlyMessage = 'تم حظر النافذة المنبثقة من قبل المتصفح. يرجى السماح بالنوافذ المنبثقة أو استخدام الدخول السريع في شاشة الدخول.';
-      } else if (err.code === 'auth/cancelled-popup-request' || err.code === 'auth/popup-closed-by-user') {
-        userFriendlyMessage = 'تم إغلاق نافذة الدخول عبر Google.';
-      } else if (err.code === 'auth/network-request-failed' || err.code === 'auth/unauthorized-domain' || (err.message && err.message.includes('unauthorized-domain'))) {
-        onNavigateToLogin();
-        return;
-      }
-      setError(userFriendlyMessage);
-    } finally {
-      setLoginInProgress(false);
-      googleRegisterInProgress.current = false;
-      setLoading(false);
-    }
-  };
-
   return (
     <div
       id="register-screen-container"
-      className="min-h-screen w-full bg-[#04060b] text-white flex flex-col items-center justify-center font-['Cairo',_sans-serif] relative p-4 overflow-hidden select-none"
       dir="rtl"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        width: '100vw',
+        minWidth: '1024px',
+        height: '100dvh',
+        overflowY: 'auto',
+        overflowX: 'hidden',
+        background:
+          'radial-gradient(ellipse at 20% 85%, rgba(8, 145, 178, 0.22) 0%, transparent 52%), radial-gradient(ellipse at 82% 80%, rgba(217, 119, 6, 0.16) 0%, transparent 48%), linear-gradient(180deg, #020812 0%, #051121 55%, #020a14 100%)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '32px 28px',
+        boxSizing: 'border-box',
+        fontFamily: '"Cairo", system-ui, sans-serif',
+        color: '#f8fafc',
+      }}
     >
-      {/* Deep Sea Blurred Epic Background */}
-      <div 
-        className="absolute inset-0 bg-cover bg-center filter blur-lg scale-105 opacity-35 z-0 pointer-events-none"
-        style={{ backgroundImage: `url('https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/IMG-20260722-WA0058.jpg')` }}
+      {/* Hidden Avatar File Picker */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleAvatarFileChange}
+        style={{ display: 'none' }}
       />
-      <div className="absolute inset-0 bg-black/60 z-0 pointer-events-none" />
 
-      {/* Main Poster Container with exact Mockup Aspect Ratio */}
+      {/* Error Toast Banner */}
+      {error && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '28px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 80,
+            width: 'min(90vw, 760px)',
+            background: 'rgba(69, 10, 10, 0.96)',
+            border: '2px solid rgba(239, 68, 68, 0.65)',
+            borderRadius: '20px',
+            padding: '18px 22px',
+            color: '#fee2e2',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '14px',
+            boxShadow: '0 20px 50px rgba(0,0,0,0.75)',
+          }}
+        >
+          <AlertCircle size={30} color="#f87171" style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, fontSize: '23px', fontWeight: 700, lineHeight: 1.45 }}>{error}</div>
+          <button
+            type="button"
+            onClick={() => setError('')}
+            aria-label="إغلاق التنبيه"
+            style={{
+              background: 'rgba(239, 68, 68, 0.18)',
+              border: 'none',
+              color: '#fca5a5',
+              borderRadius: '10px',
+              width: '40px',
+              height: '40px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <X size={22} />
+          </button>
+        </div>
+      )}
+
+      {/* Main Abyssal Royal Register Card */}
       <div
-        id="register-poster"
-        className="relative rounded-2xl shadow-[0_25px_60px_rgba(0,0,0,0.95)] overflow-hidden z-10 transition-all duration-300 flex flex-col items-center justify-center bg-slate-950"
-        style={{ 
-          width: dimensions.width, 
-          height: dimensions.height,
+        style={{
+          position: 'relative',
+          width: 'min(92vw, 880px)',
+          margin: 'auto',
+          background: 'linear-gradient(180deg, rgba(7, 14, 29, 0.96) 0%, rgba(4, 9, 20, 0.98) 100%)',
+          border: '2px solid rgba(217, 152, 42, 0.44)',
+          borderRadius: '36px',
+          padding: '48px 48px 46px',
+          boxSizing: 'border-box',
+          boxShadow:
+            '0 32px 80px rgba(0, 0, 0, 0.85), 0 0 60px rgba(6, 182, 212, 0.08), inset 0 1px 0 rgba(254, 240, 138, 0.12)',
         }}
       >
-        {/* Complete high-fidelity graphic illustration serving as the exact locked background */}
-        <img
-          src="https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/IMG-20260722-WA0058.jpg"
-          alt="بوابة إنشاء حساب جديد"
-          className="absolute inset-0 w-full h-full object-fill pointer-events-none z-0"
-          referrerPolicy="no-referrer"
-        />
-        
-        {/* Dynamic Alerts rendered as an elegant fixed top-center toast to prevent any overlapping inside the graphic */}
-        {error && (
-          <div 
-            className="fixed top-6 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[90%] bg-red-950/95 border-2 border-red-500/50 rounded-2xl p-4 text-red-100 flex items-start gap-3 shadow-[0_20px_50px_rgba(239,68,68,0.45)] animate-slide-in font-['Cairo',_sans-serif]"
-            dir="rtl"
-          >
-            <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-            <div className="flex-1 text-right">
-              <h5 className="font-extrabold text-xs sm:text-sm text-red-300">تنبيه من بوابة التسجيل</h5>
-              <p className="text-[11px] sm:text-xs mt-1 leading-relaxed font-bold">{error}</p>
-            </div>
-            <button 
-              onClick={() => setError('')} 
-              className="text-red-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-red-900/50 text-xs font-black shrink-0"
+        {/* Top-Right Close Button */}
+        <button
+          type="button"
+          onClick={onNavigateToLanding}
+          aria-label="العودة للشاشة الرئيسية"
+          style={{
+            position: 'absolute',
+            top: '-22px',
+            right: '-22px',
+            width: '74px',
+            height: '74px',
+            borderRadius: '50%',
+            background: 'rgba(30, 41, 59, 0.92)',
+            border: '2px solid rgba(148, 163, 184, 0.35)',
+            color: '#f8fafc',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            boxShadow: '0 10px 26px rgba(0, 0, 0, 0.65)',
+          }}
+        >
+          <X size={34} strokeWidth={2.4} />
+        </button>
+
+        {/* Top Circular Avatar Medallion with Golden Halo & Image-Upload Trigger */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            marginBottom: '22px',
+          }}
+        >
+          <div style={{ position: 'relative', width: '164px', height: '164px', marginBottom: '20px' }}>
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                borderRadius: '50%',
+                padding: '5px',
+                background: 'linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #b45309 100%)',
+                boxShadow:
+                  '0 0 42px rgba(245, 158, 11, 0.45), 0 12px 30px rgba(0, 0, 0, 0.75)',
+                boxSizing: 'border-box',
+              }}
             >
-              ✕
+              <img
+                src={avatarPreview}
+                alt="شعار مملكة ملوك الأعماق"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = '/backgrounds/harbor_main.webp';
+                }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: '50%',
+                  objectFit: 'cover',
+                  display: 'block',
+                  background: '#0b172a',
+                }}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="اختيار صورة رمزية"
+              aria-label="اختيار صورة رمزية"
+              style={{
+                position: 'absolute',
+                left: '-2px',
+                bottom: '4px',
+                width: '54px',
+                height: '54px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)',
+                border: '3px solid #070e1d',
+                color: '#0b0f17',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                boxShadow: '0 6px 16px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              <ImagePlus size={25} strokeWidth={2.4} />
             </button>
           </div>
-        )}
 
-        {/* Form Container */}
-        <form onSubmit={handleRegister} className="absolute inset-0 z-20 pointer-events-none">
-          
-          {/* Box 1: Username Input */}
-          <div 
-            className="absolute pointer-events-auto"
-            style={{ top: '34.5%', left: '24.2%', width: '51.6%', height: '4.2%' }}
+          {/* Royal Brand Crown Tag */}
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '10px',
+              padding: '8px 28px',
+              borderRadius: '999px',
+              background: 'rgba(245, 158, 11, 0.1)',
+              border: '1.5px solid rgba(245, 158, 11, 0.45)',
+              color: '#f5c451',
+              fontSize: '25px',
+              fontWeight: 800,
+              marginBottom: '16px',
+            }}
           >
-            <div className="relative w-full h-full flex items-center">
+            <Crown size={24} color="#fbbf24" />
+            <span>هامور ملوك الأعماق</span>
+          </div>
+
+          <h1
+            style={{
+              margin: '0 0 8px',
+              fontSize: '48px',
+              fontWeight: 900,
+              color: '#ffffff',
+              textAlign: 'center',
+              lineHeight: 1.2,
+              letterSpacing: '-0.01em',
+            }}
+          >
+            إنشاء حساب ملكي جديد
+          </h1>
+
+          <p
+            style={{
+              margin: 0,
+              fontSize: '26px',
+              fontWeight: 600,
+              color: '#8e9eb8',
+              textAlign: 'center',
+            }}
+          >
+            انضم إلى أسطورة هامور ملوك الأعماق
+          </p>
+        </div>
+
+        {/* Segmented Auth Mode Switcher */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '10px',
+            padding: '9px',
+            borderRadius: '22px',
+            background: '#0c1628',
+            border: '1.5px solid rgba(148, 163, 184, 0.16)',
+            marginBottom: '28px',
+          }}
+        >
+          <button
+            type="button"
+            onClick={onNavigateToLogin}
+            style={{
+              height: '70px',
+              borderRadius: '16px',
+              border: 'none',
+              background: 'transparent',
+              color: '#cbd5e1',
+              fontSize: '28px',
+              fontWeight: 800,
+              fontFamily: 'inherit',
+              cursor: 'pointer',
+            }}
+          >
+            تسجيل الدخول
+          </button>
+
+          <button
+            type="button"
+            style={{
+              height: '70px',
+              borderRadius: '16px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #fbbf24 0%, #ea8c00 100%)',
+              color: '#090d16',
+              fontSize: '28px',
+              fontWeight: 900,
+              fontFamily: 'inherit',
+              cursor: 'default',
+              boxShadow: '0 8px 24px rgba(245, 158, 11, 0.34)',
+            }}
+          >
+            إنشاء حساب
+          </button>
+        </div>
+
+        {/* Registration Form */}
+        <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* Field 1: Full Name / Player Name */}
+          <div>
+            <label
+              htmlFor="register-username-input"
+              style={{
+                display: 'block',
+                fontSize: '25px',
+                fontWeight: 800,
+                color: '#e2e8f0',
+                marginBottom: '10px',
+                textAlign: 'right',
+              }}
+            >
+              الاسم الكامل / اسم اللاعب
+            </label>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                background: '#0e172a',
+                border: '1.8px solid rgba(148, 163, 184, 0.22)',
+                borderRadius: '20px',
+                height: '82px',
+                padding: '0 22px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <User size={29} color="#22d3ee" style={{ flexShrink: 0, marginLeft: '16px' }} />
               <input
                 id="register-username-input"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                onFocus={() => setUsernameFocused(true)}
-                onBlur={() => setUsernameFocused(false)}
-                className={`w-full h-full rounded-lg pr-4 pl-4 text-[11px] sm:text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-amber-500/35 transition-all text-right ${
-                  usernameFocused || username !== ''
-                    ? 'bg-[#e5caa0] border border-[#664b30]/40 text-[#2b1604]'
-                    : 'bg-transparent border border-transparent text-transparent placeholder-transparent'
-                }`}
+                placeholder="أدخل اسمك الملكي"
                 required
+                autoComplete="nickname"
+                style={{
+                  flex: 1,
+                  height: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: '#ffffff',
+                  fontSize: '25px',
+                  fontWeight: 700,
+                  fontFamily: 'inherit',
+                  textAlign: 'right',
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
+                }}
               />
             </div>
           </div>
 
-          {/* Box 2: Email Input */}
-          <div 
-            className="absolute pointer-events-auto"
-            style={{ top: '40.9%', left: '24.2%', width: '51.6%', height: '4.2%' }}
-          >
-            <div className="relative w-full h-full flex items-center">
+          {/* Field 2: Email */}
+          <div>
+            <label
+              htmlFor="register-email-input"
+              style={{
+                display: 'block',
+                fontSize: '25px',
+                fontWeight: 800,
+                color: '#e2e8f0',
+                marginBottom: '10px',
+                textAlign: 'right',
+              }}
+            >
+              البريد الإلكتروني
+            </label>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                background: '#0e172a',
+                border: '1.8px solid rgba(148, 163, 184, 0.22)',
+                borderRadius: '20px',
+                height: '82px',
+                padding: '0 22px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <Mail size={29} color="#22d3ee" style={{ flexShrink: 0, marginLeft: '16px' }} />
               <input
                 id="register-email-input"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                onFocus={() => setEmailFocused(true)}
-                onBlur={() => setEmailFocused(false)}
-                className={`w-full h-full rounded-lg pr-4 pl-4 text-[11px] sm:text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-amber-500/35 transition-all text-right ${
-                  emailFocused || email !== ''
-                    ? 'bg-[#e5caa0] border border-[#664b30]/40 text-[#2b1604]'
-                    : 'bg-transparent border border-transparent text-transparent placeholder-transparent'
-                }`}
+                placeholder="king@hammour-depths.com"
                 required
+                autoComplete="email"
+                style={{
+                  flex: 1,
+                  height: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: '#ffffff',
+                  fontSize: '25px',
+                  fontWeight: 700,
+                  fontFamily: 'inherit',
+                  textAlign: 'right',
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
+                }}
               />
             </div>
           </div>
 
-          {/* Box 3: Password Input */}
-          <div 
-            className="absolute pointer-events-auto"
-            style={{ top: '47.2%', left: '24.2%', width: '51.6%', height: '4.2%' }}
-          >
-            <div className="relative w-full h-full flex items-center">
+          {/* Field 3: Password */}
+          <div>
+            <label
+              htmlFor="register-password-input"
+              style={{
+                display: 'block',
+                fontSize: '25px',
+                fontWeight: 800,
+                color: '#e2e8f0',
+                marginBottom: '10px',
+                textAlign: 'right',
+              }}
+            >
+              كلمة المرور
+            </label>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                background: '#0e172a',
+                border: '1.8px solid rgba(148, 163, 184, 0.22)',
+                borderRadius: '20px',
+                height: '82px',
+                padding: '0 22px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <Lock size={29} color="#22d3ee" style={{ flexShrink: 0, marginLeft: '16px' }} />
               <input
                 id="register-password-input"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                onFocus={() => setPasswordFocused(true)}
-                onBlur={() => setPasswordFocused(false)}
-                className={`w-full h-full rounded-lg pr-4 pl-12 text-[11px] sm:text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-amber-500/35 transition-all text-right ${
-                  passwordFocused || password !== ''
-                    ? 'bg-[#e5caa0] border border-[#664b30]/40 text-[#2b1604]'
-                    : 'bg-transparent border border-transparent text-transparent placeholder-transparent'
-                }`}
+                placeholder="أنشئ كلمة مرور قوية"
                 required
                 minLength={6}
+                autoComplete="new-password"
+                style={{
+                  flex: 1,
+                  height: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: '#ffffff',
+                  fontSize: '25px',
+                  fontWeight: 700,
+                  fontFamily: 'inherit',
+                  textAlign: 'right',
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
+                }}
               />
-              
               <button
                 type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className={`absolute left-3 w-5 h-5 flex items-center justify-center text-[#664b30]/75 hover:text-[#2b1604] transition-opacity duration-200 z-10 ${
-                  passwordFocused || password !== '' ? 'opacity-100' : 'opacity-0'
-                }`}
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
               >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showPassword ? <EyeOff size={29} /> : <Eye size={29} />}
               </button>
             </div>
           </div>
 
-          {/* Box 4 Cover: Hiding the pre-printed Invitation Code field from the background image as requested */}
-          <div 
-            className="absolute z-10 rounded-lg flex items-center justify-center select-none overflow-hidden"
-            style={{ 
-              top: '53.5%', 
-              left: '24.2%', 
-              width: '51.6%', 
-              height: '4.2%',
-              background: 'linear-gradient(to bottom, #19120c, #130c06)',
-              border: '1px solid #2d1e13',
-              boxShadow: 'inset 0 2px 5px rgba(0,0,0,0.9), 0 1px 2px rgba(255,255,255,0.05)'
-            }}
-          >
-            <div className="text-[10px] sm:text-xs font-black text-[#5c4a38]/45 tracking-wider font-['Cairo',_sans-serif]">
-              ⚓ مَـرْسَـى الْـمُـلُـوكِ ⚓
+          {/* Field 4: Confirm Password */}
+          <div>
+            <label
+              htmlFor="register-confirm-password-input"
+              style={{
+                display: 'block',
+                fontSize: '25px',
+                fontWeight: 800,
+                color: '#e2e8f0',
+                marginBottom: '10px',
+                textAlign: 'right',
+              }}
+            >
+              تأكيد كلمة المرور
+            </label>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                background: '#0e172a',
+                border:
+                  confirmPassword && confirmPassword !== password
+                    ? '1.8px solid rgba(239, 68, 68, 0.7)'
+                    : '1.8px solid rgba(148, 163, 184, 0.22)',
+                borderRadius: '20px',
+                height: '82px',
+                padding: '0 22px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <CheckCircle2
+                size={29}
+                color={confirmPassword && confirmPassword === password ? '#22c55e' : '#22d3ee'}
+                style={{ flexShrink: 0, marginLeft: '16px' }}
+              />
+              <input
+                id="register-confirm-password-input"
+                type={showConfirmPassword ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="أعد إدخال كلمة المرور"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                style={{
+                  flex: 1,
+                  height: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: '#ffffff',
+                  fontSize: '25px',
+                  fontWeight: 700,
+                  fontFamily: 'inherit',
+                  textAlign: 'right',
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                aria-label={showConfirmPassword ? 'إخفاء تأكيد كلمة المرور' : 'إظهار تأكيد كلمة المرور'}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                {showConfirmPassword ? <EyeOff size={29} /> : <Eye size={29} />}
+              </button>
             </div>
           </div>
 
-          {/* Agreed to Terms Checkbox overlay */}
-          <div 
-            className="absolute pointer-events-auto flex items-center justify-center select-none cursor-pointer"
-            style={{ top: '58.8%', left: '24.2%', width: '51.6%', height: '2.5%' }}
-            onClick={() => setAgreedToTerms(!agreedToTerms)}
+          {/* Terms & Privacy Checkbox */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-start',
+              gap: '14px',
+              marginTop: '6px',
+              marginBottom: '6px',
+            }}
           >
-            {/* Draw a small clean solid background box right over the pre-printed checkbox to render the checked/unchecked state cleanly */}
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 w-4 h-4 rounded border border-[#664b30]/40 bg-[#e5caa0] flex items-center justify-center z-10 shadow-[inset_0_1px_3px_rgba(0,0,0,0.3)]">
-              {agreedToTerms && (
-                <span className="text-[#2b1604] text-[10px] sm:text-xs font-black select-none">✓</span>
-              )}
-            </div>
-            {/* Invisible text placeholder to occupy space and capture clicks, perfectly matching the alignment */}
-            <span className="text-[10px] sm:text-xs font-black text-transparent select-none leading-none pr-6 w-full text-right">
-              أوافق على الشروط والأحكام وسياسة الخصوصية
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={agreedToTerms}
+              onClick={() => setAgreedToTerms((prev) => !prev)}
+              style={{
+                width: '32px',
+                height: '32px',
+                borderRadius: '9px',
+                background: agreedToTerms ? '#ffffff' : 'rgba(15, 23, 42, 0.9)',
+                border: agreedToTerms
+                  ? '2px solid #ffffff'
+                  : '2px solid rgba(148, 163, 184, 0.45)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#090d16',
+                cursor: 'pointer',
+                flexShrink: 0,
+                padding: 0,
+              }}
+            >
+              {agreedToTerms && <Check size={22} strokeWidth={3.2} />}
+            </button>
+
+            <span style={{ fontSize: '24px', fontWeight: 700, color: '#cbd5e1', lineHeight: 1.4 }}>
+              أوافق على{' '}
+              <button
+                type="button"
+                onClick={() => setShowTermsModal(true)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  color: '#f5b82e',
+                  fontSize: 'inherit',
+                  fontWeight: 800,
+                  fontFamily: 'inherit',
+                  cursor: 'pointer',
+                }}
+              >
+                الشروط والأحكام
+              </button>{' '}
+              و{' '}
+              <button
+                type="button"
+                onClick={() => setShowTermsModal(true)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  color: '#f5b82e',
+                  fontSize: 'inherit',
+                  fontWeight: 800,
+                  fontFamily: 'inherit',
+                  cursor: 'pointer',
+                }}
+              >
+                سياسة الخصوصية
+              </button>
             </span>
           </div>
 
-          {/* Submit Register Button */}
+          {/* Primary Golden CTA Button */}
           <button
             id="register-submit-btn"
             type="submit"
             disabled={loading}
-            className="absolute pointer-events-auto rounded-lg overflow-hidden flex items-center justify-center cursor-pointer transition-all active:scale-[0.97] hover:bg-yellow-500/10 hover:shadow-[0_0_20px_rgba(251,191,36,0.35)]"
-            style={{ top: '64.0%', left: '24.2%', width: '51.6%', height: '4.3%' }}
+            style={{
+              width: '100%',
+              height: '88px',
+              borderRadius: '22px',
+              border: 'none',
+              background: 'linear-gradient(90deg, #f59e0b 0%, #fbbf24 50%, #f59e0b 100%)',
+              color: '#090d16',
+              fontSize: '31px',
+              fontWeight: 900,
+              fontFamily: 'inherit',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '14px',
+              cursor: loading ? 'not-allowed' : 'pointer',
+              opacity: loading ? 0.78 : 1,
+              boxShadow: '0 14px 36px rgba(245, 158, 11, 0.38)',
+              marginTop: '4px',
+            }}
           >
-            {loading && (
-              <Loader2 className="w-5 h-5 animate-spin text-[#fbd172] z-10" />
+            {loading ? (
+              <Loader2 size={32} className="animate-spin" />
+            ) : (
+              <>
+                <span>انضم إلى ملوك الأعماق</span>
+                <Crown size={30} strokeWidth={2.5} />
+              </>
             )}
           </button>
-
-          {/* Google Login button placeholder */}
-          <button
-            id="register-google-btn"
-            type="button"
-            onClick={handleGoogleLogin}
-            disabled={loading}
-            className="absolute pointer-events-auto rounded-lg overflow-hidden flex items-center justify-center cursor-pointer transition-all active:scale-[0.97] hover:bg-white/10"
-            style={{ top: '74.1%', left: '24.2%', width: '51.6%', height: '4.3%' }}
-          >
-            {loading && (
-              <Loader2 className="w-5 h-5 animate-spin text-amber-600 z-10" />
-            )}
-          </button>
-
-          {/* Already have account -> Navigate to Login */}
-          <button
-            id="goto-login-btn"
-            type="button"
-            onClick={onNavigateToLogin}
-            className="absolute pointer-events-auto rounded flex items-center justify-center cursor-pointer bg-transparent border-none text-transparent"
-            style={{ top: '80.5%', left: '30%', width: '40%', height: '2.5%' }}
-          >
-            لديك حساب بالفعل؟ سجل الدخول
-          </button>
-
-          {/* Quick Landing Back-button if they click top area logo/chains */}
-          <div 
-            onClick={onNavigateToLanding}
-            className="absolute pointer-events-auto cursor-pointer"
-            style={{ top: '1.2%', left: '44%', width: '12%', height: '8%' }}
-            title="العودة لشاشة البدء"
-          />
-
         </form>
       </div>
 
-      <style>{`
-        @keyframes slide-in {
-          0% { transform: translate(-50%, -100%) scale(0.9); opacity: 0; }
-          100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
-        }
-        .animate-slide-in {
-          animation: slide-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-      `}</style>
+      {/* Terms & Privacy Info Modal */}
+      {showTermsModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 95,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            background: 'rgba(2, 6, 15, 0.85)',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          <div
+            style={{
+              background: '#0a1222',
+              border: '2px solid rgba(245, 158, 11, 0.5)',
+              borderRadius: '26px',
+              padding: '32px',
+              width: 'min(92vw, 660px)',
+              textAlign: 'right',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.85)',
+            }}
+          >
+            <h3 style={{ fontSize: '30px', fontWeight: 900, color: '#fbbf24', margin: '0 0 16px' }}>
+              الشروط والأحكام وسياسة الخصوصية
+            </h3>
+            <p style={{ fontSize: '22px', color: '#cbd5e1', lineHeight: 1.7, margin: '0 0 24px' }}>
+              تُستخدم بيانات حسابك (الاسم والبريد الإلكتروني) فقط لحفظ تقدمك في لعبة هامور ملوك الأعماق ومزامنة أسطولك ومينائك بأمان، مع الالتزام باللعب النظيف واحترام جميع اللاعبين داخل الدردشة والتحالفات.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setAgreedToTerms(true);
+                setShowTermsModal(false);
+              }}
+              style={{
+                width: '100%',
+                height: '70px',
+                borderRadius: '16px',
+                border: 'none',
+                background: 'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)',
+                color: '#090d16',
+                fontSize: '25px',
+                fontWeight: 900,
+                fontFamily: 'inherit',
+                cursor: 'pointer',
+              }}
+            >
+              موافق وإغلاق
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

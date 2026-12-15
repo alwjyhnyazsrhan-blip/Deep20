@@ -129,6 +129,7 @@ import TopBarHud from './components/TopBarHud';
 import ProfileAvatarModal, { isImageAvatarValue } from './components/ProfileAvatarModal';
 import RealisticBurnEffect from './components/RealisticBurnEffect';
 import HarborInfernoOverlay from './components/HarborInfernoOverlay';
+import HarborLoadingScreen from './components/HarborLoadingScreen';
 import { TribeMonsterHarborBattle } from './components/TribeMonsterHarborBattle';
 import tribeMonsterIconImg from './assets/images/tribe_monster_icon_1796481600139.jpg';
 
@@ -424,6 +425,9 @@ export default function App() {
   const [authScreen, setAuthScreen] = useState<'landing' | 'login' | 'register'>('landing');
 
   const [loadingFirebase, setLoadingFirebase] = useState<boolean>(true);
+  const [showHarborLoading, setShowHarborLoading] = useState<boolean>(true);
+  const [harborSceneMounted, setHarborSceneMounted] = useState<boolean>(false);
+  const prevIsLoggedInRef = useRef<boolean>(isLoggedIn);
   const isLoadedFromFirebase = useRef(false);
   const isDeletingAccount = useRef(false);
   const unsubUserSnapshot = useRef<(() => void) | null>(null);
@@ -5174,6 +5178,7 @@ export default function App() {
   const shouldPlayHarborVideo =
     isLoggedIn &&
     !loadingFirebase &&
+    harborSceneMounted &&
     !portDestroyed &&
     bgTheme === 'classic' &&
     !disableAnimatedBackground &&
@@ -5211,6 +5216,30 @@ export default function App() {
     }
     ensureHarborVideoPlaying(!isMusicMuted);
   }, [shouldPlayHarborVideo, isMusicMuted, bgVideoSrc, ensureHarborVideoPlaying]);
+
+  // Ensure the pre-entry loading screen always runs BEFORE entering the main scene on login/logout cycles
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setShowHarborLoading(true);
+      setHarborSceneMounted(false);
+    } else if (!prevIsLoggedInRef.current) {
+      setShowHarborLoading(true);
+      setHarborSceneMounted(false);
+    }
+    prevIsLoggedInRef.current = isLoggedIn;
+  }, [isLoggedIn]);
+
+  // Real scene assets synchronized with the Harbor Loading Screen progress bar
+  const harborPreloadAssets = useMemo(
+    () => [
+      getHarborBackgroundUrl(bgTheme),
+      getFishHouseImageUrl(fishStorageLevel),
+      getHarborImageUrl(shipTowerLevel),
+      '/assets/orig_bg.png',
+      '/assets/icon_clan_alliance.png',
+    ],
+    [bgTheme, fishStorageLevel, shipTowerLevel]
+  );
 
   useEffect(() => {
     if (!shouldPlayHarborVideo) return;
@@ -9750,6 +9779,8 @@ export default function App() {
       setServer(serv);
       setPirateClass(pCl);
     }
+    setShowHarborLoading(true);
+    setHarborSceneMounted(false);
     setIsLoggedIn(true);
 
     if (authUser) {
@@ -13813,42 +13844,6 @@ export default function App() {
     );
   };
 
-  if (loadingFirebase) {
-    return (
-      <>
-        {renderGlobalToastOverlay()}
-        <div style={{
-          width: '100vw',
-          height: '100vh',
-          background: '#0b1329',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: '#ffffff',
-          fontFamily: '"Cairo", sans-serif'
-        }}>
-          <div style={{
-            border: '4px solid rgba(250, 204, 21, 0.1)',
-            width: '48px',
-            height: '48px',
-            borderRadius: '50%',
-            borderLeftColor: '#facc15',
-            animation: 'spin 1s linear infinite',
-            marginBottom: '20px'
-          }}></div>
-          <p>جاري تحميل أسطولك من السحابة...</p>
-          <style>{`
-            @keyframes spin {
-              0% { transform: rotate(0deg); }
-              100% { transform: rotate(360deg); }
-            }
-          `}</style>
-        </div>
-      </>
-    );
-  }
-
   // --- Render Impassable Modal If Session Was Terminated by Another Device ---
   if (sessionTerminationNotice) {
     return (
@@ -13988,7 +13983,7 @@ export default function App() {
     );
   }
 
-  if (!isLoggedIn) {
+  if (!loadingFirebase && !isLoggedIn) {
     const handleSelectAccount = (name: string, email: string) => {
       let selectedAvatar = '⚓';
       if (email.toLowerCase().includes('neyaz')) {
@@ -14040,8 +14035,13 @@ export default function App() {
     }
   }
 
+  const isPreEntryLoading = loadingFirebase || showHarborLoading;
+  const shouldMountMainScene = !loadingFirebase && (!showHarborLoading || harborSceneMounted);
+
   return (
-    <div style={{ margin: 0, background: '#080604', overflow: 'hidden', width: '100vw', minWidth: '1024px', height: '100dvh', position: 'relative' }}>
+    <>
+      {shouldMountMainScene ? (
+        <div style={{ margin: 0, background: '#080604', overflow: 'hidden', width: '100vw', minWidth: '1024px', height: '100dvh', position: 'relative' }}>
       <style>{`
         @keyframes shake-viewport-extreme {
           0% { transform: translate(0, 0) scale(1) rotate(0deg); }
@@ -25298,6 +25298,25 @@ export default function App() {
           </div>
         </div>
       )}
-    </div>
+
+        </div>
+      ) : (
+        renderGlobalToastOverlay()
+      )}
+
+      {/* Pre-Entry Loading Screen displayed BEFORE entering the main harbor scene (0% -> 100%, then smooth fade-out into main scene) */}
+      {isPreEntryLoading && (
+        <HarborLoadingScreen
+          mode={loadingFirebase ? 'boot' : 'scene'}
+          backgroundUrl={getHarborBackgroundUrl(bgTheme)}
+          assetUrls={harborPreloadAssets}
+          isSceneReady={!loadingFirebase && (!currentUser || userDocReadyUid === currentUser.uid)}
+          onPreReveal={() => setHarborSceneMounted(true)}
+          onComplete={() => {
+            setShowHarborLoading(false);
+          }}
+        />
+      )}
+    </>
   );
 }
