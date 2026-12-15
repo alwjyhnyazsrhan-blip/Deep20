@@ -2276,6 +2276,7 @@ export default function App() {
     targetShipIndex?: number;
     allShips?: boolean;
     isAtomicBomb?: boolean;
+    burnsPort?: boolean;
     extraUserPatch?: Record<string, any>;
   }): Promise<{ ships: any[]; portDestroyed: boolean; blackDeathHits: number; updatedAt: string; dealtDamage: number } | null> => {
     const cleanTargetId = resolveCanonicalUid(params.targetDocId);
@@ -2322,11 +2323,12 @@ export default function App() {
         });
 
         const prevBlackDeathHits = Math.max(0, Math.floor(Number(freshDoc.blackDeathHits) || 0));
-        const nextBlackDeathHits = params.isAtomicBomb
-          ? (freshDoc.portDestroyed ? Math.max(3, prevBlackDeathHits) : Math.min(3, prevBlackDeathHits + 1))
+        const shouldBurnPort = Boolean(params.isAtomicBomb || params.burnsPort);
+        const nextBlackDeathHits = shouldBurnPort
+          ? Math.max(1, prevBlackDeathHits + 1)
           : prevBlackDeathHits;
-        const nextPortDestroyed = params.isAtomicBomb
-          ? (Boolean(freshDoc.portDestroyed) || nextBlackDeathHits >= 3)
+        const nextPortDestroyed = shouldBurnPort
+          ? true
           : Boolean(freshDoc.portDestroyed);
 
         const savedIso = new Date().toISOString();
@@ -3928,8 +3930,9 @@ export default function App() {
       expiresAt: expiresAtIso,
     };
 
-    const targetWasPortDestroyed = Boolean(targetSnapshot.portDestroyed);
     const targetPrevHits = Math.max(0, Math.floor(Number(targetSnapshot.blackDeathHits) || 0));
+    const predictedAdHits = Math.max(1, targetPrevHits + 1);
+    const predictedAdPortDestroyed = true;
 
     let adImpactDone = false;
     let adPersistedResult: { ships: any[]; portDestroyed: boolean; blackDeathHits: number; updatedAt: string; dealtDamage: number } | null = null;
@@ -3937,8 +3940,8 @@ export default function App() {
     if (targetDocId) {
       recentAttackShipDamageRef.current[targetDocId] = {
         ships: updatedShips,
-        portDestroyed: targetWasPortDestroyed,
-        blackDeathHits: targetPrevHits,
+        portDestroyed: predictedAdPortDestroyed,
+        blackDeathHits: predictedAdHits,
         baselineShipsKey: getShipsSignature(targetSnapshot.ships),
         appliedAt: Date.now(),
         appliedAtIso: nowIso,
@@ -3958,12 +3961,10 @@ export default function App() {
       goldChange: 0,
       time: nowTime,
       date: nowIso,
-      title: allDestroyed ? '📡 رسالة التفجير: تم تدمير طاقة جميع سفن أسطولك!' : '📡 استهداف أسطولك برسالة التفجير!',
+      title: '📡🔥 رسالة التفجير: تم إحراق وتدمير خلفية الميناء!',
       log: [
         `📡 قام القبطان @${username} بإطلاق رسالة التفجير [${trimmedCustom || adTitle}] على مينائك ملحقاً ضرر ${flatDamage.toLocaleString()} من طاقة جميع السفن!`,
-        allDestroyed
-          ? `💥 تدمرت طاقة جميع سفن أسطولك وتوقفت عن الإبحار (خلفية الميناء ما زالت سليمة؛ لا تتدمر إلا بعد 3 قنابل الموت الأسود).`
-          : `⚠️ أصابت رسالة التفجير جميع سفن أسطولك، بادر بإصلاح السفن المتضررة!`,
+        `🔥 احترقت خلفية الميناء ومنشآته بالكامل! اضغط على زر [إعادة إعمار الميناء] لترميم الميناء.`,
       ]
     };
 
@@ -3973,6 +3974,7 @@ export default function App() {
           targetDocId,
           damage: flatDamage,
           allShips: true,
+          burnsPort: true,
           extraUserPatch: {
             activeAd: selectedAdKey,
             harborSign: nextHarborSign,
@@ -4009,8 +4011,8 @@ export default function App() {
         await createHarborEvent(targetDocId, 'AD_BOMB', {
           damage: flatDamage,
           allDestroyed,
-          portDestroyed: persisted ? persisted.portDestroyed : targetWasPortDestroyed,
-          blackDeathHits: persisted ? persisted.blackDeathHits : targetPrevHits,
+          portDestroyed: persisted ? persisted.portDestroyed : predictedAdPortDestroyed,
+          blackDeathHits: persisted ? persisted.blackDeathHits : predictedAdHits,
           adKey: selectedAdKey,
           adTitle,
           customMessage: trimmedCustom,
@@ -4035,8 +4037,8 @@ export default function App() {
       if (targetDocId) {
         const confirmed = adPersistedResult;
         const effectiveShips = confirmed ? confirmed.ships : updatedShips;
-        const effectiveDestroyed = confirmed ? confirmed.portDestroyed : targetWasPortDestroyed;
-        const effectiveHits = confirmed ? confirmed.blackDeathHits : targetPrevHits;
+        const effectiveDestroyed = confirmed ? confirmed.portDestroyed : predictedAdPortDestroyed;
+        const effectiveHits = confirmed ? confirmed.blackDeathHits : predictedAdHits;
         setVisitedHarborSign(nextHarborSign);
         setInspectedPlayer((prev: any) => prev && getTargetDefenderId(prev) === targetDocId
           ? {
@@ -4079,15 +4081,13 @@ export default function App() {
       const tribePts = awardTribeAttackPoints(targetSnapshot, targetDocId, TRIBE_PVP_POINTS.detonationMessage, 'إطلاق رسالة التفجير');
       if (trimmedCustom) {
         showToast(
-          allDestroyed
-            ? `🪵 تم تفجير سفن الخصم وتثبيت اللوحة "${trimmedCustom}" في مينائه${tribePts > 0 ? ` (+${tribePts.toLocaleString()} في قوة القبيلة)` : ''}!`
-            : `🪵 تم إلحاق ${flatDamage.toLocaleString()} ضرر بسفن الخصم وتثبيت اللوحة "${trimmedCustom}"${tribePts > 0 ? ` (+${tribePts.toLocaleString()} في قوة القبيلة)` : ''}!`,
+          `🔥🪵 تم إحراق ميناء الخصم وتثبيت اللوحة "${trimmedCustom}" وإنقاص ${flatDamage.toLocaleString()} من طاقة سفنه${tribePts > 0 ? ` (+${tribePts.toLocaleString()} في قوة القبيلة)` : ''}!`,
           "success"
         );
         setAdBombCustomSignText('');
       } else {
         showToast(
-          `💥 تم إطلاق رسالة التفجير وإنقاص ${flatDamage.toLocaleString()} من طاقة أسطول الخصم${tribePts > 0 ? ` (+${tribePts.toLocaleString()} في قوة القبيلة)` : ''}!`,
+          `💥🔥 تم إطلاق رسالة التفجير وإحراق ميناء الخصم وإنقاص ${flatDamage.toLocaleString()} من طاقة أسطوله${tribePts > 0 ? ` (+${tribePts.toLocaleString()} في قوة القبيلة)` : ''}!`,
           "success"
         );
         setPostDetonationModal({
@@ -4223,11 +4223,8 @@ export default function App() {
     const allDestroyed = activeUpdatedShips.length > 0 && activeUpdatedShips.every((s: any) => typeof s.heart === 'number' && s.heart <= 0);
 
     const prevBlackDeathHits = Math.max(0, Math.floor(Number(targetSnapshot.blackDeathHits) || 0));
-    const targetAlreadyDestroyed = Boolean(targetSnapshot.portDestroyed);
-    const predictedBlackDeathHits = targetAlreadyDestroyed
-      ? Math.max(3, prevBlackDeathHits)
-      : Math.min(3, prevBlackDeathHits + 1);
-    const predictedPortDestroyed = targetAlreadyDestroyed || predictedBlackDeathHits >= 3;
+    const predictedBlackDeathHits = Math.max(1, prevBlackDeathHits + 1);
+    const predictedPortDestroyed = true;
 
     let atomicImpactDone = false;
     let atomicPersistedResult: { ships: any[]; portDestroyed: boolean; blackDeathHits: number; updatedAt: string; dealtDamage: number } | null = null;
@@ -4269,20 +4266,12 @@ export default function App() {
           goldChange: 0,
           time: nowTime,
           date: new Date().toISOString(),
-          title: effectiveDestroyed
-            ? '🚨 كارثة الموت الأسود (3/3): تم تدمير خلفية الميناء!'
-            : `🚨 قصف قنبلة الموت الأسود (${effectiveHits}/3) على أسطولك!`,
-          log: effectiveDestroyed
-            ? [
-                `💣 شن القبطان @${username} الضربة الثالثة بقنبلة الموت الأسود (3/3) على مينائك!`,
-                `💥 أدت القنبلة إلى إنقاص -${flatDamage.toLocaleString()} من طاقة كل سفينة في الأسطول.`,
-                `🔥 احترقت خلفية الميناء ومنشآته بالكامل! اضغط على زر [إعادة إعمار الميناء] لترميم الميناء.`
-              ]
-            : [
-                `💣 شن القبطان @${username} هجوماً بقنبلة الموت الأسود (${effectiveHits}/3) على مينائك بضرر -${flatDamage.toLocaleString()} لكل سفينة!`,
-                `🛡️ خلفية الميناء ما زالت صامدة (${effectiveHits} من أصل 3 قنابل الموت الأسود لتدمير الميناء بالكامل).`,
-                `⚠️ تعرضت سفن أسطولك لأضرار بالغة، بادر بإصلاحها فوراً.`
-              ]
+          title: '🚨🔥 كارثة الموت الأسود: تم إحراق وتدمير خلفية الميناء!',
+          log: [
+            `💣 شن القبطان @${username} هجوماً بقنبلة الموت الأسود على مينائك!`,
+            `💥 أدت القنبلة إلى إنقاص -${flatDamage.toLocaleString()} من طاقة كل سفينة في الأسطول.`,
+            `🔥 احترقت خلفية الميناء ومنشآته بالكامل! اضغط على زر [إعادة إعمار الميناء] لترميم الميناء.`
+          ]
         };
 
         if (persisted && atomicImpactDone) {
@@ -8102,7 +8091,7 @@ export default function App() {
             const attackerName = resolveRealUsername(ev.attackerName, realPlayersRef.current.find(p => p.id === attackerId || p.userId === attackerId)?.username) || '';
             const attackerAvatar = ev.attackerAvatar || '☠️';
             const isAreaAttack = ev.type === 'ATOMIC_BOMB' || ev.type === 'AD_BOMB';
-            const isInstantDestroy = ev.type === 'ATOMIC_BOMB';
+            const isInstantDestroy = ev.type === 'ATOMIC_BOMB' || ev.type === 'AD_BOMB';
             const effectiveDmg = dmg;
 
             const activeTargetCandidate =
@@ -8164,14 +8153,10 @@ export default function App() {
             const activeUpdated = workingShips.filter((s: any) => s.exists !== false);
             const isAllDestroyed = isAreaAttack && activeUpdated.length > 0 && activeUpdated.every((s: any) => typeof s.heart === 'number' && s.heart <= 0);
             if (!alreadyAppliedToRow && isInstantDestroy) {
-              workingBlackDeathHits = workingPortDestroyed
-                ? Math.max(3, workingBlackDeathHits)
-                : Math.min(3, workingBlackDeathHits + 1);
+              workingBlackDeathHits = Math.max(1, workingBlackDeathHits + 1);
               blackDeathHitsChanged = true;
-              if (workingBlackDeathHits >= 3) {
-                workingPortDestroyed = true;
-                portChanged = true;
-              }
+              workingPortDestroyed = true;
+              portChanged = true;
             }
 
             const weaponMetaMap: Record<string, { title: string; icon: string }> = {
@@ -9164,8 +9149,8 @@ export default function App() {
           nowMs - createdMs < 60 * 60 * 1000
         ) {
           if (
-            ev?.type === 'ATOMIC_BOMB' &&
-            (Boolean(ev?.payload?.portDestroyed) || Number(ev?.payload?.blackDeathHits || 0) >= 3)
+            (ev?.type === 'ATOMIC_BOMB' || ev?.type === 'AD_BOMB') &&
+            (Boolean(ev?.payload?.portDestroyed) || Number(ev?.payload?.blackDeathHits || 0) >= 1)
           ) {
             hasActiveBombingDestruction = true;
           }
@@ -18763,10 +18748,8 @@ export default function App() {
                       whiteSpace: 'nowrap'
                     }}>
                       {inspectedPlayer.portDestroyed
-                        ? '🔥 الميناء متضرر'
-                        : ((inspectedPlayer.blackDeathHits || 0) > 0
-                          ? `🛡️ ميناء سليم (💣 ${inspectedPlayer.blackDeathHits}/3)`
-                          : '🛡️ ميناء سليم')}
+                        ? '🔥 الميناء محترق'
+                        : '🛡️ ميناء سليم'}
                     </span>
                   </div>
                   <div style={{
@@ -21907,7 +21890,7 @@ export default function App() {
                       <div style={{ fontSize: '38px', fontWeight: '900', color: '#4ade80' }}>رسالة التفجير</div>
                       <div style={{ fontSize: '32px', color: '#86efac', fontWeight: '900', marginTop: '6px' }}>ضرر 45,000 💥 (100 💎)</div>
                       <div style={{ fontSize: '28px', color: '#e2e8f0', lineHeight: '1.45', marginTop: '6px' }}>
-                        إنقاص 45,000 من طاقة جميع سفن الخصم مع بث رسالة وتثبيتها
+                        إنقاص 45,000 من طاقة جميع سفن الخصم وإحراق خلفية الميناء مع بث رسالة وتثبيتها
                       </div>
                     </div>
                   </div>
@@ -21963,7 +21946,7 @@ export default function App() {
                       <div style={{ fontSize: '38px', fontWeight: '900', color: '#fca5a5' }}>قنبلة الموت الأسود</div>
                       <div style={{ fontSize: '32px', color: '#fca5a5', fontWeight: '900', marginTop: '6px' }}>ضرر 70,000 لكل سفينة 💥 (200 💎)</div>
                       <div style={{ fontSize: '28px', color: '#e2e8f0', lineHeight: '1.45', marginTop: '6px' }}>
-                        تنقص 70,000 من طاقة كل سفينة في الأسطول وتدمر خلفية الميناء بعد 3 قنابل
+                        تنقص 70,000 من طاقة كل سفينة في الأسطول وتحرق وتدمر خلفية الميناء بقنبلة واحدة
                       </div>
                     </div>
                   </div>
@@ -24273,7 +24256,7 @@ export default function App() {
             <span>🔥</span>
           </div>
           <div style={{ fontSize: '12px', color: '#fed7aa', marginBottom: '14px', lineHeight: '1.5' }}>
-            لقد تعرض ميناؤك البحري لـ 3 قنابل الموت الأسود؛ احترقت خلفية الميناء ومنشآته. أعد إعمار الميناء لترميم المنشآت!
+            لقد تعرض ميناؤك البحري لقصف بقنبلة الموت الأسود أو رسالة التفجير؛ احترقت خلفية الميناء ومنشآته. أعد إعمار الميناء لترميم المنشآت!
           </div>
           <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
             <button

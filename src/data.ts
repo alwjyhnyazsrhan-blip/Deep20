@@ -965,7 +965,7 @@ export const WEAPONS_DATA: WeaponItemData[] = [
     icon: '📡',
     image: WEAPON_MEDIA_BOMB_ICON,
     bgImage: WEAPON_MEDIA_BOMB_BG,
-    desc: 'رسالة تفجيرية فتاكة تنقص 45,000 من طاقة كل سفن العدو مع بث رسالة وتثبيتها',
+    desc: 'رسالة تفجيرية فتاكة تنقص 45,000 من طاقة كل سفن العدو وتحرق خلفية الميناء مع بث رسالة وتثبيتها',
   },
   {
     id: 'atomicBomb',
@@ -977,7 +977,7 @@ export const WEAPONS_DATA: WeaponItemData[] = [
     icon: '💣',
     image: WEAPON_ATOMIC_BOMB_ICON,
     bgImage: WEAPON_ATOMIC_BOMB_BG,
-    desc: 'قنبلة الموت الأسود الكاسحة تنقص 70,000 من طاقة كل سفينة في الأسطول وتدمر خلفية الميناء بعد 3 قنابل',
+    desc: 'قنبلة الموت الأسود الكاسحة تنقص 70,000 من طاقة كل سفينة في الأسطول وتحرق وتدمر خلفية الميناء بقنبلة واحدة',
   },
   {
     id: 'smallRocket',
