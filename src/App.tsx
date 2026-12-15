@@ -4402,14 +4402,37 @@ export default function App() {
       return;
     }
 
-    setIsProfileLoading(true);
+    setIsProfileLoading(false);
     let freshPlayer = realPlayers.find(p => p.id === resolvedId || p.userId === resolvedId || p.userId === player?.userId || p.id === player?.id) || player;
 
+    const targetKey = getTargetDefenderId(freshPlayer) || freshPlayer?.id || freshPlayer?.userId;
+    if (targetKey && recentAttackShipDamageRef.current[targetKey]) {
+      const overlay = recentAttackShipDamageRef.current[targetKey];
+      if (isAttackOverlayStillValid(overlay, freshPlayer)) {
+        freshPlayer = {
+          ...freshPlayer,
+          ships: overlay.ships,
+          portDestroyed: overlay.portDestroyed,
+          ...(overlay.blackDeathHits !== undefined ? { blackDeathHits: overlay.blackDeathHits } : {})
+        };
+      } else {
+        delete recentAttackShipDamageRef.current[targetKey];
+      }
+    }
+
+    setVisitedTribeDropdownOpen(false);
+    setVisitedTribeDetailsTarget(null);
+    setInspectedPlayer(freshPlayer);
+    if (directVisitShip) {
+      setInspectedPlayerShipVisit(true);
+    }
+
+    // Refresh fresh profile data asynchronously in the background with zero UI freeze
     const targetDocId = resolvedId || player?.id || player?.userId;
     if (targetDocId) {
-      try {
-        const d = await getUserDoc(targetDocId);
-        if (d) {
+      getUserDoc(targetDocId)
+        .then((d) => {
+          if (!d) return;
           const merged = {
             id: d.id || targetDocId,
             userId: d.userId || d.id || targetDocId,
@@ -4437,37 +4460,13 @@ export default function App() {
             harborSign: d.harborSign || freshPlayer.harborSign || null,
             updatedAt: d.updatedAt || new Date().toISOString()
           };
-          freshPlayer = { ...freshPlayer, ...merged };
-        }
-      } catch (err) {
-        console.error('[Supabase Profile Snapshot Fetch Error]:', err);
-      }
+          setInspectedPlayer((cur: any) => (cur && (cur.id === targetDocId || cur.userId === targetDocId) ? { ...cur, ...merged } : cur));
+          setRealPlayers((prev) => prev.map((p) => (p.id === targetDocId || p.userId === targetDocId ? { ...p, ...merged } : p)));
+        })
+        .catch((err) => {
+          console.debug('[Supabase Background Profile Refresh Info]:', err);
+        });
     }
-
-    const targetKey = getTargetDefenderId(freshPlayer) || freshPlayer?.id || freshPlayer?.userId;
-    if (targetKey && recentAttackShipDamageRef.current[targetKey]) {
-      const overlay = recentAttackShipDamageRef.current[targetKey];
-      if (isAttackOverlayStillValid(overlay, freshPlayer)) {
-        freshPlayer = {
-          ...freshPlayer,
-          ships: overlay.ships,
-          portDestroyed: overlay.portDestroyed,
-          ...(overlay.blackDeathHits !== undefined ? { blackDeathHits: overlay.blackDeathHits } : {})
-        };
-      } else {
-        delete recentAttackShipDamageRef.current[targetKey];
-      }
-    }
-
-    setVisitedTribeDropdownOpen(false);
-    setVisitedTribeDetailsTarget(null);
-    setInspectedPlayer(freshPlayer);
-    if (directVisitShip) {
-      setInspectedPlayerShipVisit(true);
-    }
-    setTimeout(() => {
-      setIsProfileLoading(false);
-    }, 400);
   };
 
   // --- Revenge & Counter-Attack Logic (نظام رد الهجوم والانتقام الفوري في محيط المهاجم) ---
@@ -6306,6 +6305,22 @@ export default function App() {
       unsubUserSnapshot.current = rawUnsub;
     };
 
+    // 0. Instantly hydrate from local backup so Gold, Gems, Ships, and Buildings render with 0ms delay
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const rawCached = localStorage.getItem(`local_user_backup_${user.uid}`);
+        if (rawCached) {
+          const cachedDoc = JSON.parse(rawCached);
+          if (cachedDoc && typeof cachedDoc === 'object') {
+            applyFirestoreUserData(cachedDoc, { isInitialLoad: true });
+            activeAuthUidRef.current = user.uid;
+            isLoadedFromFirebase.current = true;
+            setUserDocReadyUid(user.uid);
+          }
+        }
+      } catch {}
+    }
+
     try {
       let existingData = await getUserDoc(user.uid);
 
@@ -7639,6 +7654,39 @@ export default function App() {
 
     return () => unsubscribe();
   }, [isLoggedIn, currentUser, processRawPlayersList]);
+
+  // Instantly keep the current user's entry in realPlayers synchronized with local state for 0ms leaderboard & profile updates
+  useEffect(() => {
+    const activeUid = auth.currentUser?.uid || currentUser?.uid;
+    if (!activeUid) return;
+    setRealPlayers((prev) => {
+      let changed = false;
+      const next = prev.map((p) => {
+        if (p.userId === activeUid || p.id === activeUid) {
+          if (
+            p.gold === gold &&
+            p.gems === gems &&
+            p.fishStorageLevel === fishStorageLevel &&
+            p.shipTowerLevel === shipTowerLevel &&
+            p.ships === ships
+          ) {
+            return p;
+          }
+          changed = true;
+          return {
+            ...p,
+            gold,
+            gems,
+            ships,
+            fishStorageLevel,
+            shipTowerLevel,
+          };
+        }
+        return p;
+      });
+      return changed ? next : prev;
+    });
+  }, [currentUser?.uid, gold, gems, ships, fishStorageLevel, shipTowerLevel]);
 
   // --- Live Supabase Global Notifications Listener ---
   useEffect(() => {
@@ -9662,6 +9710,9 @@ export default function App() {
 
     const currentSig = JSON.stringify({
       g: currentInspected.gold,
+      gm: currentInspected.gems,
+      ftl: currentInspected.fishStorageLevel || 1,
+      stl: currentInspected.shipTowerLevel || 1,
       s: currentInspected.ships,
       pd: currentInspected.portDestroyed,
       bd: currentInspected.blackDeathHits || 0,
@@ -9670,6 +9721,9 @@ export default function App() {
     });
     const updatedSig = JSON.stringify({
       g: updated.gold,
+      gm: updated.gems,
+      ftl: updated.fishStorageLevel || 1,
+      stl: updated.shipTowerLevel || 1,
       s: updated.ships,
       pd: updated.portDestroyed,
       bd: updated.blackDeathHits || 0,
@@ -9749,8 +9803,8 @@ export default function App() {
       setInspectedPlayer((prev: any) => {
         if (!prev || getTargetDefenderId(prev) !== inspectedTargetId) return prev;
         if (
-          JSON.stringify({ s: prev.ships, pd: prev.portDestroyed, bd: prev.blackDeathHits || 0, g: prev.gold, ad: prev.activeAd, hs: prev.harborSign }) ===
-          JSON.stringify({ s: merged.ships, pd: merged.portDestroyed, bd: merged.blackDeathHits || 0, g: merged.gold, ad: merged.activeAd, hs: merged.harborSign })
+          JSON.stringify({ s: prev.ships, pd: prev.portDestroyed, bd: prev.blackDeathHits || 0, g: prev.gold, gm: prev.gems, ftl: prev.fishStorageLevel, stl: prev.shipTowerLevel, ad: prev.activeAd, hs: prev.harborSign }) ===
+          JSON.stringify({ s: merged.ships, pd: merged.portDestroyed, bd: merged.blackDeathHits || 0, g: merged.gold, gm: merged.gems, ftl: merged.fishStorageLevel, stl: merged.shipTowerLevel, ad: merged.activeAd, hs: merged.harborSign })
         ) {
           return prev;
         }

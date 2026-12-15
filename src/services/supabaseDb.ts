@@ -557,6 +557,22 @@ export function subscribeToAllUsers(
   };
 
   const loadInitial = async () => {
+    // 1. Immediately emit from local cache for instant 0ms startup
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const rawCached = localStorage.getItem('local_all_users_cache');
+        if (rawCached) {
+          const cachedList = JSON.parse(rawCached);
+          if (Array.isArray(cachedList) && cachedList.length > 0 && isMounted) {
+            cachedList.forEach((u: any) => {
+              if (u && u.id) usersMap.set(u.id, u);
+            });
+            emit();
+          }
+        }
+      } catch {}
+    }
+
     try {
       const list = await listAllUsers();
       if (!isMounted) return;
@@ -564,6 +580,11 @@ export function subscribeToAllUsers(
       list.forEach((u) => {
         usersMap.set(u.id, u);
       });
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem('local_all_users_cache', JSON.stringify(list));
+        } catch {}
+      }
       emit();
     } catch (err) {
       if (!isMounted) return;

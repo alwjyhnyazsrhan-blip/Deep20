@@ -193,8 +193,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         const cleanClan = (p.tribeName || '').trim() || '-';
 
       const isSelf = currentUser?.uid && (p.userId === currentUser.uid || p.id === currentUser.uid);
-      const goldVal = isSelf && currentGold > (p.gold || 0) ? currentGold : (typeof p.gold === 'number' ? p.gold : 0);
-      const gemsVal = isSelf && currentGems > (p.gems || 0) ? currentGems : (typeof p.gems === 'number' ? p.gems : 0);
+      const goldVal = isSelf ? (typeof currentGold === 'number' ? currentGold : (p.gold || 0)) : (typeof p.gold === 'number' ? p.gold : 0);
+      const gemsVal = isSelf ? (typeof currentGems === 'number' ? currentGems : (p.gems || 0)) : (typeof p.gems === 'number' ? p.gems : 0);
 
       const boomVal =
         typeof p.boomPoints === 'number'
