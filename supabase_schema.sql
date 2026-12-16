@@ -61,6 +61,40 @@ create table if not exists harbor_events (
   created_at timestamp with time zone default timezone('utc'::text, now())
 );
 
+-- 5. جدول طلبات التحويل المباشر ومراجعة الشحن (Manual Transfer Orders)
+create table if not exists manual_transfer_orders (
+  id text primary key,
+  user_id text not null,
+  player_name text default '',
+  player_email text default '',
+  package_id text not null,
+  package_title text not null,
+  amount_sar numeric(10, 2) not null,
+  currency text default 'SAR',
+  gives_gems integer not null default 0,
+  has_cargo_ships boolean not null default false,
+  reference_number text not null,
+  normalized_reference text not null unique,
+  sender_name text default '',
+  proof_note text default '',
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  created_at timestamp with time zone default timezone('utc'::text, now()),
+  reviewed_at timestamp with time zone,
+  reviewed_by text,
+  review_note text default '',
+  credited_at timestamp with time zone
+);
+
+create index if not exists idx_manual_transfer_orders_user_id on manual_transfer_orders(user_id);
+create index if not exists idx_manual_transfer_orders_status on manual_transfer_orders(status);
+
+-- 6. جدول إعدادات اللعبة العامة (بيانات التحويل البنكي القابلة للتعديل من الإدارة)
+create table if not exists app_settings (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamp with time zone default timezone('utc'::text, now())
+);
+
 -- ترقية آمنة للأعمدة في حال كانت الجداول منشأة مسبقاً بدونها
 alter table if exists users add column if not exists tribe_id text;
 alter table if exists users add column if not exists push_subscription jsonb;
@@ -79,6 +113,8 @@ grant all privileges on all tables in schema public to anon, authenticated;
 grant all privileges on all sequences in schema public to anon, authenticated;
 grant all on table public.tribes to anon, authenticated;
 grant all on table public.tribe_members to anon, authenticated;
+grant all on table public.manual_transfer_orders to anon, authenticated;
+grant all on table public.app_settings to anon, authenticated;
 
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant all on sequences to anon, authenticated;
@@ -92,18 +128,24 @@ alter table tribes enable row level security;
 alter table tribe_members enable row level security;
 alter table chats enable row level security;
 alter table harbor_events enable row level security;
+alter table manual_transfer_orders enable row level security;
+alter table app_settings enable row level security;
 
 drop policy if exists "Allow all access to users" on users;
 drop policy if exists "Allow all access to tribes" on tribes;
 drop policy if exists "Allow all access to tribe_members" on tribe_members;
 drop policy if exists "Allow all access to chats" on chats;
 drop policy if exists "Allow all access to harbor_events" on harbor_events;
+drop policy if exists "Allow all access to manual_transfer_orders" on manual_transfer_orders;
+drop policy if exists "Allow all access to app_settings" on app_settings;
 
 create policy "Allow all access to users" on users for all using (true) with check (true);
 create policy "Allow all access to tribes" on tribes for all using (true) with check (true);
 create policy "Allow all access to tribe_members" on tribe_members for all using (true) with check (true);
 create policy "Allow all access to chats" on chats for all using (true) with check (true);
 create policy "Allow all access to harbor_events" on harbor_events for all using (true) with check (true);
+create policy "Allow all access to manual_transfer_orders" on manual_transfer_orders for all using (true) with check (true);
+create policy "Allow all access to app_settings" on app_settings for all using (true) with check (true);
 
 -- ============================================================================
 -- تفعيل التحديثات اللحظية عبر Supabase Realtime (Realtime Publication)
@@ -127,4 +169,5 @@ begin
     alter publication supabase_realtime add table harbor_events;
   end if;
 end $$;
+
 

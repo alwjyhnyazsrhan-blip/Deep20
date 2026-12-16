@@ -1,14 +1,20 @@
 import express from "express";
 import path from "path";
 import crypto from "crypto";
-import fs from "fs";
-import os from "os";
 import { createServer as createViteServer } from "vite";
-import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import { requireAuth, AuthRequest } from "./src/middleware/auth.ts";
+import { adminAuth } from "./src/lib/firebase-admin.ts";
 import { createClient } from "@supabase/supabase-js";
-import { getRechargePackageById } from "./src/data/rechargeCatalog.ts";
+import {
+  approveTransferOrder,
+  createPendingTransferOrder,
+  getTransferConfig,
+  listTransferOrdersForAdmin,
+  listTransferOrdersForUser,
+  rejectTransferOrder,
+  saveTransferConfig,
+} from "./src/server/transferOrdersStore.ts";
 
 dotenv.config();
 
@@ -16,507 +22,439 @@ const SERVER_SUPABASE_URL =
   process.env.VITE_SUPABASE_URL ||
   process.env.SUPABASE_URL ||
   "https://hiaxhimwqfxilfbgleyr.supabase.co";
-const SERVER_SUPABASE_ANON_KEY =
+const SERVER_SUPABASE_KEY =
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY ||
   process.env.SUPABASE_ANON_KEY ||
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhpYXhoaW13cWZ4aWxmYmdsZXlyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NTk3NjksImV4cCI6MjExMTUzNTc2OX0.zpKstej5FpIU7g762D6j_5rjg0eKqOH8Cim7SzwG-Bo";
 
-const serverSupabase = createClient(SERVER_SUPABASE_URL, SERVER_SUPABASE_ANON_KEY, {
+const serverSupabase = createClient(SERVER_SUPABASE_URL, SERVER_SUPABASE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-const PAYMENT_SIGNING_SECRET =
+const ADMIN_SESSION_SECRET =
   (process.env.SESSION_SECRET || "").trim() || crypto.randomBytes(32).toString("hex");
-const VERIFIED_PAYMENTS_FILE = path.join(os.tmpdir(), "kingofdeep_verified_payments.json");
 
-interface VerifiedPaymentRecord {
-  uid: string;
-  packageId: string;
-  amountHalalas: number;
-  verifiedAt: string;
+function getAllowedAdminEmails(): Set<string> {
+  const configured = (process.env.ADMIN_EMAILS || "").trim();
+  if (!configured) {
+    return new Set<string>();
+  }
+  const list = configured
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return new Set(list);
 }
 
-function loadVerifiedPaymentsLedger(): Record<string, VerifiedPaymentRecord> {
+function getConfiguredAdminSecret(): string {
+  return (process.env.ADMIN_PANEL_SECRET || "").trim();
+}
+
+function safeTimingEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf-8");
+  const bufB = Buffer.from(b, "utf-8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function issueAdminSessionToken(identity: string): { token: string; expiresAt: number } {
+  const expiresAt = Date.now() + 8 * 60 * 60 * 1000; // 8 hours
+  const payload = Buffer.from(JSON.stringify({ sub: identity, exp: expiresAt }), "utf-8").toString(
+    "base64url"
+  );
+  const sig = crypto
+    .createHmac("sha256", ADMIN_SESSION_SECRET)
+    .update(payload)
+    .digest("base64url");
+  return { token: `adm.${payload}.${sig}`, expiresAt };
+}
+
+function verifyAdminSessionToken(token: string): { identity: string } | null {
+  if (!getConfiguredAdminSecret()) return null;
+  if (!token.startsWith("adm.")) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [, payload, sig] = parts;
+  if (!payload || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac("sha256", ADMIN_SESSION_SECRET)
+    .update(payload)
+    .digest("base64url");
+  if (!safeTimingEqual(sig, expectedSig)) return null;
+
   try {
-    if (fs.existsSync(VERIFIED_PAYMENTS_FILE)) {
-      const raw = fs.readFileSync(VERIFIED_PAYMENTS_FILE, "utf-8");
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") {
-        return parsed;
-      }
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf-8"));
+    if (!parsed || typeof parsed.sub !== "string" || typeof parsed.exp !== "number") return null;
+    if (Date.now() >= parsed.exp) return null;
+    return { identity: parsed.sub };
+  } catch {
+    return null;
+  }
+}
+
+interface AdminAuthRequest extends AuthRequest {
+  adminIdentity?: string;
+}
+
+async function resolveAdminIdentity(
+  req: express.Request
+): Promise<{ isAdmin: true; identity: string; method: "firebase" | "passcode" } | { isAdmin: false }> {
+  const adminHeader = String(req.headers["x-admin-token"] || "").trim();
+  if (adminHeader) {
+    const verified = verifyAdminSessionToken(adminHeader);
+    if (verified) {
+      return { isAdmin: true, identity: verified.identity, method: "passcode" };
     }
-  } catch (err) {
-    console.warn("Could not read verified payments ledger:", err);
   }
-  return {};
-}
 
-function saveVerifiedPaymentsLedger(ledger: Record<string, VerifiedPaymentRecord>): void {
-  try {
-    fs.writeFileSync(VERIFIED_PAYMENTS_FILE, JSON.stringify(ledger, null, 2), "utf-8");
-  } catch (err) {
-    console.warn("Could not persist verified payments ledger:", err);
-  }
-}
+  const authHeader = String(req.headers.authorization || "").trim();
+  if (authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token.startsWith("adm.")) {
+      const verified = verifyAdminSessionToken(token);
+      if (verified) {
+        return { isAdmin: true, identity: verified.identity, method: "passcode" };
+      }
+      return { isAdmin: false };
+    }
 
-const verifiedPaymentsLedger: Record<string, VerifiedPaymentRecord> = loadVerifiedPaymentsLedger();
+    const allowedAdminEmails = getAllowedAdminEmails();
+    if (allowedAdminEmails.size === 0) {
+      return { isAdmin: false };
+    }
 
-function getPaymentGatewayState() {
-  const rawMoyasar = (process.env.MOYASAR_SECRET_KEY || "").trim();
-  const rawStripe = (process.env.STRIPE_SECRET_KEY || "").trim();
-
-  const moyasarTestRejected = rawMoyasar.length > 0 && !rawMoyasar.startsWith("sk_live_");
-  const stripeTestRejected =
-    rawStripe.length > 0 && !(rawStripe.startsWith("sk_live_") || rawStripe.startsWith("rk_live_"));
-
-  const moyasarEnabled = rawMoyasar.startsWith("sk_live_");
-  const stripeEnabled = rawStripe.startsWith("sk_live_") || rawStripe.startsWith("rk_live_");
-
-  return {
-    moyasarEnabled,
-    stripeEnabled,
-    moyasarKey: moyasarEnabled ? rawMoyasar : "",
-    stripeKey: stripeEnabled ? rawStripe : "",
-    moyasarTestRejected,
-    stripeTestRejected,
-    testKeyRejected: moyasarTestRejected || stripeTestRejected,
-    configured: moyasarEnabled || stripeEnabled,
-  };
-}
-
-function isSafeGatewayId(id: unknown): id is string {
-  return typeof id === "string" && /^[a-zA-Z0-9_-]{8,128}$/.test(id.trim());
-}
-
-function resolveSafeOrigin(req: express.Request): string {
-  const configured = (process.env.APP_URL || "").trim();
-  if (configured) {
     try {
-      const parsed = new URL(configured);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.origin;
+      const decoded = await adminAuth.verifyIdToken(token);
+      const email = String(decoded.email || "").trim().toLowerCase();
+      if (email && allowedAdminEmails.has(email)) {
+        return { isAdmin: true, identity: email, method: "firebase" };
       }
     } catch {
-      // Fallback to request host
+      return { isAdmin: false };
     }
   }
-  const rawProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https")
-    .split(",")[0]
-    .trim()
-    .toLowerCase();
-  const proto = rawProto === "http" ? "http" : "https";
-  const host = String(req.get("host") || "localhost:3000").replace(/[^a-zA-Z0-9.:-]/g, "");
-  return `${proto}://${host}`;
+
+  return { isAdmin: false };
 }
+
+const requireAdmin = async (
+  req: AdminAuthRequest,
+  res: express.Response,
+  next: express.NextFunction
+) => {
+  const adminState = await resolveAdminIdentity(req);
+  if (!adminState.isAdmin) {
+    return res.status(403).json({
+      success: false,
+      error: "صلاحية الإدارة مطلوبة للوصول إلى لوحة مراجعة طلبات التحويل.",
+    });
+  }
+  req.adminIdentity = adminState.identity;
+  next();
+};
 
 async function startServer() {
   const app = express();
   const PORT = 3000;
 
   // Middleware to parse JSON
-  app.use(express.json());
+  app.use(express.json({ limit: "1mb" }));
 
   // Health check endpoint for container probes
-  app.get("/api/health", (req, res) => {
+  app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
   });
 
-  // Strict Real Payment Gateway Configuration (Non-secret public status)
-  app.get("/api/payments/config", (_req, res) => {
-    const gw = getPaymentGatewayState();
-    return res.json({
-      configured: gw.configured,
-      strictLiveOnly: true,
-      testKeyRejected: gw.testKeyRejected,
-      currency: "SAR",
-      providers: [
-        {
-          id: "moyasar",
-          label: "مدى / فيزا / ماستركارد / Apple Pay (Moyasar)",
-          enabled: gw.moyasarEnabled,
-          testKeyRejected: gw.moyasarTestRejected,
-        },
-        {
-          id: "stripe",
-          label: "بطاقة ائتمانية / Apple Pay / Google Pay (Stripe)",
-          enabled: gw.stripeEnabled,
-          testKeyRejected: gw.stripeTestRejected,
-        },
-      ],
-    });
+  // ============================================================================
+  // Direct Bank / Wallet Transfer Recharge System (Manual Review — Zero Fake Gateways)
+  // ============================================================================
+
+  // Public non-secret transfer destination details shown to players
+  app.get("/api/transfer-config", async (_req, res) => {
+    try {
+      const config = await getTransferConfig(serverSupabase);
+      return res.json({
+        success: true,
+        mode: "direct_transfer_review",
+        currency: "SAR",
+        config,
+      });
+    } catch (error: any) {
+      console.error("[GET /api/transfer-config] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: "تعذر تحميل بيانات التحويل البنكي حالياً.",
+      });
+    }
   });
 
-  // Strict Server-Side Checkout Session Creation (Live Payment Only)
-  app.post("/api/payments/create-checkout", requireAuth, async (req: AuthRequest, res) => {
+  // Create a new PENDING transfer order (never credits gems/ships automatically)
+  app.post("/api/transfer-orders", requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user?.uid;
       if (!uid) {
-        return res.status(401).json({ success: false, error: "يجب تسجيل الدخول أولاً لإتمام الشراء." });
+        return res.status(401).json({
+          success: false,
+          error: "يجب تسجيل الدخول أولاً لإرسال طلب التحويل.",
+        });
       }
 
-      const { packageId, provider } = req.body || {};
-      if (typeof packageId !== "string") {
+      const { packageId, referenceNumber, senderName, proofNote } = req.body || {};
+      if (typeof packageId !== "string" || !packageId.trim()) {
         return res.status(400).json({ success: false, error: "معرف الباقة غير صالح." });
       }
-
-      const pkg = getRechargePackageById(packageId);
-      if (!pkg) {
-        return res.status(400).json({ success: false, error: "الباقة المطلوبة غير موجودة." });
-      }
-
-      const gw = getPaymentGatewayState();
-      const selectedProvider =
-        provider === "moyasar" || provider === "stripe"
-          ? provider
-          : gw.moyasarEnabled
-            ? "moyasar"
-            : gw.stripeEnabled
-              ? "stripe"
-              : null;
-
-      if (!selectedProvider || !gw.configured) {
-        return res.status(503).json({
-          success: false,
-          code: gw.testKeyRejected ? "TEST_KEY_REJECTED" : "PAYMENT_GATEWAY_NOT_CONFIGURED",
-          error: gw.testKeyRejected
-            ? "تم رفض مفتاح الاختبار التجريبي (sk_test). هذا النظام يقبل مفاتيح الدفع الحقيقية الفعلية (sk_live) فقط."
-            : "بوابة الدفع الحقيقية غير مفعلة على السيرفر بعد. لن يتم منح أي جواهر بدون ربط بوابة دفع حقيقية.",
-        });
-      }
-
-      if (pkg.price <= 0) {
+      if (typeof referenceNumber !== "string" || !referenceNumber.trim()) {
         return res.status(400).json({
           success: false,
-          error: "هذه الباقة مجانية ويمكن استلامها مباشرة من المتجر دون دفع.",
+          error: "يرجى إدخال رقم المرجع / العملية الخاص بالتحويل.",
         });
       }
 
-      const amountHalalas = Math.round(pkg.price * 100);
-      const orderId = `ord_${crypto.randomUUID()}`;
-      const origin = resolveSafeOrigin(req);
+      // Server ignores any client-supplied price or reward values and resolves strictly from packageId
+      const result = await createPendingTransferOrder(serverSupabase, {
+        userId: uid,
+        playerName: String(req.user?.name || "").trim(),
+        playerEmail: String(req.user?.email || "").trim(),
+        packageId: packageId.trim(),
+        referenceNumber,
+        senderName: typeof senderName === "string" ? senderName : "",
+        proofNote: typeof proofNote === "string" ? proofNote : "",
+      });
 
-      if (selectedProvider === "moyasar") {
-        if (!gw.moyasarEnabled) {
-          return res.status(gw.moyasarTestRejected ? 403 : 503).json({
-            success: false,
-            error: gw.moyasarTestRejected
-              ? "تم رفض مفتاح Moyasar التجريبي. يلزم مفتاح إنتاج حقيقي (sk_live_...)."
-              : "بوابة Moyasar غير مفعلة على السيرفر.",
-          });
-        }
+      if (!result.ok) {
+        return res.status(result.status).json({
+          success: false,
+          error: result.error,
+        });
+      }
 
-        const successUrl = `${origin}/?recharge_provider=moyasar&order_id=${encodeURIComponent(orderId)}&package_id=${encodeURIComponent(pkg.id)}`;
-        const backUrl = `${origin}/?recharge_cancelled=1&order_id=${encodeURIComponent(orderId)}`;
-        const authBasic = Buffer.from(`${gw.moyasarKey}:`).toString("base64");
+      return res.status(201).json({
+        success: true,
+        order: result.order,
+        message:
+          "تم استلام طلب التحويل بنجاح وحالته الآن (قيد المراجعة). سيتم إضافة الجواهر/العناصر لحسابك فور التحقق من التحويل واعتماد الطلب.",
+      });
+    } catch (error: any) {
+      console.error("[POST /api/transfer-orders] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: "حدث خطأ داخلي أثناء حفظ طلب التحويل.",
+      });
+    }
+  });
 
-        const moyasarResp = await fetch("https://api.moyasar.com/v1/invoices", {
-          method: "POST",
-          headers: {
-            Authorization: `Basic ${authBasic}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            amount: amountHalalas,
-            currency: "SAR",
-            description: pkg.givesCargoShips?.length
-              ? `${pkg.title} - ملوك الأعماق`
-              : `${pkg.title} (${pkg.givesGems.toLocaleString("en-US")} جوهرة) - ملوك الأعماق`,
-            callback_url: successUrl,
-            success_url: successUrl,
-            back_url: backUrl,
-            metadata: {
-              orderId,
-              uid,
-              packageId: pkg.id,
-              amountHalalas: String(amountHalalas),
-            },
-          }),
+  // Fetch authenticated player's own transfer orders
+  app.get("/api/transfer-orders/my", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        return res.status(401).json({ success: false, error: "يجب تسجيل الدخول أولاً." });
+      }
+      const orders = await listTransferOrdersForUser(serverSupabase, uid);
+      return res.json({ success: true, orders });
+    } catch (error: any) {
+      console.error("[GET /api/transfer-orders/my] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: "تعذر جلب سجل طلبات التحويل الخاصة بك.",
+      });
+    }
+  });
+
+  // Check whether current caller has admin privileges (fail-closed; never leaks server secrets/config)
+  app.get("/api/admin/me", async (req, res) => {
+    const state = await resolveAdminIdentity(req);
+    if (state.isAdmin) {
+      return res.json({
+        success: true,
+        isAdmin: true,
+        identity: state.identity,
+        method: state.method,
+      });
+    }
+    return res.json({
+      success: true,
+      isAdmin: false,
+    });
+  });
+
+  // Hidden Admin Passcode login (requires ADMIN_PANEL_SECRET env var; returns short-lived HMAC token held in React memory only)
+  app.post("/api/admin/auth", (req, res) => {
+    const configuredSecret = getConfiguredAdminSecret();
+    if (!configuredSecret) {
+      return res.status(403).json({
+        success: false,
+        error: "الدخول الإداري برمز غير مفعل على الخادم.",
+      });
+    }
+
+    const passcode = typeof req.body?.passcode === "string" ? req.body.passcode.trim() : "";
+    if (!passcode || !safeTimingEqual(passcode, configuredSecret)) {
+      return res.status(403).json({
+        success: false,
+        error: "رمز الدخول الإداري غير صحيح.",
+      });
+    }
+
+    const session = issueAdminSessionToken("admin_passcode");
+    return res.json({
+      success: true,
+      adminToken: session.token,
+      expiresAt: session.expiresAt,
+      identity: "admin_passcode",
+    });
+  });
+
+  // Admin: list transfer orders with optional status filter
+  app.get("/api/admin/transfer-orders", requireAdmin, async (req: AdminAuthRequest, res) => {
+    try {
+      const statusParam = typeof req.query.status === "string" ? req.query.status.trim() : "all";
+      const allOrders = await listTransferOrdersForAdmin(serverSupabase);
+      const filteredOrders =
+        statusParam === "pending" || statusParam === "approved" || statusParam === "rejected"
+          ? allOrders.filter((o) => o.status === statusParam)
+          : allOrders;
+
+      return res.json({
+        success: true,
+        orders: filteredOrders,
+        counts: {
+          all: allOrders.length,
+          pending: allOrders.filter((o) => o.status === "pending").length,
+          approved: allOrders.filter((o) => o.status === "approved").length,
+          rejected: allOrders.filter((o) => o.status === "rejected").length,
+        },
+      });
+    } catch (error: any) {
+      console.error("[GET /api/admin/transfer-orders] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: "تعذر جلب قائمة طلبات التحويل.",
+      });
+    }
+  });
+
+  // Admin: approve a pending transfer order and credit rewards to player ONCE
+  app.post(
+    "/api/admin/transfer-orders/:orderId/approve",
+    requireAdmin,
+    async (req: AdminAuthRequest, res) => {
+      try {
+        const orderId = String(req.params.orderId || "").trim();
+        const reviewNote = typeof req.body?.reviewNote === "string" ? req.body.reviewNote : "";
+
+        const result = await approveTransferOrder(serverSupabase, {
+          orderId,
+          reviewedBy: req.adminIdentity || "admin",
+          reviewNote,
         });
 
-        const invoiceData: any = await moyasarResp.json().catch(() => ({}));
-        if (!moyasarResp.ok || !invoiceData?.id || !invoiceData?.url) {
-          return res.status(502).json({
+        if (!result.ok) {
+          return res.status(result.status).json({
             success: false,
-            error: invoiceData?.message || "تعذر إنشاء فاتورة الدفع الحقيقية عبر Moyasar.",
+            error: result.error,
           });
         }
 
         return res.json({
           success: true,
-          provider: "moyasar",
+          order: result.order,
+          newGems: result.newGems,
+          message: "تم اعتماد الطلب وإضافة الجواهر/العناصر لحساب اللاعب مرة واحدة بنجاح.",
+        });
+      } catch (error: any) {
+        console.error("[POST /api/admin/transfer-orders/:orderId/approve] error:", error);
+        return res.status(500).json({
+          success: false,
+          error: "حدث خطأ داخلي أثناء اعتماد الطلب.",
+        });
+      }
+    }
+  );
+
+  // Admin: reject a pending transfer order without adding any rewards
+  app.post(
+    "/api/admin/transfer-orders/:orderId/reject",
+    requireAdmin,
+    async (req: AdminAuthRequest, res) => {
+      try {
+        const orderId = String(req.params.orderId || "").trim();
+        const reviewNote = typeof req.body?.reviewNote === "string" ? req.body.reviewNote : "";
+
+        const result = await rejectTransferOrder(serverSupabase, {
           orderId,
-          gatewayId: invoiceData.id,
-          checkoutUrl: invoiceData.url,
-          packageId: pkg.id,
-          amount: pkg.price,
-          currency: "SAR",
+          reviewedBy: req.adminIdentity || "admin",
+          reviewNote,
         });
-      }
 
-      if (!gw.stripeEnabled) {
-        return res.status(gw.stripeTestRejected ? 403 : 503).json({
+        if (!result.ok) {
+          return res.status(result.status).json({
+            success: false,
+            error: result.error,
+          });
+        }
+
+        return res.json({
+          success: true,
+          order: result.order,
+          message: "تم رفض الطلب بنجاح دون إضافة أي عناصر لحساب اللاعب.",
+        });
+      } catch (error: any) {
+        console.error("[POST /api/admin/transfer-orders/:orderId/reject] error:", error);
+        return res.status(500).json({
           success: false,
-          error: gw.stripeTestRejected
-            ? "تم رفض مفتاح Stripe التجريبي. يلزم مفتاح إنتاج حقيقي (sk_live_...)."
-            : "بوابة Stripe غير مفعلة على السيرفر.",
+          error: "حدث خطأ داخلي أثناء رفض الطلب.",
         });
       }
-
-      const params = new URLSearchParams({
-        mode: "payment",
-        "line_items[0][price_data][currency]": "sar",
-        "line_items[0][price_data][product_data][name]": pkg.title,
-        "line_items[0][price_data][product_data][description]": pkg.givesCargoShips?.length
-          ? `${pkg.givesCargoShips.length} سفن شحن + ${pkg.givesGems.toLocaleString("en-US")} جوهرة وهدايا طواقم - ملوك الأعماق`
-          : `${pkg.givesGems.toLocaleString("en-US")} جوهرة في ملوك الأعماق`,
-        "line_items[0][price_data][unit_amount]": String(amountHalalas),
-        "line_items[0][quantity]": "1",
-        client_reference_id: orderId,
-        "metadata[orderId]": orderId,
-        "metadata[uid]": uid,
-        "metadata[packageId]": pkg.id,
-        "metadata[amountHalalas]": String(amountHalalas),
-        success_url: `${origin}/?recharge_provider=stripe&order_id=${encodeURIComponent(orderId)}&package_id=${encodeURIComponent(pkg.id)}&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${origin}/?recharge_cancelled=1&order_id=${encodeURIComponent(orderId)}`,
-      });
-
-      const stripeResp = await fetch("https://api.stripe.com/v1/checkout/sessions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${gw.stripeKey}`,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: params.toString(),
-      });
-
-      const sessionData: any = await stripeResp.json().catch(() => ({}));
-      if (!stripeResp.ok || !sessionData?.id || !sessionData?.url) {
-        return res.status(502).json({
-          success: false,
-          error: sessionData?.error?.message || "تعذر إنشاء جلسة الدفع الحقيقية عبر Stripe.",
-        });
-      }
-
-      if (sessionData.livemode !== true) {
-        return res.status(403).json({
-          success: false,
-          error: "تم رفض الجلسة لأنها ليست في وضع الدفع الحي الحقيقي (livemode).",
-        });
-      }
-
-      return res.json({
-        success: true,
-        provider: "stripe",
-        orderId,
-        gatewayId: sessionData.id,
-        checkoutUrl: sessionData.url,
-        packageId: pkg.id,
-        amount: pkg.price,
-        currency: "SAR",
-      });
-    } catch (error: any) {
-      console.error("Create checkout error:", error);
-      return res.status(500).json({
-        success: false,
-        error: "حدث خطأ داخلي أثناء تجهيز عملية الدفع الحقيقية.",
-      });
     }
-  });
+  );
 
-  // Strict Server-Side Payment Verification (Live Settlement Proof Only)
-  app.post("/api/payments/verify", requireAuth, async (req: AuthRequest, res) => {
+  // Admin: update editable client bank/wallet transfer destination settings
+  app.put("/api/admin/transfer-config", requireAdmin, async (req: AdminAuthRequest, res) => {
     try {
-      const uid = req.user?.uid;
-      if (!uid) {
-        return res.status(401).json({ success: false, error: "يجب تسجيل الدخول للتحقق من الدفع." });
+      const { bankName, accountHolder, iban, accountNumber, stcPay, instructions } = req.body || {};
+      if (typeof bankName !== "string" || !bankName.trim()) {
+        return res.status(400).json({ success: false, error: "اسم البنك أو وسيلة التحويل مطلوب." });
       }
-
-      const { provider, gatewayId, packageId } = req.body || {};
-      if (provider !== "moyasar" && provider !== "stripe") {
-        return res.status(400).json({ success: false, error: "بوابة الدفع غير صالحة." });
+      if (typeof accountHolder !== "string" || !accountHolder.trim()) {
+        return res.status(400).json({ success: false, error: "اسم صاحب الحساب مطلوب." });
       }
-      if (!isSafeGatewayId(gatewayId)) {
-        return res.status(400).json({ success: false, error: "معرف عملية الدفع غير صالح." });
-      }
-
-      const gw = getPaymentGatewayState();
-      const pkgHint = typeof packageId === "string" ? getRechargePackageById(packageId) : undefined;
-      let resolvedPackageId = pkgHint?.id || "";
-      let verifiedAmountHalalas = 0;
-      let resolvedOrderId = "";
-
-      if (provider === "moyasar") {
-        if (!gw.moyasarEnabled) {
-          return res.status(gw.moyasarTestRejected ? 403 : 503).json({
-            success: false,
-            error: "بوابة Moyasar الحقيقية غير مفعلة للتحقق من الدفع.",
-          });
-        }
-
-        const authBasic = Buffer.from(`${gw.moyasarKey}:`).toString("base64");
-        const invResp = await fetch(
-          `https://api.moyasar.com/v1/invoices/${encodeURIComponent(gatewayId.trim())}`,
-          { headers: { Authorization: `Basic ${authBasic}` } }
-        );
-        const invoice: any = await invResp.json().catch(() => ({}));
-        if (!invResp.ok || !invoice?.id) {
-          return res.status(404).json({
-            success: false,
-            error: "تعذر العثور على الفاتورة في سجل بوابة Moyasar.",
-          });
-        }
-
-        const metaUid = invoice?.metadata?.uid;
-        const metaPkgId = invoice?.metadata?.packageId || resolvedPackageId;
-        const pkg = typeof metaPkgId === "string" ? getRechargePackageById(metaPkgId) : undefined;
-        if (!pkg || metaUid !== uid) {
-          return res.status(403).json({
-            success: false,
-            error: "بيانات الفاتورة لا تطابق حساب اللاعب أو الباقة.",
-          });
-        }
-
-        const expectedHalalas = Math.round(pkg.price * 100);
-        const isPaidInvoice = invoice.status === "paid";
-        const isSar = String(invoice.currency || "").toUpperCase() === "SAR";
-        const amountMatches = Number(invoice.amount) === expectedHalalas;
-        const paymentsList = Array.isArray(invoice.payments) ? invoice.payments : [];
-        const hasVerifiedPaidPayment =
-          paymentsList.length === 0 ||
-          paymentsList.some(
-            (p: any) =>
-              p?.status === "paid" &&
-              Number(p?.amount) === expectedHalalas &&
-              String(p?.currency || "").toUpperCase() === "SAR"
-          );
-
-        if (!isPaidInvoice || !isSar || !amountMatches || !hasVerifiedPaidPayment) {
-          return res.status(402).json({
-            success: false,
-            verified: false,
-            gatewayStatus: invoice.status || "unpaid",
-            error: "لم تكتمل عملية الدفع الحقيقية بنجاح لدى بوابة الدفع بعد.",
-          });
-        }
-
-        resolvedPackageId = pkg.id;
-        verifiedAmountHalalas = expectedHalalas;
-        resolvedOrderId = invoice?.metadata?.orderId || gatewayId.trim();
-      } else {
-        if (!gw.stripeEnabled) {
-          return res.status(gw.stripeTestRejected ? 403 : 503).json({
-            success: false,
-            error: "بوابة Stripe الحقيقية غير مفعلة للتحقق من الدفع.",
-          });
-        }
-
-        const sessResp = await fetch(
-          `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(gatewayId.trim())}?expand[]=payment_intent`,
-          { headers: { Authorization: `Bearer ${gw.stripeKey}` } }
-        );
-        const session: any = await sessResp.json().catch(() => ({}));
-        if (!sessResp.ok || !session?.id) {
-          return res.status(404).json({
-            success: false,
-            error: "تعذر العثور على جلسة الدفع في Stripe.",
-          });
-        }
-
-        if (session.livemode !== true) {
-          return res.status(403).json({
-            success: false,
-            error: "تم رفض العملية لأنها تمت في الوضع التجريبي (Test Mode) وليس الدفع الحقيقي.",
-          });
-        }
-
-        const metaUid = session?.metadata?.uid;
-        const metaPkgId = session?.metadata?.packageId || resolvedPackageId;
-        const pkg = typeof metaPkgId === "string" ? getRechargePackageById(metaPkgId) : undefined;
-        if (!pkg || metaUid !== uid) {
-          return res.status(403).json({
-            success: false,
-            error: "بيانات جلسة الدفع لا تطابق حساب اللاعب أو الباقة.",
-          });
-        }
-
-        const expectedHalalas = Math.round(pkg.price * 100);
-        const intentStatus =
-          typeof session.payment_intent === "object"
-            ? session.payment_intent?.status
-            : undefined;
-        const isPaid =
-          session.payment_status === "paid" && (!intentStatus || intentStatus === "succeeded");
-        const isSar = String(session.currency || "").toLowerCase() === "sar";
-        const amountMatches = Number(session.amount_total) === expectedHalalas;
-
-        if (!isPaid || !isSar || !amountMatches) {
-          return res.status(402).json({
-            success: false,
-            verified: false,
-            gatewayStatus: session.payment_status || "unpaid",
-            error: "لم تكتمل عملية الدفع الحقيقية بنجاح لدى Stripe بعد.",
-          });
-        }
-
-        resolvedPackageId = pkg.id;
-        verifiedAmountHalalas = expectedHalalas;
-        resolvedOrderId = session?.metadata?.orderId || session.client_reference_id || gatewayId.trim();
-      }
-
-      const finalPkg = getRechargePackageById(resolvedPackageId);
-      if (!finalPkg) {
-        return res.status(400).json({ success: false, error: "الباقة غير صالحة." });
-      }
-
-      const paymentRef = `${provider}:${gatewayId.trim()}`;
-      const existingRecord = verifiedPaymentsLedger[paymentRef];
-      if (existingRecord && existingRecord.uid !== uid) {
-        return res.status(403).json({
+      if (
+        (typeof iban !== "string" || !iban.trim()) &&
+        (typeof accountNumber !== "string" || !accountNumber.trim()) &&
+        (typeof stcPay !== "string" || !stcPay.trim())
+      ) {
+        return res.status(400).json({
           success: false,
-          error: "تم ربط هذه الفاتورة بحساب لاعب آخر ولا يمكن استخدامها.",
+          error: "يرجى إدخال رقم الآيبان أو رقم الحساب أو رقم المحفظة على الأقل.",
         });
       }
 
-      const verifiedAt = existingRecord?.verifiedAt || new Date().toISOString();
-      if (!existingRecord) {
-        verifiedPaymentsLedger[paymentRef] = {
-          uid,
-          packageId: finalPkg.id,
-          amountHalalas: verifiedAmountHalalas,
-          verifiedAt,
-        };
-        saveVerifiedPaymentsLedger(verifiedPaymentsLedger);
-      }
-
-      const signature = crypto
-        .createHmac("sha256", PAYMENT_SIGNING_SECRET)
-        .update(`${paymentRef}:${uid}:${finalPkg.id}:${verifiedAmountHalalas}:${verifiedAt}`)
-        .digest("hex");
+      const saved = await saveTransferConfig(serverSupabase, {
+        bankName,
+        accountHolder,
+        iban: typeof iban === "string" ? iban : "",
+        accountNumber: typeof accountNumber === "string" ? accountNumber : "",
+        stcPay: typeof stcPay === "string" ? stcPay : "",
+        instructions: typeof instructions === "string" ? instructions : "",
+      });
 
       return res.json({
         success: true,
-        verified: true,
-        paymentRef,
-        orderId: resolvedOrderId,
-        packageId: finalPkg.id,
-        title: finalPkg.title,
-        price: finalPkg.price,
-        currency: "SAR",
-        givesGems: finalPkg.givesGems,
-        givesWeapons: finalPkg.givesWeapons || null,
-        givesCrew: finalPkg.givesCrew || null,
-        givesCargoShips: finalPkg.givesCargoShips || null,
-        verifiedAt,
-        signature,
+        config: saved,
+        message: "تم حفظ بيانات التحويل المباشر بنجاح.",
       });
     } catch (error: any) {
-      console.error("Verify payment error:", error);
+      console.error("[PUT /api/admin/transfer-config] error:", error);
       return res.status(500).json({
         success: false,
-        error: "حدث خطأ أثناء التحقق من حالة الدفع لدى البوابة.",
+        error: "تعذر حفظ بيانات التحويل المباشر.",
       });
     }
   });
+
 
   // API Route: Database User Profile Sync & Fetch (Targeting Supabase public.users)
   app.get("/api/db/user", requireAuth, async (req: AuthRequest, res) => {
