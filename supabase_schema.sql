@@ -12,6 +12,9 @@ create table if not exists users (
   gems bigint default 50,
   level int default 1,
   tribe_id text,
+  push_subscription jsonb,
+  last_active_at timestamp with time zone default timezone('utc'::text, now()),
+  last_push_sent_at timestamp with time zone,
   data jsonb default '{}'::jsonb,
   updated_at timestamp with time zone default timezone('utc'::text, now())
 );
@@ -60,6 +63,9 @@ create table if not exists harbor_events (
 
 -- ترقية آمنة للأعمدة في حال كانت الجداول منشأة مسبقاً بدونها
 alter table if exists users add column if not exists tribe_id text;
+alter table if exists users add column if not exists push_subscription jsonb;
+alter table if exists users add column if not exists last_active_at timestamp with time zone default timezone('utc'::text, now());
+alter table if exists users add column if not exists last_push_sent_at timestamp with time zone;
 alter table if exists users add column if not exists data jsonb default '{}'::jsonb;
 alter table if exists users add column if not exists updated_at timestamp with time zone default timezone('utc'::text, now());
 alter table if exists harbor_events add column if not exists created_at timestamp with time zone default timezone('utc'::text, now());

@@ -8,7 +8,7 @@ export const firebaseConfig = {
   recaptchaSiteKey: firebaseAppletConfig.recaptchaSiteKey || '',
 };
 
-// Initialize Firebase App only once (Auth identity only — database is 100% Supabase)
+// Initialize Firebase App only once (Auth identity only — database & notifications are 100% Supabase)
 export const app = initializeApp(firebaseConfig);
 
 // Initialize Firebase Analytics when supported in the browser

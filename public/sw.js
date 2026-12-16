@@ -1,4 +1,8 @@
-const CACHE_NAME = 'king-of-deep-v2';
+// Service Worker for Kings of the Deep (ملوك الأعماق)
+// Handles background asset caching AND Standard Web Push (VAPID) notifications
+/* eslint-disable no-undef */
+
+const CACHE_NAME = 'king-of-deep-v3';
 const VIDEO_CACHE_NAME = 'king-of-deep-bg-video-v2';
 const BG_VIDEO_URL = '/background_video.mp4?v=2';
 
@@ -94,5 +98,120 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((response) => {
       return response || fetch(event.request);
     }).catch(() => fetch(event.request))
+  );
+});
+
+// ============================================================================
+// Standard Web Push API (VAPID) — Works even when the game is closed/background
+// ============================================================================
+
+function resolveSafeTargetUrl(rawUrl) {
+  try {
+    if (typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
+      return new URL(rawUrl, self.location.origin).href;
+    }
+    if (typeof rawUrl === 'string') {
+      const parsed = new URL(rawUrl);
+      if (parsed.origin === self.location.origin) {
+        return parsed.href;
+      }
+    }
+  } catch {
+    // Fallback to app root
+  }
+  return self.location.origin + '/';
+}
+
+self.addEventListener('push', (event) => {
+  if (!event.data) {
+    return;
+  }
+
+  let payload = {};
+  try {
+    payload = event.data.json();
+  } catch {
+    const textBody = event.data.text();
+    payload = {
+      title: '🚨 إنذار بحري في ملوك الأعماق!',
+      body: textBody || 'تعرّض أسطولك لهجوم جديد!',
+    };
+  }
+
+  const title =
+    (typeof payload.title === 'string' && payload.title.trim()) ||
+    '🚨 هجوم على مينائك في ملوك الأعماق!';
+  const body =
+    (typeof payload.body === 'string' && payload.body.trim()) ||
+    'قام أحد القراصنة بمهاجمة سفينتك أو سرقة مواردك!';
+  const icon =
+    typeof payload.icon === 'string' && (payload.icon.startsWith('/') || payload.icon.startsWith('https://'))
+      ? payload.icon
+      : '/icon-192.png';
+  const badge =
+    typeof payload.badge === 'string' && (payload.badge.startsWith('/') || payload.badge.startsWith('https://'))
+      ? payload.badge
+      : '/icon-192.png';
+  const tag =
+    (typeof payload.tag === 'string' && payload.tag.trim()) ||
+    `kod-attack-${(payload.data && payload.data.eventType) || 'alert'}`;
+
+  const notificationOptions = {
+    body,
+    icon,
+    badge,
+    tag,
+    renotify: true,
+    requireInteraction: true,
+    dir: 'rtl',
+    lang: 'ar',
+    vibrate: [300, 150, 300, 150, 450],
+    data: {
+      url: resolveSafeTargetUrl(payload.url || (payload.data && payload.data.url) || '/'),
+      eventId: (payload.data && payload.data.eventId) || payload.eventId || '',
+      eventType: (payload.data && payload.data.eventType) || payload.eventType || 'ATTACK',
+      attackerId: (payload.data && payload.data.attackerId) || payload.attackerId || '',
+      attackerName: (payload.data && payload.data.attackerName) || payload.attackerName || '',
+      receivedAt: Date.now(),
+    },
+    actions: [
+      { action: 'open_game', title: '⚔️ تفقد الميناء والانتقام' },
+      { action: 'dismiss', title: 'إغلاق' },
+    ],
+  };
+
+  event.waitUntil(self.registration.showNotification(title, notificationOptions));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+
+  if (event.action === 'dismiss') {
+    return;
+  }
+
+  const notifData = event.notification.data || {};
+  const targetUrl = resolveSafeTargetUrl(notifData.url || '/');
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          try {
+            client.postMessage({
+              type: 'NOTIFICATION_CLICKED',
+              payload: notifData,
+            });
+          } catch {
+            // Ignore postMessage failures
+          }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
   );
 });

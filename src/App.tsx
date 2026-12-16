@@ -60,6 +60,14 @@ import InventoryComponent from './components/InventoryComponent';
 import CrewTavernModal from './components/CrewTavernModal';
 import ParticlesEffect from './components/ParticlesEffect';
 import { BombingTickerAndModal, GlobalBombingEvent, BombingWeaponType } from './components/BombingTickerAndModal';
+import { InGameAttackBanner } from './components/InGameAttackBanner';
+import {
+  dispatchGameNotification,
+  setupWebPushNotifications,
+  startPresenceHeartbeat,
+  triggerAttackPushEdgeFunction,
+  type GameAlertPayload,
+} from './services/notificationService';
 import { HarborWoodenSign, HarborSignData } from './components/HarborWoodenSign';
 import { playNotificationSound, setNotificationAudioState } from './utils/notificationSound';
 import { LargeRocketExplosion } from './components/LargeRocketExplosion';
@@ -812,6 +820,44 @@ export default function App() {
     customMessage?: string;
     time: string;
   } | null>(null);
+
+  const [activeAttackBannerAlert, setActiveAttackBannerAlert] = useState<GameAlertPayload | null>(null);
+
+  // Initialize Standard Web Push (VAPID) + Supabase active presence heartbeat when logged in
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.uid) return;
+
+    const uid = currentUser.uid;
+    const stopHeartbeat = startPresenceHeartbeat(uid);
+
+    // Register Service Worker & sync Web Push subscription into Supabase users.push_subscription
+    void setupWebPushNotifications(uid, { promptIfDefault: true })
+      .then((res) => {
+        if (res.subscribed) {
+          console.log('[Web Push] Subscribed and synced to Supabase for user:', uid);
+        }
+      })
+      .catch((err) => {
+        console.debug('[Web Push] Init notice:', err);
+      });
+
+    // Open War Log modal when player clicks a native OS push notification
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event?.data?.type === 'NOTIFICATION_CLICKED') {
+        setShowWarLogModal(true);
+      }
+    };
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
+    return () => {
+      stopHeartbeat();
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+    };
+  }, [isLoggedIn, currentUser?.uid]);
 
   // Auto-dismiss incoming attack alert card after 10 seconds
   useEffect(() => {
@@ -1909,6 +1955,27 @@ export default function App() {
         payload: enrichedPayload,
         status: 'PENDING',
       });
+
+      // Trigger Supabase Edge Function Web Push notification for offline defender
+      if (
+        type === 'ATOMIC_BOMB' ||
+        type === 'AD_BOMB' ||
+        type === 'ROCKET_SMALL' ||
+        type === 'ROCKET_MEDIUM' ||
+        type === 'ROCKET_LARGE' ||
+        type === 'STEAL' ||
+        type === 'LOOT' ||
+        type === 'DISABLE_DEFENSE'
+      ) {
+        void triggerAttackPushEdgeFunction({
+          eventId: createdEventId,
+          eventType: type,
+          attackerId: activeUser.uid,
+          attackerName: actorName,
+          targetId: resolvedDefenderId,
+          payload: enrichedPayload,
+        });
+      }
 
       const isBombingWeapon =
         type === 'ATOMIC_BOMB' ||
@@ -8362,6 +8429,21 @@ export default function App() {
               time: nowTime,
             });
 
+            dispatchGameNotification({
+              id: evId,
+              attackerId,
+              attackerName,
+              attackerAvatar,
+              weaponTitle: wMeta.title,
+              weaponIcon: wMeta.icon,
+              summary: isAreaAttack
+                ? `شن هجوماً بـ ${wMeta.title} ملحقاً ضرر -${effectiveDmg.toLocaleString()} طاقة بسفنك!`
+                : `استهدف (${activeTargetCandidate?.name || 'سفينة الأسطول'}) بـ ${wMeta.title} ملحقاً ضرر -${effectiveDmg.toLocaleString()} طاقة!`,
+              damage: effectiveDmg,
+              time: nowTime,
+              eventType: isInstantDestroy ? 'BOMB' : 'ROCKET',
+            }, (alert) => setActiveAttackBannerAlert(alert));
+
             showToast(`🚨 هجوم معادٍ! هاجم القبطان @${attackerName} ميناءك بـ ${wMeta.title}!`, 'error');
           } else if (ev.type === 'MONSTER_TRIBE_ATTACK') {
             const dmg = typeof ev.payload?.damage === 'number' && ev.payload.damage > 0 ? ev.payload.damage : 10000;
@@ -8472,6 +8554,21 @@ export default function App() {
               damage: dmg,
               time: nowTime,
             });
+
+            dispatchGameNotification({
+              id: evId,
+              attackerId: ev.attackerId || '',
+              attackerName,
+              attackerAvatar,
+              weaponTitle: 'هجوم وحش القبيلة',
+              weaponIcon: '🔱',
+              summary: firstLivingIdx >= 0
+                ? `أصاب وحش القبيلة سفينتك (${hitShipName}) بضرر -${dmg.toLocaleString('en-US')} طاقة!`
+                : 'هاجم وحش القبيلة سفن أعضاء القبيلة!',
+              damage: dmg,
+              time: nowTime,
+              eventType: 'MONSTER_ATTACK',
+            }, (alert) => setActiveAttackBannerAlert(alert));
 
             showToast(
               `🔱 هاجم ${monsterName} جميع أعضاء القبيلة وأصاب سفينتك (${hitShipName}) بضرر -${dmg.toLocaleString('en-US')} طاقة!`,
@@ -8605,6 +8702,18 @@ export default function App() {
               time: nowTime,
             });
 
+            dispatchGameNotification({
+              id: evId,
+              attackerId,
+              attackerName,
+              attackerAvatar,
+              weaponTitle: weaponLabel,
+              weaponIcon: '⚡',
+              summary: 'تم تعطيل مضاد الصواريخ/القنابل في مينائك لمدة 10 دقائق!',
+              time: nowTime,
+              eventType: 'DISABLE_DEFENSE',
+            }, (alert) => setActiveAttackBannerAlert(alert));
+
             queueNotification({
               id: 'hb_' + evId,
               type: 'ATTACK',
@@ -8689,6 +8798,20 @@ export default function App() {
               goldLost: 0,
               time: nowTime,
             });
+
+            dispatchGameNotification({
+              id: evId,
+              attackerId,
+              attackerName,
+              attackerAvatar,
+              weaponTitle: 'تسلل وسرقة سمك',
+              weaponIcon: '🥷',
+              summary: `تسلل وسرق 🐟 ${reportedStolen.toLocaleString()} سمكة (${stolenFishName}) من بيت السمك الخاص بك!`,
+              stolenFishAmount: reportedStolen,
+              stolenFishName,
+              time: nowTime,
+              eventType: 'STEAL',
+            }, (alert) => setActiveAttackBannerAlert(alert));
 
             queueNotification({
               id: 'hb_' + evId,
@@ -24905,6 +25028,24 @@ export default function App() {
           </div>
         );
       })()}
+
+      {/* High-Priority In-Game Attack Notification Banner */}
+      <InGameAttackBanner
+        alert={activeAttackBannerAlert}
+        onDismiss={() => setActiveAttackBannerAlert(null)}
+        onRevenge={(attackerId, attackerName) => {
+          setActiveAttackBannerAlert(null);
+          if (attackerName) {
+            void handleRevenge(attackerName, undefined, attackerId);
+          } else {
+            setShowWarLogModal(true);
+          }
+        }}
+        onOpenLogs={() => {
+          setActiveAttackBannerAlert(null);
+          setShowWarLogModal(true);
+        }}
+      />
 
       {/* Global Toast Notification across all tabs */}
       {renderGlobalToastOverlay()}

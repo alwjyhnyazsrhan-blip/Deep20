@@ -2874,3 +2874,110 @@ export function subscribeToChats(
     }
   };
 }
+
+// ============================================================================
+// Web Push Subscription & Active Presence Helpers (Supabase public.users)
+// ============================================================================
+
+let usersSupportsPushSubscriptionCol = true;
+let usersSupportsLastActiveAtCol = true;
+
+function isMissingUsersColumnError(err: any, colName: string): boolean {
+  const msg = String(err?.message || err?.details || err?.hint || '').toLowerCase();
+  const code = String(err?.code || '');
+  return (
+    (code === '42703' || code === 'PGRST204' || msg.includes('column')) &&
+    msg.includes(colName.toLowerCase())
+  );
+}
+
+/**
+ * Saves (or clears) a browser's standard Web Push PushSubscriptionJSON object
+ * in `public.users.push_subscription` (and mirrors inside `users.data` as backup).
+ */
+export async function saveUserPushSubscription(
+  uid: string,
+  subscription: PushSubscriptionJSON | null
+): Promise<{ savedToColumn: boolean; error?: string }> {
+  if (!uid) return { savedToColumn: false, error: 'Missing uid' };
+
+  const nowIso = new Date().toISOString();
+  let savedToColumn = false;
+
+  if (usersSupportsPushSubscriptionCol) {
+    const updatePayload: Record<string, any> = {
+      push_subscription: subscription,
+      updated_at: nowIso,
+    };
+    if (usersSupportsLastActiveAtCol) {
+      updatePayload.last_active_at = nowIso;
+    }
+
+    const { error } = await supabase
+      .from('users')
+      .update(updatePayload)
+      .eq('id', uid);
+
+    if (!error) {
+      savedToColumn = true;
+    } else if (isMissingUsersColumnError(error, 'last_active_at')) {
+      usersSupportsLastActiveAtCol = false;
+      const retry = await supabase
+        .from('users')
+        .update({ push_subscription: subscription, updated_at: nowIso })
+        .eq('id', uid);
+      if (!retry.error) {
+        savedToColumn = true;
+      } else if (isMissingUsersColumnError(retry.error, 'push_subscription')) {
+        usersSupportsPushSubscriptionCol = false;
+        console.warn('[Supabase Push]: Column users.push_subscription does not exist yet. Please run the SQL migration.');
+      } else {
+        console.warn('[Supabase Push Subscription Update Warning]:', retry.error);
+      }
+    } else if (isMissingUsersColumnError(error, 'push_subscription')) {
+      usersSupportsPushSubscriptionCol = false;
+      console.warn('[Supabase Push]: Column users.push_subscription does not exist yet. Please run the SQL migration.');
+    } else {
+      console.warn('[Supabase Push Subscription Update Warning]:', error);
+    }
+  }
+
+  // Mirror inside users.data as fallback so the subscription is never lost
+  try {
+    await upsertUserDoc(
+      uid,
+      {
+        pushSubscription: subscription,
+        pushSubscriptionUpdatedAt: nowIso,
+      },
+      { mustExist: true }
+    );
+  } catch (err) {
+    console.debug('[Supabase Push Data Mirror Info]:', err);
+  }
+
+  return { savedToColumn };
+}
+
+/**
+ * Lightweight heartbeat that updates `public.users.last_active_at` so the
+ * Supabase Edge Function knows whether the defender is currently online in-game.
+ */
+export async function updateUserLastActiveAt(uid: string): Promise<void> {
+  if (!uid || !usersSupportsLastActiveAtCol) return;
+  const nowIso = new Date().toISOString();
+
+  const { error } = await supabase
+    .from('users')
+    .update({ last_active_at: nowIso })
+    .eq('id', uid);
+
+  if (error) {
+    if (isMissingUsersColumnError(error, 'last_active_at')) {
+      usersSupportsLastActiveAtCol = false;
+      console.debug('[Supabase Presence]: Column users.last_active_at not created yet.');
+    } else if (!isTransientNetworkError(error)) {
+      console.debug('[Supabase Presence Update Info]:', error);
+    }
+  }
+}

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   BatteryCharging,
+  Bell,
   Check,
   ChevronDown,
   Copy,
@@ -15,11 +16,18 @@ import {
   Monitor,
   Palette,
   RefreshCw,
+  Send,
   Settings,
   Trash2,
   User,
 } from 'lucide-react';
 import { auth } from '../firebase';
+import {
+  setupWebPushNotifications,
+  getNotificationPermissionStatus,
+  showSystemNotification,
+  playNavalAlertSound,
+} from '../services/notificationService';
 
 export type GraphicsQuality = 'high' | 'medium' | 'low';
 
@@ -111,6 +119,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     document.documentElement.dataset.graphicsQuality = graphicsQuality;
   }, [graphicsQuality]);
+
+  const [notifPermission, setNotifPermission] = useState<'granted' | 'denied' | 'default' | 'unsupported'>('default');
+  const [notifLoading, setNotifLoading] = useState(false);
+
+  useEffect(() => {
+    setNotifPermission(getNotificationPermissionStatus());
+  }, []);
+
+  const handleToggleNotifications = async () => {
+    setNotifLoading(true);
+    try {
+      const res = await setupWebPushNotifications(playerId, { promptIfDefault: true });
+      setNotifPermission(getNotificationPermissionStatus());
+      if (res.success && res.subscribed) {
+        showToast('تم تفعيل إشعارات الهجوم الخارجية (Web Push) وربطها بحسابك بنجاح! 🔔', 'success');
+      } else if (res.success) {
+        showToast(res.error || 'تم منح إذن الإشعارات بنجاح 🔔', 'info');
+      } else {
+        showToast(res.error || 'تعذر تفعيل الإشعارات حالياً', 'warning');
+      }
+    } catch (_err) {
+      showToast('خطأ أثناء تفعيل الإشعارات', 'error');
+    } finally {
+      setNotifLoading(false);
+    }
+  };
+
+  const handleTestNotification = () => {
+    const isGranted = getNotificationPermissionStatus() === 'granted';
+    if (!isGranted) {
+      showToast('يرجى أولاً تفعيل إذن الإشعارات عبر الزر أعلاه', 'warning');
+      return;
+    }
+    playNavalAlertSound();
+    void showSystemNotification({
+      id: `test_${Date.now()}`,
+      attackerId: 'test_pirate',
+      attackerName: 'القرصان الملثم',
+      attackerAvatar: '🏴‍☠️',
+      weaponTitle: 'صاروخ تجريبي',
+      weaponIcon: '🚀',
+      summary: 'هذا إشعار تجريبي للتحقق من وصول تنبيهات الهجوم إلى جهازك بنجاح!',
+      damage: 1500,
+      time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      eventType: 'ROCKET',
+    });
+    showToast('تم إرسال إشعار تجريبي إلى جهازك بنجاح! 🚀', 'success');
+  };
 
   useEffect(() => {
     if (!openDropdown) return;
@@ -745,6 +801,68 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     />
                   </span>
                 </button>
+              </div>
+
+              {/* Row 5: إشعارات الهجوم والمعارك (Push & In-App Alerts) */}
+              <div className="flex flex-col gap-3 pt-3 border-t border-[#D9A73E]/30">
+                <div className="flex items-center justify-between gap-5">
+                  <div className="flex items-center gap-4">
+                    <Bell size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
+                    <div className="flex flex-col text-right">
+                      <span className="text-[32px] font-black text-white whitespace-nowrap">
+                        إشعارات الهجوم الخارجية
+                      </span>
+                      <span className="text-[20px] font-semibold text-[#CBD5E1]">
+                        تنبيهات فورية عند مهاجمة سفينتك حتى واللعبة مغلقة
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={notifLoading}
+                      onClick={handleToggleNotifications}
+                      className="flex h-[78px] min-w-[280px] items-center justify-center rounded-full border-[3.5px] px-6 text-[28px] font-black transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer"
+                      style={
+                        notifPermission === 'granted'
+                          ? {
+                              borderColor: '#86EFAC',
+                              color: '#FFFFFF',
+                              background:
+                                'linear-gradient(180deg, #4ADE80 0%, #16A34A 48%, #15803D 100%)',
+                              boxShadow:
+                                '0 6px 16px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.45)',
+                            }
+                          : {
+                              borderColor: '#FACC15',
+                              color: '#FFFFFF',
+                              background:
+                                'linear-gradient(180deg, #EAB308 0%, #CA8A04 48%, #854D0E 100%)',
+                              boxShadow:
+                                '0 6px 16px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.3)',
+                            }
+                      }
+                    >
+                      {notifLoading
+                        ? 'جاري التفعيل...'
+                        : notifPermission === 'granted'
+                        ? 'مفعّلة بنجاح ✅'
+                        : 'تفعيل الإشعارات 🔔'}
+                    </button>
+
+                    {notifPermission === 'granted' && (
+                      <button
+                        type="button"
+                        onClick={handleTestNotification}
+                        title="تجربة إشعار هجوم تجريبي"
+                        className="flex h-[78px] px-5 items-center justify-center rounded-full border-[3px] border-[#93C5FD] bg-gradient-to-b from-[#2563EB] to-[#1E40AF] text-white text-[24px] font-black hover:brightness-110 active:scale-[0.98] cursor-pointer shadow-lg"
+                      >
+                        اختبار 🧪
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </section>
