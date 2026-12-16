@@ -62,11 +62,13 @@ export default function InventoryComponent({
   onlyPokedex = false,
   onClose,
 }: InventoryComponentProps) {
-  const [activeTab, setActiveTab] = useState<'crew' | 'weapons' | 'shields' | 'items'>(onlyPokedex ? 'items' : initialTab);
+  const [activeTab, setActiveTab] = useState<'crew' | 'weapons' | 'shields' | 'items'>(
+    onlyPokedex ? 'items' : initialTab === 'items' ? 'crew' : initialTab
+  );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    setActiveTab(onlyPokedex ? 'items' : initialTab);
+    setActiveTab(onlyPokedex ? 'items' : initialTab === 'items' ? 'crew' : initialTab);
   }, [initialTab, initialTabTrigger, onlyPokedex]);
 
   // Crew buffs & shields state when uncontrolled
@@ -448,7 +450,7 @@ export default function InventoryComponent({
               {onlyPokedex ? 'سجل أنواع سمك ملوك الأعماق' : 'المخزن'}
             </h2>
             <div style={{ fontSize: '15px', color: '#93c5fd', marginTop: '2px', fontWeight: 'bold' }}>
-              {onlyPokedex ? '- الأرشيف الشامل لأنواع الأسماك والمخلوقات البحرية -' : '- العوالم والمعدات والأسلحة وسجل أنواع سمك ملوك الأعماق -'}
+              {onlyPokedex ? '- الأرشيف الشامل لأنواع الأسماك والمخلوقات البحرية -' : '- الطواقم والأسلحة والدروع -'}
             </div>
           </div>
         </div>
@@ -559,30 +561,6 @@ export default function InventoryComponent({
           }}
         >
           🛡️ دروع
-        </button>
-
-        <button
-          onClick={() => setActiveTab('items')}
-          style={{
-            flex: 1,
-            minWidth: '130px',
-            padding: '12px 14px',
-            borderRadius: '12px',
-            border: activeTab === 'items' ? '2px solid #38bdf8' : '1.5px solid rgba(255,255,255,0.15)',
-            background: activeTab === 'items' ? 'linear-gradient(to bottom, #0284c7, #0369a1)' : '#0b193c',
-            color: activeTab === 'items' ? '#ffffff' : '#7dd3fc',
-            fontWeight: '900',
-            fontSize: '18px',
-            cursor: 'pointer',
-            boxShadow: activeTab === 'items' ? '0 0 16px rgba(56, 189, 248, 0.45)' : 'none',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          🐟 سجل أنواع سمك ملوك الأعماق
         </button>
       </div>
       )}
