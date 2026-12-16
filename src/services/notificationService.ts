@@ -400,19 +400,19 @@ export async function triggerAttackPushEdgeFunction(params: {
 }
 
 /**
- * Dispatches a local OS notification via Service Worker (/sw.js) or Notification API
- * when the browser tab is still alive in the background.
+ * Dispatches a manual test notification via Service Worker (/sw.js)
+ * Used ONLY when the user explicitly clicks the test button in SettingsView.
+ * Real background attack alerts are delivered exclusively via Web Push (VAPID -> /sw.js)
+ * to prevent duplicate notifications.
  */
 export async function showSystemNotification(alert: GameAlertPayload): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const title = `🚨 هجوم معادٍ! هاجم القبطان @${alert.attackerName}`;
-  const body = `${alert.weaponTitle}: ${alert.summary}`;
-  const icon =
-    alert.attackerAvatar && alert.attackerAvatar.startsWith('https://')
-      ? alert.attackerAvatar
-      : '/icon-192.png';
+  const title = 'قام أحدهم بمهاجمة سفينتك';
+  const body = alert.summary || `هاجم @${alert.attackerName} سفينتك بـ ${alert.weaponTitle}.`;
+  const icon = '/icon-192.png';
+  const badge = '/icon-192.png';
 
   try {
     if ('serviceWorker' in navigator) {
@@ -425,10 +425,10 @@ export async function showSystemNotification(alert: GameAlertPayload): Promise<v
         } = {
           body,
           icon,
-          badge: '/icon-192.png',
-          tag: `kod-attack-${alert.eventType}-${alert.attackerId || 'sys'}`,
+          badge,
+          tag: `kod-test-${alert.eventType}`,
           renotify: true,
-          requireInteraction: true,
+          requireInteraction: false,
           dir: 'rtl',
           lang: 'ar',
           data: {
@@ -437,9 +437,9 @@ export async function showSystemNotification(alert: GameAlertPayload): Promise<v
             attackerName: alert.attackerName,
             eventType: alert.eventType,
           },
-          vibrate: [300, 150, 300, 150, 450],
+          vibrate: [250, 100, 250],
           actions: [
-            { action: 'open_game', title: '⚔️ رد الهجوم والانتقام' },
+            { action: 'open_game', title: '⚔️ تفقد الميناء والانتقام' },
             { action: 'dismiss', title: 'إغلاق' },
           ],
         };
@@ -451,8 +451,8 @@ export async function showSystemNotification(alert: GameAlertPayload): Promise<v
     new Notification(title, {
       body,
       icon,
-      badge: '/icon-192.png',
-      tag: `kod-attack-${alert.eventType}`,
+      badge,
+      tag: `kod-test-${alert.eventType}`,
       dir: 'rtl',
       lang: 'ar',
     });
@@ -462,10 +462,11 @@ export async function showSystemNotification(alert: GameAlertPayload): Promise<v
 }
 
 /**
- * Intelligent Notification Dispatcher:
+ * Intelligent In-Game Notification Dispatcher:
  * 1. Checks spam/cooldown rules (3 min per attacker + eventType).
- * 2. If player is active in game -> triggers instant top-pinned In-App Banner & audio, skips external OS push.
- * 3. If player is in background -> triggers native OS notification via Service Worker.
+ * 2. If player is active in game -> triggers instant top-pinned In-App Banner & audio.
+ * 3. If player is in background -> does NOT fire a duplicate local browser Notification,
+ *    leaving external OS delivery exclusively to Web Push (VAPID) via `send-attack-notification` + `/sw.js`.
  */
 export function dispatchGameNotification(
   alert: GameAlertPayload,
@@ -479,13 +480,12 @@ export function dispatchGameNotification(
 
   recordNotificationDispatched(alert.eventType, alert.attackerId);
 
-  const isActive = isPlayerActiveInGame();
-  if (isActive) {
+  if (isPlayerActiveInGame()) {
     playNavalAlertSound();
     triggerInAppUi(alert);
-  } else {
-    void showSystemNotification(alert);
+    return true;
   }
 
-  return true;
+  // Player is in background: skip duplicate local Notification (Web Push VAPID handles OS delivery)
+  return false;
 }

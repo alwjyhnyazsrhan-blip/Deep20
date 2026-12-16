@@ -184,19 +184,19 @@ function buildArabicAttackMessage(ev: NormalizedAttackEvent): {
 } {
   const actor = ev.attackerName ? `@${ev.attackerName}` : "قبطان معادٍ";
   const dmg = Number(ev.payload?.damage) || 0;
-  const dmgText = dmg > 0 ? ` بضرر ${dmg.toLocaleString("en-US")} طاقة` : "";
+  const dmgText = dmg > 0 ? ` (ضرر ${dmg.toLocaleString("en-US")})` : "";
 
   switch (ev.eventType) {
     case "ATOMIC_BOMB":
       return {
-        title: "☢️ تحذير! ضربة قنبلة الموت الأسود على مينائك!",
-        body: `أسقط القبطان ${actor} قنبلة الموت الأسود على أسطولك${dmgText}! ادخل الآن للدفاع والانتقام.`,
+        title: "قام أحدهم بقصف سفينتك",
+        body: `أطلق ${actor} قنبلة الموت الأسود على سفينتك${dmgText}.`,
         tag: `kod-bomb-${ev.attackerId || "sys"}`,
       };
     case "AD_BOMB":
       return {
-        title: "📡 هجوم رسالة تفجير على مينائك!",
-        body: `شن القبطان ${actor} هجوماً برسالة تفجير على سفن أسطولك${dmgText}!`,
+        title: "قام أحدهم بمهاجمة سفينتك",
+        body: `هاجم ${actor} سفينتك برسالة تفجير${dmgText}.`,
         tag: `kod-adbomb-${ev.attackerId || "sys"}`,
       };
     case "ROCKET_LARGE":
@@ -204,13 +204,13 @@ function buildArabicAttackMessage(ev: NormalizedAttackEvent): {
     case "ROCKET_SMALL": {
       const label =
         ev.eventType === "ROCKET_LARGE"
-          ? "صاروخ كبير فتاك"
+          ? "صاروخ كبير"
           : ev.eventType === "ROCKET_MEDIUM"
           ? "صاروخ متوسط"
           : "صاروخ صغير";
       return {
-        title: "🚀 هجوم صاروخي على سفينتك!",
-        body: `استهدف القبطان ${actor} سفينتك بـ ${label}${dmgText}! تفقد ميناءك الآن.`,
+        title: "قام أحدهم بمهاجمة سفينتك",
+        body: `استهدف ${actor} سفينتك بـ ${label}${dmgText}.`,
         tag: `kod-rocket-${ev.attackerId || "sys"}`,
       };
     }
@@ -221,30 +221,30 @@ function buildArabicAttackMessage(ev: NormalizedAttackEvent): {
       );
       const fishName = String(ev.payload?.fishName || "الأسماك");
       return {
-        title: "🏴‍☠️ تسلل وسرقة من بيت السمك!",
+        title: "قام أحدهم بسرقة مينائك",
         body:
           stolenAmt > 0
-            ? `تسلل القبطان ${actor} وسرق ${stolenAmt.toLocaleString("en-US")} سمكة (${fishName}) من مينائك!`
-            : `تسلل القبطان ${actor} إلى مينائك وسرق من بيت السمك!`,
+            ? `سرق ${actor} ${stolenAmt.toLocaleString("en-US")} سمكة (${fishName}) من مينائك.`
+            : `تسلل ${actor} وسرق من بيت السمك في مينائك.`,
         tag: `kod-steal-${ev.attackerId || "sys"}`,
       };
     }
     case "DISABLE_DEFENSE":
       return {
-        title: "⚡ تم تعطيل دفاعات مينائك!",
-        body: `قام القبطان ${actor} بتعطيل منظومة الدفاع في مينائك لمدة 10 دقائق!`,
+        title: "تم تعطيل دفاعات مينائك",
+        body: `عطّل ${actor} دفاعات مينائك لمدة 10 دقائق.`,
         tag: `kod-disable-${ev.attackerId || "sys"}`,
       };
     case "MONSTER_TRIBE_ATTACK":
       return {
-        title: "🔱 هجوم وحش القبيلة على أسطولك!",
-        body: `شن وحش القبيلة هجوماً انتقامياً على سفن القبيلة${dmgText}!`,
+        title: "وحش القبيلة هاجم سفينتك",
+        body: `تعرّضت سفينتك لهجوم من وحش القبيلة${dmgText}.`,
         tag: "kod-monster-attack",
       };
     default:
       return {
-        title: "🚨 هجوم معادٍ على مينائك في ملوك الأعماق!",
-        body: `قام القبطان ${actor} بمهاجمة مينائك وأسطولك! ادخل الآن لرد الهجوم.`,
+        title: "قام أحدهم بمهاجمة سفينتك",
+        body: `هاجم ${actor} سفينتك الآن. ادخل للدفاع والانتقام.`,
         tag: `kod-attack-${ev.attackerId || "sys"}`,
       };
   }

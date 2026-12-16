@@ -122,6 +122,9 @@ function resolveSafeTargetUrl(rawUrl) {
   return self.location.origin + '/';
 }
 
+const DEFAULT_PUSH_ICON = '/icon-192.png';
+const DEFAULT_PUSH_BADGE = '/icon-192.png';
+
 self.addEventListener('push', (event) => {
   if (!event.data) {
     return;
@@ -133,25 +136,25 @@ self.addEventListener('push', (event) => {
   } catch {
     const textBody = event.data.text();
     payload = {
-      title: '🚨 إنذار بحري في ملوك الأعماق!',
-      body: textBody || 'تعرّض أسطولك لهجوم جديد!',
+      title: 'قام أحدهم بمهاجمة سفينتك',
+      body: textBody || 'تعرّضت سفينتك لهجوم جديد. اضغط للدخول إلى اللعبة.',
     };
   }
 
   const title =
     (typeof payload.title === 'string' && payload.title.trim()) ||
-    '🚨 هجوم على مينائك في ملوك الأعماق!';
+    'قام أحدهم بمهاجمة سفينتك';
   const body =
     (typeof payload.body === 'string' && payload.body.trim()) ||
-    'قام أحد القراصنة بمهاجمة سفينتك أو سرقة مواردك!';
+    'تعرّضت سفينتك لهجوم جديد. اضغط للدخول إلى اللعبة.';
   const icon =
     typeof payload.icon === 'string' && (payload.icon.startsWith('/') || payload.icon.startsWith('https://'))
       ? payload.icon
-      : '/icon-192.png';
+      : DEFAULT_PUSH_ICON;
   const badge =
     typeof payload.badge === 'string' && (payload.badge.startsWith('/') || payload.badge.startsWith('https://'))
       ? payload.badge
-      : '/icon-192.png';
+      : DEFAULT_PUSH_BADGE;
   const tag =
     (typeof payload.tag === 'string' && payload.tag.trim()) ||
     `kod-attack-${(payload.data && payload.data.eventType) || 'alert'}`;
