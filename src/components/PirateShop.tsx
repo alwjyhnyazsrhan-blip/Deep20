@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { GOLD_COIN_ICON, GEM_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption } from '../data';
 import { RECHARGE_CATALOG, CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH, RechargePackageSpec } from '../data/rechargeCatalog';
-import { auth } from '../firebase';
+import { supabase } from '../supabase';
+import { getLocalSessionId, getOrCreateDeviceId } from '../services/sessionManager';
 import {
   dispatchOptimisticFinancialTransaction,
   emitToast,
@@ -40,6 +41,9 @@ interface PirateShopProps {
   profileTheme: string;
   setProfileTheme: (theme: string) => void;
   setActiveTab: (tab: any) => void;
+  playerId?: string;
+  playerName?: string;
+  playerEmail?: string;
   playerLevel: number;
   exp?: number;
   buyShipLevel: (spec: any) => void;
@@ -216,6 +220,30 @@ const CARGO_SHIPS_PACKAGE: RechargePackage = {
 
 
 
+async function readJsonSafe(resp: Response): Promise<{ ok: boolean; data: any; nonJsonError?: string }> {
+  const raw = await resp.text();
+  if (!raw || !raw.trim()) {
+    return {
+      ok: false,
+      data: null,
+      nonJsonError: `استجابة فارغة من الخادم (HTTP ${resp.status}).`,
+    };
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return { ok: true, data: parsed };
+  } catch {
+    const looksLikeHtml = raw.trimStart().startsWith('<');
+    return {
+      ok: false,
+      data: null,
+      nonJsonError: looksLikeHtml
+        ? `مسار الخادم /api لم يستجب بصيغة JSON (HTTP ${resp.status}). تأكد من إعداد Vercel Rewrites لـ /api/* وعدم توجيهها إلى index.html.`
+        : `استجابة غير صالحة من الخادم (HTTP ${resp.status}).`,
+    };
+  }
+}
+
 export default function PirateShop({
   gold,
   setGold,
@@ -247,6 +275,9 @@ export default function PirateShop({
   setShieldInventory,
   handlePurchase,
   buyItem,
+  playerId = '',
+  playerName = '',
+  playerEmail = '',
 }: PirateShopProps) {
   const [shopSubTab, setShopSubTab] = useState<
     'defense' | 'hamour' | 'crew_services' | 'backgrounds' | 'recharge'
@@ -256,6 +287,7 @@ export default function PirateShop({
   const [transferStep, setTransferStep] = useState<'form' | 'submitting' | 'submitted' | 'error'>('form');
   const [transferConfig, setTransferConfig] = useState<ManualTransferConfigDTO | null>(null);
   const [transferConfigLoading, setTransferConfigLoading] = useState(true);
+  const [transferConfigError, setTransferConfigError] = useState<string | null>(null);
   const [referenceNumber, setReferenceNumber] = useState('');
   const [senderName, setSenderName] = useState('');
   const [proofNote, setProofNote] = useState('');
@@ -264,6 +296,7 @@ export default function PirateShop({
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const [myOrders, setMyOrders] = useState<ManualTransferOrderDTO[]>([]);
+  const [myOrdersError, setMyOrdersError] = useState<string | null>(null);
   const [showMyOrders, setShowMyOrders] = useState(false);
   const [restoreBanner, setRestoreBanner] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
   const [isRestoringOrder, setIsRestoringOrder] = useState(false);
@@ -281,6 +314,7 @@ export default function PirateShop({
   const [secretPasscodeError, setSecretPasscodeError] = useState<string | null>(null);
   const titleTapCountRef = useRef(0);
   const titleTapTimerRef = useRef<number | null>(null);
+  const playerTokenRef = useRef<{ uid: string; token: string; expiresAt: number } | null>(null);
 
   const [weaponBuyMultipliers, setWeaponBuyMultipliers] = useState<Record<string, number>>({});
   const [globalWeaponMultiplier, setGlobalWeaponMultiplier] = useState<number>(1);
@@ -292,43 +326,144 @@ export default function PirateShop({
   const loadTransferConfig = useCallback(async (): Promise<ManualTransferConfigDTO | null> => {
     try {
       setTransferConfigLoading(true);
+      setTransferConfigError(null);
       const resp = await fetch('/api/transfer-config');
-      const data: any = await resp.json().catch(() => ({}));
+      const parsed = await readJsonSafe(resp);
+      if (!parsed.ok) {
+        setTransferConfigError(
+          parsed.nonJsonError || `تعذر قراءة بيانات التحويل البنكي (HTTP ${resp.status}).`
+        );
+        return null;
+      }
+      const data = parsed.data;
       if (resp.ok && data?.success && data?.config) {
         setTransferConfig(data.config);
         return data.config as ManualTransferConfigDTO;
       }
+      setTransferConfigError(data?.error || `تعذر تحميل بيانات التحويل البنكي (HTTP ${resp.status}).`);
       return null;
-    } catch {
+    } catch (err: any) {
+      setTransferConfigError(
+        err?.message ? `تعذر الاتصال بالخادم: ${err.message}` : 'تعذر الاتصال بالخادم لتحميل بيانات التحويل.'
+      );
       return null;
     } finally {
       setTransferConfigLoading(false);
     }
   }, []);
 
+  const ensurePlayerAuthToken = useCallback(async (): Promise<{
+    token: string | null;
+    error?: string;
+  }> => {
+    const cleanUid = playerId.trim();
+    if (!cleanUid) {
+      return { token: null, error: '⚠️ يجب تسجيل الدخول بحسابك أولاً.' };
+    }
+
+    const cached = playerTokenRef.current;
+    if (cached && cached.uid === cleanUid && cached.expiresAt - Date.now() > 60_000) {
+      return { token: cached.token };
+    }
+
+    // Try native Supabase Auth session token first if present
+    try {
+      const { data: supaSessionData } = await supabase.auth.getSession();
+      const supaToken = supaSessionData?.session?.access_token;
+      if (supaToken) {
+        return { token: supaToken };
+      }
+    } catch {
+      // Ignore Supabase Auth lookup error and fall back to Supabase player-session exchange
+    }
+
+    try {
+      const resp = await fetch('/api/auth/player-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: cleanUid,
+          sessionId: getLocalSessionId() || '',
+          deviceId: getOrCreateDeviceId(),
+          email: playerEmail.trim().toLowerCase(),
+          name: playerName.trim(),
+        }),
+      });
+      const parsed = await readJsonSafe(resp);
+      if (!parsed.ok) {
+        return {
+          token: null,
+          error:
+            parsed.nonJsonError ||
+            `تعذر إنشاء جلسة التحويل من الخادم (HTTP ${resp.status}).`,
+        };
+      }
+      const data = parsed.data;
+      if (!resp.ok || !data?.success || !data?.playerToken) {
+        return {
+          token: null,
+          error:
+            data?.error ||
+            `تعذر التحقق من حساب اللاعب في Supabase (HTTP ${resp.status}).`,
+        };
+      }
+
+      const token = String(data.playerToken);
+      const expiresAt =
+        typeof data.expiresAt === 'number' ? data.expiresAt : Date.now() + 20 * 60 * 60 * 1000;
+      playerTokenRef.current = { uid: cleanUid, token, expiresAt };
+      return { token };
+    } catch (err: any) {
+      return {
+        token: null,
+        error: err?.message
+          ? `تعذر الاتصال بالخادم للتحقق من الجلسة: ${err.message}`
+          : 'تعذر الاتصال بالخادم للتحقق من الجلسة.',
+      };
+    }
+  }, [playerEmail, playerId, playerName]);
+
   const loadMyOrders = useCallback(async (): Promise<ManualTransferOrderDTO[]> => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
+    const cleanUid = playerId.trim();
+    if (!cleanUid) {
       setMyOrders([]);
+      setMyOrdersError(null);
       return [];
     }
     try {
-      const idToken = await currentUser.getIdToken();
+      setMyOrdersError(null);
+      const authRes = await ensurePlayerAuthToken();
+      if (!authRes.token) {
+        setMyOrdersError(authRes.error || 'تعذر التحقق من جلسة اللاعب.');
+        return [];
+      }
       const resp = await fetch('/api/transfer-orders/my', {
         headers: {
-          Authorization: `Bearer ${idToken}`,
+          Authorization: `Bearer ${authRes.token}`,
         },
       });
-      const data: any = await resp.json().catch(() => ({}));
+      if (resp.status === 401) {
+        playerTokenRef.current = null;
+      }
+      const parsed = await readJsonSafe(resp);
+      if (!parsed.ok) {
+        setMyOrdersError(parsed.nonJsonError || `تعذر جلب الطلبات (HTTP ${resp.status}).`);
+        return [];
+      }
+      const data = parsed.data;
       if (resp.ok && data?.success && Array.isArray(data.orders)) {
         setMyOrders(data.orders);
         return data.orders as ManualTransferOrderDTO[];
       }
+      setMyOrdersError(data?.error || `تعذر جلب سجل طلباتك (HTTP ${resp.status}).`);
       return [];
-    } catch {
+    } catch (err: any) {
+      setMyOrdersError(
+        err?.message ? `تعذر الاتصال بالخادم: ${err.message}` : 'تعذر الاتصال بالخادم لجلب الطلبات.'
+      );
       return [];
     }
-  }, []);
+  }, [ensurePlayerAuthToken, playerId]);
 
   const checkAdminAccess = useCallback(
     async (overrideToken?: string | null): Promise<boolean> => {
@@ -338,16 +473,18 @@ export default function PirateShop({
         if (effectiveToken) {
           headers['x-admin-token'] = effectiveToken;
         }
-        if (auth.currentUser) {
-          try {
-            const idToken = await auth.currentUser.getIdToken();
-            if (idToken) headers.Authorization = `Bearer ${idToken}`;
-          } catch {
-            // Ignore token fetch errors
+        try {
+          const { data: supaSessionData } = await supabase.auth.getSession();
+          const supaToken = supaSessionData?.session?.access_token;
+          if (supaToken) {
+            headers.Authorization = `Bearer ${supaToken}`;
           }
+        } catch {
+          // Ignore Supabase session read errors
         }
         const resp = await fetch('/api/admin/me', { headers });
-        const data: any = await resp.json().catch(() => ({}));
+        const parsed = await readJsonSafe(resp);
+        const data = parsed.ok ? parsed.data : {};
         if (resp.ok && data?.success && data?.isAdmin === true) {
           setIsAdmin(true);
           setAdminIdentity(data.identity ? String(data.identity) : null);
@@ -437,16 +574,17 @@ export default function PirateShop({
   };
 
   const syncAccountFromServer = useCallback(async (): Promise<{ synced: boolean; newGems?: number }> => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) return { synced: false };
+    if (!playerId.trim()) return { synced: false };
     try {
-      const idToken = await currentUser.getIdToken();
+      const authRes = await ensurePlayerAuthToken();
+      if (!authRes.token) return { synced: false };
       const resp = await fetch('/api/db/user', {
         headers: {
-          Authorization: `Bearer ${idToken}`,
+          Authorization: `Bearer ${authRes.token}`,
         },
       });
-      const data: any = await resp.json().catch(() => ({}));
+      const parsed = await readJsonSafe(resp);
+      const data = parsed.ok ? parsed.data : {};
       if (!resp.ok || !data?.success || !data?.user) {
         return { synced: false };
       }
@@ -454,7 +592,7 @@ export default function PirateShop({
       if (typeof userObj.gems === 'number') {
         setGems(userObj.gems);
       }
-      const pd = userObj.playerData && typeof userObj.playerData === 'object' ? userObj.playerData : null;
+      const pd = userObj.playerData && typeof userObj.playerData === 'object' ? userObj.playerData : userObj;
       if (pd) {
         if (pd.weapons && typeof pd.weapons === 'object') setWeapons(pd.weapons);
         if (pd.crewInventory && typeof pd.crewInventory === 'object' && setCrewInventory) {
@@ -474,7 +612,7 @@ export default function PirateShop({
     } catch {
       return { synced: false };
     }
-  }, [setCrewInventory, setCrewServices, setGems, setShips, setWeapons]);
+  }, [ensurePlayerAuthToken, playerId, setCrewInventory, setCrewServices, setGems, setShips, setWeapons]);
 
   useEffect(() => {
     void loadTransferConfig();
@@ -521,7 +659,7 @@ export default function PirateShop({
     setSenderName('');
     setProofNote('');
 
-    if (!auth.currentUser) {
+    if (!playerId.trim()) {
       setTransferError('⚠️ يجب تسجيل الدخول بحسابك أولاً لإرسال طلب التحويل وربطه بحسابك.');
       setTransferStep('error');
       return;
@@ -540,8 +678,7 @@ export default function PirateShop({
       notifyOfflineBlocked('إرسال طلب التحويل المباشر');
       return;
     }
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
+    if (!playerId.trim()) {
       setTransferError('⚠️ يجب تسجيل الدخول بحسابك أولاً.');
       return;
     }
@@ -556,12 +693,18 @@ export default function PirateShop({
     setTransferError(null);
 
     try {
-      const idToken = await currentUser.getIdToken();
+      const authRes = await ensurePlayerAuthToken();
+      if (!authRes.token) {
+        setTransferError(authRes.error || '⚠️ تعذر التحقق من جلسة اللاعب في Supabase.');
+        setTransferStep('form');
+        return;
+      }
+
       const resp = await fetch('/api/transfer-orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
+          Authorization: `Bearer ${authRes.token}`,
         },
         body: JSON.stringify({
           packageId: payingItem.id,
@@ -570,10 +713,25 @@ export default function PirateShop({
           proofNote: proofNote.trim(),
         }),
       });
-      const data: any = await resp.json().catch(() => ({}));
+      if (resp.status === 401) {
+        playerTokenRef.current = null;
+      }
+      const parsed = await readJsonSafe(resp);
+      if (!parsed.ok) {
+        setTransferError(
+          parsed.nonJsonError || `تعذر تسجيل طلب التحويل (HTTP ${resp.status}).`
+        );
+        setTransferStep('form');
+        return;
+      }
 
+      const data = parsed.data;
       if (!resp.ok || !data?.success || !data?.order) {
-        setTransferError(data?.error || 'تعذر تسجيل طلب التحويل. تحقق من البيانات وحاول مرة أخرى.');
+        const serverMessage =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error.trim()
+            : `تعذر تسجيل طلب التحويل (HTTP ${resp.status}).`;
+        setTransferError(serverMessage);
         setTransferStep('form');
         return;
       }
@@ -583,8 +741,12 @@ export default function PirateShop({
       setShowMyOrders(true);
       void loadMyOrders();
       emitToast('✅ تم إرسال طلب التحويل بحالة قيد المراجعة', 'success');
-    } catch {
-      setTransferError('❌ تعذر الاتصال بالخادم لإرسال الطلب. يرجى المحاولة مجدداً.');
+    } catch (err: any) {
+      setTransferError(
+        err?.message
+          ? `❌ تعذر الاتصال بالخادم لإرسال الطلب: ${err.message}`
+          : '❌ تعذر الاتصال بالخادم لإرسال الطلب. يرجى المحاولة مجدداً.'
+      );
       setTransferStep('form');
     }
   };
@@ -594,7 +756,7 @@ export default function PirateShop({
       notifyOfflineBlocked('تحديث حالة الطلبات والرصيد');
       return;
     }
-    if (!auth.currentUser) {
+    if (!playerId.trim()) {
       setRestoreBanner({
         type: 'error',
         message: '⚠️ يجب تسجيل الدخول بحسابك أولاً لمراجعة طلباتك وتحديث الرصيد.',
@@ -2998,7 +3160,20 @@ export default function PirateShop({
                   </button>
                 </div>
 
-                {myOrders.length === 0 ? (
+                {myOrdersError ? (
+                  <div
+                    style={{
+                      background: 'rgba(127, 29, 29, 0.45)',
+                      border: '1px solid #f87171',
+                      borderRadius: '10px',
+                      color: '#fecaca',
+                      fontSize: '15px',
+                      padding: '10px 12px',
+                    }}
+                  >
+                    {myOrdersError}
+                  </div>
+                ) : myOrders.length === 0 ? (
                   <div style={{ color: '#94a3b8', fontSize: '16px', textAlign: 'center', padding: '12px 0' }}>
                     لم تقم بإرسال أي طلب تحويل حتى الآن. اختر إحدى الباقات بالأسفل لبدء الطلب.
                   </div>
@@ -3532,6 +3707,40 @@ export default function PirateShop({
 
                   {transferConfigLoading && !transferConfig ? (
                     <div style={{ fontSize: '13.5px', color: '#94a3b8' }}>⏳ جاري تحميل بيانات الحساب...</div>
+                  ) : transferConfigError && !transferConfig ? (
+                    <div
+                      style={{
+                        background: 'rgba(127, 29, 29, 0.45)',
+                        border: '1px solid #f87171',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                        color: '#fecaca',
+                        fontSize: '13.5px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <span>⚠️ {transferConfigError}</span>
+                      <button
+                        type="button"
+                        onClick={() => void loadTransferConfig()}
+                        style={{
+                          alignSelf: 'flex-start',
+                          background: 'rgba(255,255,255,0.12)',
+                          border: '1px solid rgba(255,255,255,0.3)',
+                          borderRadius: '8px',
+                          color: '#fff',
+                          padding: '5px 12px',
+                          fontSize: '12.5px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                          fontFamily: 'Cairo, sans-serif',
+                        }}
+                      >
+                        🔄 إعادة المحاولة
+                      </button>
+                    </div>
                   ) : (
                     <>
                       {[

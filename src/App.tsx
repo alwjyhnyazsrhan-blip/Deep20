@@ -16449,6 +16449,9 @@ export default function App() {
       {/* ----------------- SHOP TAB (متجر شابك 360) ----------------- */}
       {activeTab === 'shop' && (
         <PirateShop
+          playerId={currentUser?.uid || activeAuthUidRef.current || ''}
+          playerName={username}
+          playerEmail={currentUser?.email || ''}
           gold={gold}
           setGold={setGold}
           gems={gems}

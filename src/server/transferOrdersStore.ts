@@ -1,13 +1,10 @@
 import crypto from "crypto";
-import fs from "fs";
-import os from "os";
-import path from "path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   CARGO_SHIP_FISH,
   getRechargePackageById,
   type RechargePackageSpec,
-} from "../data/rechargeCatalog.ts";
+} from "../data/rechargeCatalog";
 
 export type TransferOrderStatus = "pending" | "approved" | "rejected";
 
@@ -44,12 +41,6 @@ export interface ManualTransferOrder {
   creditedAt: string | null;
 }
 
-interface LocalStoreFile {
-  orders: ManualTransferOrder[];
-  configOverride?: ManualTransferConfig | null;
-}
-
-const LOCAL_STORE_PATH = path.join(os.tmpdir(), "deep9_manual_transfer_orders.json");
 const TRANSFER_SETTINGS_KEY = "manual_transfer_config";
 
 // In-process locks to prevent concurrent double-submission of the same reference or double-approval of the same order
@@ -57,7 +48,10 @@ const processingReferences = new Set<string>();
 const processingOrderIds = new Set<string>();
 
 export function normalizeTransferReference(raw: string): string {
-  return raw.trim().replace(/\s+/g, "").toUpperCase();
+  const withAsciiDigits = raw
+    .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0));
+  return withAsciiDigits.trim().replace(/\s+/g, "").toUpperCase();
 }
 
 export function getDefaultTransferConfigFromEnv(): ManualTransferConfig {
@@ -75,44 +69,49 @@ export function getDefaultTransferConfigFromEnv(): ManualTransferConfig {
   };
 }
 
-function readLocalStore(): LocalStoreFile {
-  try {
-    if (fs.existsSync(LOCAL_STORE_PATH)) {
-      const raw = fs.readFileSync(LOCAL_STORE_PATH, "utf-8");
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && Array.isArray(parsed.orders)) {
-        return {
-          orders: parsed.orders,
-          configOverride: parsed.configOverride || null,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn("[ManualTransferStore] Failed reading local fallback store:", err);
+function isMissingTableError(error: any, tableName?: string): boolean {
+  const code = String(error?.code || "").toUpperCase();
+  const message = String(error?.message || "").toLowerCase();
+  if (code === "42P01" || code === "PGRST205") return true;
+  if (message.includes("could not find the table") || message.includes("schema cache")) {
+    return !tableName || message.includes(tableName.toLowerCase());
   }
-  return { orders: [], configOverride: null };
+  if (message.includes("relation") && message.includes("does not exist")) {
+    return !tableName || message.includes(tableName.toLowerCase());
+  }
+  return false;
 }
 
-function writeLocalStore(store: LocalStoreFile): void {
-  try {
-    const tmpPath = `${LOCAL_STORE_PATH}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), "utf-8");
-    fs.renameSync(tmpPath, LOCAL_STORE_PATH);
-  } catch (err) {
-    console.warn("[ManualTransferStore] Failed writing local fallback store:", err);
-  }
-}
-
-function isMissingTableError(error: any): boolean {
+function isPermissionDeniedError(error: any): boolean {
   const code = String(error?.code || "").toUpperCase();
   const message = String(error?.message || "").toLowerCase();
   return (
-    code === "42P01" ||
-    code === "PGRST205" ||
-    message.includes("could not find the table") ||
-    message.includes("does not exist") ||
-    message.includes("schema cache")
+    code === "42501" ||
+    message.includes("permission denied") ||
+    message.includes("row-level security") ||
+    message.includes("invalid api key") ||
+    message.includes("jwt")
   );
+}
+
+function describeSupabaseError(error: any, tableName: string, fallbackMessage: string): { status: number; message: string } {
+  if (isMissingTableError(error, tableName)) {
+    return {
+      status: 503,
+      message: `جدول ${tableName} غير موجود في قاعدة بيانات Supabase. يرجى تنفيذ أوامر supabase_schema.sql في Supabase SQL Editor.`,
+    };
+  }
+  if (isPermissionDeniedError(error)) {
+    return {
+      status: 503,
+      message: `تعذر الوصول إلى جدول ${tableName} في Supabase بسبب الصلاحيات أو مفتاح الاتصال (${error?.message || error?.code || "42501"}). تأكد من ضبط SUPABASE_SERVICE_ROLE_KEY وتطبيق صلاحيات الجدول.`,
+    };
+  }
+  const detail = String(error?.message || error?.details || "").trim();
+  return {
+    status: 500,
+    message: detail ? `${fallbackMessage} (${detail})` : fallbackMessage,
+  };
 }
 
 function mapSupabaseRowToOrder(row: any): ManualTransferOrder {
@@ -141,7 +140,8 @@ function mapSupabaseRowToOrder(row: any): ManualTransferOrder {
   };
 }
 
-function mapOrderToSupabaseRow(order: ManualTransferOrder) {
+// Strict column-to-column mapping matching supabase_schema.sql manual_transfer_orders
+function mapNewPendingOrderToSupabaseInsertRow(order: ManualTransferOrder) {
   return {
     id: order.id,
     user_id: order.userId,
@@ -149,59 +149,53 @@ function mapOrderToSupabaseRow(order: ManualTransferOrder) {
     player_email: order.playerEmail,
     package_id: order.packageId,
     package_title: order.packageTitle,
-    amount_sar: order.amountSar,
+    amount_sar: Number(order.amountSar.toFixed(2)),
     currency: order.currency,
-    gives_gems: order.givesGems,
-    has_cargo_ships: order.hasCargoShips,
+    gives_gems: Math.max(0, Math.round(order.givesGems)),
+    has_cargo_ships: Boolean(order.hasCargoShips),
     reference_number: order.referenceNumber,
     normalized_reference: order.normalizedReference,
     sender_name: order.senderName,
     proof_note: order.proofNote,
-    status: order.status,
+    status: "pending" as const,
     created_at: order.createdAt,
-    reviewed_at: order.reviewedAt,
-    reviewed_by: order.reviewedBy,
-    review_note: order.reviewNote,
-    credited_at: order.creditedAt,
+    review_note: "",
   };
 }
 
 export async function getTransferConfig(supabase: SupabaseClient): Promise<ManualTransferConfig> {
   const envDefaults = getDefaultTransferConfigFromEnv();
-  try {
-    const { data, error } = await supabase
-      .from("app_settings")
-      .select("value, updated_at")
-      .eq("key", TRANSFER_SETTINGS_KEY)
-      .maybeSingle();
+  const { data, error } = await supabase
+    .from("app_settings")
+    .select("value, updated_at")
+    .eq("key", TRANSFER_SETTINGS_KEY)
+    .maybeSingle();
 
-    if (!error && data?.value && typeof data.value === "object") {
-      const val = data.value as Partial<ManualTransferConfig>;
-      return {
-        bankName: String(val.bankName ?? envDefaults.bankName).trim(),
-        accountHolder: String(val.accountHolder ?? envDefaults.accountHolder).trim(),
-        iban: String(val.iban ?? envDefaults.iban).trim(),
-        accountNumber: String(val.accountNumber ?? envDefaults.accountNumber).trim(),
-        stcPay: String(val.stcPay ?? envDefaults.stcPay).trim(),
-        instructions: String(val.instructions ?? envDefaults.instructions).trim(),
-        updatedAt: String(data.updated_at || val.updatedAt || envDefaults.updatedAt),
-      };
+  if (error) {
+    if (isMissingTableError(error, "app_settings")) {
+      // Return env defaults when app_settings table is not yet initialized, while logging clearly
+      console.warn("[ManualTransferStore] Table app_settings not found in Supabase; using env defaults.");
+      return envDefaults;
     }
-
-    if (error && !isMissingTableError(error)) {
-      console.warn("[ManualTransferStore] app_settings read warning:", error.message);
-    }
-  } catch (err) {
-    console.warn("[ManualTransferStore] app_settings fallback:", err);
+    const diag = describeSupabaseError(error, "app_settings", "تعذر قراءة بيانات التحويل من Supabase.");
+    const err = new Error(diag.message);
+    (err as any).statusCode = diag.status;
+    throw err;
   }
 
-  const local = readLocalStore();
-  if (local.configOverride) {
+  if (data?.value && typeof data.value === "object") {
+    const val = data.value as Partial<ManualTransferConfig>;
     return {
-      ...envDefaults,
-      ...local.configOverride,
+      bankName: String(val.bankName ?? envDefaults.bankName).trim(),
+      accountHolder: String(val.accountHolder ?? envDefaults.accountHolder).trim(),
+      iban: String(val.iban ?? envDefaults.iban).trim(),
+      accountNumber: String(val.accountNumber ?? envDefaults.accountNumber).trim(),
+      stcPay: String(val.stcPay ?? envDefaults.stcPay).trim(),
+      instructions: String(val.instructions ?? envDefaults.instructions).trim(),
+      updatedAt: String(data.updated_at || val.updatedAt || envDefaults.updatedAt),
     };
   }
+
   return envDefaults;
 }
 
@@ -219,33 +213,24 @@ export async function saveTransferConfig(
     updatedAt: new Date().toISOString(),
   };
 
-  try {
-    const { error } = await supabase
-      .from("app_settings")
-      .upsert(
-        {
-          key: TRANSFER_SETTINGS_KEY,
-          value: sanitized,
-          updated_at: sanitized.updatedAt,
-        },
-        { onConflict: "key" }
-      );
+  const { error } = await supabase
+    .from("app_settings")
+    .upsert(
+      {
+        key: TRANSFER_SETTINGS_KEY,
+        value: sanitized,
+        updated_at: sanitized.updatedAt,
+      },
+      { onConflict: "key" }
+    );
 
-    if (!error) {
-      return sanitized;
-    }
-    if (!isMissingTableError(error)) {
-      throw new Error(error.message || "Failed saving transfer config to Supabase");
-    }
-  } catch (err: any) {
-    if (!isMissingTableError(err)) {
-      console.warn("[ManualTransferStore] Falling back to local transfer config save:", err?.message || err);
-    }
+  if (error) {
+    const diag = describeSupabaseError(error, "app_settings", "تعذر حفظ بيانات التحويل المباشر في Supabase.");
+    const err = new Error(diag.message);
+    (err as any).statusCode = diag.status;
+    throw err;
   }
 
-  const local = readLocalStore();
-  local.configOverride = sanitized;
-  writeLocalStore(local);
   return sanitized;
 }
 
@@ -282,7 +267,7 @@ export async function createPendingTransferOrder(
     return {
       ok: false,
       status: 400,
-      error: "رقم المرجع يحتوي على رموز غير صالحة. استخدم الأرقام والأحرف والشرطات فقط.",
+      error: "رقم المرجع يحتوي على رموز غير صالحة. استخدم الأرقام الإنجليزية والحروف والشرطات فقط.",
     };
   }
 
@@ -299,18 +284,15 @@ export async function createPendingTransferOrder(
     // Resolve player display name from Supabase `users` table if missing
     let resolvedPlayerName = input.playerName.trim();
     if (!resolvedPlayerName) {
-      try {
-        const { data: userRow } = await supabase
-          .from("users")
-          .select("name, data")
-          .eq("id", input.userId)
-          .maybeSingle();
-        resolvedPlayerName = String(userRow?.data?.username || userRow?.name || "").trim();
-      } catch {
-        // Non-blocking
-      }
+      const { data: userRow } = await supabase
+        .from("users")
+        .select("name, data")
+        .eq("id", input.userId)
+        .maybeSingle();
+      resolvedPlayerName = String(userRow?.data?.username || userRow?.name || "").trim();
     }
 
+    const nowIso = new Date().toISOString();
     const order: ManualTransferOrder = {
       id: `trf_${crypto.randomUUID()}`,
       userId: input.userId,
@@ -318,66 +300,39 @@ export async function createPendingTransferOrder(
       playerEmail: input.playerEmail.trim().toLowerCase().slice(0, 120),
       packageId: pkg.id,
       packageTitle: pkg.title,
-      amountSar: pkg.price,
+      amountSar: Number(pkg.price),
       currency: "SAR",
-      givesGems: pkg.givesGems,
+      givesGems: Math.max(0, Math.round(Number(pkg.givesGems) || 0)),
       hasCargoShips: Boolean(pkg.givesCargoShips && pkg.givesCargoShips.length > 0),
       referenceNumber: trimmedRef.slice(0, 80),
       normalizedReference: normalizedRef,
       senderName: input.senderName.trim().slice(0, 80),
       proofNote: input.proofNote.trim().slice(0, 500),
       status: "pending",
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       reviewedAt: null,
       reviewedBy: null,
       reviewNote: "",
       creditedAt: null,
     };
 
-    // Try Supabase `manual_transfer_orders` table first
+    // 1. Check duplicate normalized_reference directly in Supabase
     const { data: existingDup, error: dupErr } = await supabase
       .from("manual_transfer_orders")
       .select("id")
       .eq("normalized_reference", normalizedRef)
       .maybeSingle();
 
-    if (!dupErr) {
-      if (existingDup) {
-        return {
-          ok: false,
-          status: 409,
-          error: "رقم المرجع / العملية هذا مستخدم بالفعل في طلب سابق ولا يمكن تكراره.",
-        };
-      }
-
-      const { data: inserted, error: insertErr } = await supabase
-        .from("manual_transfer_orders")
-        .insert(mapOrderToSupabaseRow(order))
-        .select("*")
-        .single();
-
-      if (insertErr) {
-        if (String(insertErr.code || "") === "23505") {
-          return {
-            ok: false,
-            status: 409,
-            error: "رقم المرجع / العملية هذا مستخدم بالفعل في طلب سابق ولا يمكن تكراره.",
-          };
-        }
-        if (!isMissingTableError(insertErr)) {
-          throw new Error(insertErr.message || "تعذر حفظ طلب التحويل في قاعدة البيانات.");
-        }
-      } else if (inserted) {
-        return { ok: true, order: mapSupabaseRowToOrder(inserted) };
-      }
-    } else if (!isMissingTableError(dupErr)) {
-      throw new Error(dupErr.message || "تعذر التحقق من رقم المرجع في قاعدة البيانات.");
+    if (dupErr) {
+      const diag = describeSupabaseError(
+        dupErr,
+        "manual_transfer_orders",
+        "تعذر التحقق من رقم المرجع في قاعدة البيانات."
+      );
+      return { ok: false, status: diag.status, error: diag.message };
     }
 
-    // Local fallback store when `manual_transfer_orders` table has not been migrated yet
-    const local = readLocalStore();
-    const duplicateLocal = local.orders.find((o) => o.normalizedReference === normalizedRef);
-    if (duplicateLocal) {
+    if (existingDup) {
       return {
         ok: false,
         status: 409,
@@ -385,9 +340,39 @@ export async function createPendingTransferOrder(
       };
     }
 
-    local.orders.unshift(order);
-    writeLocalStore(local);
-    return { ok: true, order };
+    // 2. Insert strictly into Supabase `manual_transfer_orders` with status = 'pending' only
+    const insertRow = mapNewPendingOrderToSupabaseInsertRow(order);
+    const { data: inserted, error: insertErr } = await supabase
+      .from("manual_transfer_orders")
+      .insert(insertRow)
+      .select("*")
+      .single();
+
+    if (insertErr) {
+      if (String(insertErr.code || "") === "23505") {
+        return {
+          ok: false,
+          status: 409,
+          error: "رقم المرجع / العملية هذا مستخدم بالفعل في طلب سابق ولا يمكن تكراره.",
+        };
+      }
+      const diag = describeSupabaseError(
+        insertErr,
+        "manual_transfer_orders",
+        "تعذر حفظ طلب التحويل في قاعدة البيانات."
+      );
+      return { ok: false, status: diag.status, error: diag.message };
+    }
+
+    if (!inserted) {
+      return {
+        ok: false,
+        status: 500,
+        error: "لم يُعد خادم قاعدة البيانات سجل الطلب بعد الإدراج.",
+      };
+    }
+
+    return { ok: true, order: mapSupabaseRowToOrder(inserted) };
   } finally {
     processingReferences.delete(normalizedRef);
   }
@@ -397,31 +382,25 @@ export async function listTransferOrdersForUser(
   supabase: SupabaseClient,
   userId: string
 ): Promise<ManualTransferOrder[]> {
-  try {
-    const { data, error } = await supabase
-      .from("manual_transfer_orders")
-      .select("*")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(50);
+  const { data, error } = await supabase
+    .from("manual_transfer_orders")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(50);
 
-    if (!error && Array.isArray(data)) {
-      return data.map(mapSupabaseRowToOrder);
-    }
-    if (error && !isMissingTableError(error)) {
-      throw new Error(error.message);
-    }
-  } catch (err: any) {
-    if (!isMissingTableError(err)) {
-      console.warn("[ManualTransferStore] listTransferOrdersForUser fallback:", err?.message || err);
-    }
+  if (error) {
+    const diag = describeSupabaseError(
+      error,
+      "manual_transfer_orders",
+      "تعذر جلب طلبات التحويل الخاصة بك من Supabase."
+    );
+    const err = new Error(diag.message);
+    (err as any).statusCode = diag.status;
+    throw err;
   }
 
-  const local = readLocalStore();
-  return local.orders
-    .filter((o) => o.userId === userId)
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    .slice(0, 50);
+  return Array.isArray(data) ? data.map(mapSupabaseRowToOrder) : [];
 }
 
 export async function listTransferOrdersForAdmin(
@@ -433,69 +412,51 @@ export async function listTransferOrdersForAdmin(
       ? statusFilter
       : null;
 
-  try {
-    let query = supabase
-      .from("manual_transfer_orders")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(200);
+  let query = supabase
+    .from("manual_transfer_orders")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(200);
 
-    if (validFilter) {
-      query = query.eq("status", validFilter);
-    }
-
-    const { data, error } = await query;
-    if (!error && Array.isArray(data)) {
-      return data.map(mapSupabaseRowToOrder);
-    }
-    if (error && !isMissingTableError(error)) {
-      throw new Error(error.message);
-    }
-  } catch (err: any) {
-    if (!isMissingTableError(err)) {
-      console.warn("[ManualTransferStore] listTransferOrdersForAdmin fallback:", err?.message || err);
-    }
+  if (validFilter) {
+    query = query.eq("status", validFilter);
   }
 
-  const local = readLocalStore();
-  return local.orders
-    .filter((o) => (!validFilter ? true : o.status === validFilter))
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    .slice(0, 200);
+  const { data, error } = await query;
+  if (error) {
+    const diag = describeSupabaseError(
+      error,
+      "manual_transfer_orders",
+      "تعذر جلب قائمة طلبات التحويل من Supabase."
+    );
+    const err = new Error(diag.message);
+    (err as any).statusCode = diag.status;
+    throw err;
+  }
+
+  return Array.isArray(data) ? data.map(mapSupabaseRowToOrder) : [];
 }
 
-async function fetchSingleOrder(
+async function fetchSingleOrderFromSupabase(
   supabase: SupabaseClient,
   orderId: string
-): Promise<{ source: "supabase" | "local"; order: ManualTransferOrder } | null> {
-  try {
-    const { data, error } = await supabase
-      .from("manual_transfer_orders")
-      .select("*")
-      .eq("id", orderId)
-      .maybeSingle();
+): Promise<{ ok: true; order: ManualTransferOrder | null } | { ok: false; status: number; error: string }> {
+  const { data, error } = await supabase
+    .from("manual_transfer_orders")
+    .select("*")
+    .eq("id", orderId)
+    .maybeSingle();
 
-    if (!error && data) {
-      return { source: "supabase", order: mapSupabaseRowToOrder(data) };
-    }
-    if (!error && !data) {
-      // Check local fallback as well in case created before migration
-      const local = readLocalStore();
-      const foundLocal = local.orders.find((o) => o.id === orderId);
-      return foundLocal ? { source: "local", order: foundLocal } : null;
-    }
-    if (error && !isMissingTableError(error)) {
-      throw new Error(error.message);
-    }
-  } catch (err: any) {
-    if (!isMissingTableError(err)) {
-      throw err;
-    }
+  if (error) {
+    const diag = describeSupabaseError(
+      error,
+      "manual_transfer_orders",
+      "تعذر قراءة بيانات الطلب من Supabase."
+    );
+    return { ok: false, status: diag.status, error: diag.message };
   }
 
-  const local = readLocalStore();
-  const foundLocal = local.orders.find((o) => o.id === orderId);
-  return foundLocal ? { source: "local", order: foundLocal } : null;
+  return { ok: true, order: data ? mapSupabaseRowToOrder(data) : null };
 }
 
 async function creditPackageRewardsToPlayerInSupabase(
@@ -682,12 +643,15 @@ export async function approveTransferOrder(
 
   processingOrderIds.add(orderId);
   try {
-    const found = await fetchSingleOrder(supabase, orderId);
-    if (!found) {
+    const fetchRes = await fetchSingleOrderFromSupabase(supabase, orderId);
+    if (!fetchRes.ok) {
+      return fetchRes;
+    }
+    if (!fetchRes.order) {
       return { ok: false, status: 404, error: "لم يتم العثور على طلب التحويل المطلوب." };
     }
 
-    const { source, order } = found;
+    const order = fetchRes.order;
     if (order.status !== "pending" || order.creditedAt) {
       return {
         ok: false,
@@ -708,62 +672,37 @@ export async function approveTransferOrder(
     const nowIso = new Date().toISOString();
     const cleanReviewNote = String(params.reviewNote || "").trim().slice(0, 300);
 
-    // Atomically lock status transition in Supabase when using Supabase table
-    if (source === "supabase") {
-      const { data: claimedRows, error: claimErr } = await supabase
-        .from("manual_transfer_orders")
-        .update({
-          status: "approved",
-          reviewed_at: nowIso,
-          reviewed_by: params.reviewedBy,
-          review_note: cleanReviewNote,
-          credited_at: nowIso,
-        })
-        .eq("id", orderId)
-        .eq("status", "pending")
-        .is("credited_at", null)
-        .select("*");
+    // Atomically lock status transition in Supabase
+    const { data: claimedRows, error: claimErr } = await supabase
+      .from("manual_transfer_orders")
+      .update({
+        status: "approved",
+        reviewed_at: nowIso,
+        reviewed_by: params.reviewedBy,
+        review_note: cleanReviewNote,
+        credited_at: nowIso,
+      })
+      .eq("id", orderId)
+      .eq("status", "pending")
+      .is("credited_at", null)
+      .select("*");
 
-      if (claimErr) {
-        return { ok: false, status: 500, error: claimErr.message || "تعذر قفل حالة الطلب للاعتماد." };
-      }
-      if (!claimedRows || claimedRows.length === 0) {
-        return {
-          ok: false,
-          status: 409,
-          error: "تمت معالجة هذا الطلب مسبقاً من قِبل مشرف آخر ولا يمكن اعتماده مرتين.",
-        };
-      }
-
-      const creditRes = await creditPackageRewardsToPlayerInSupabase(
-        supabase,
-        order.userId,
-        order.id,
-        pkg
+    if (claimErr) {
+      const diag = describeSupabaseError(
+        claimErr,
+        "manual_transfer_orders",
+        "تعذر قفل حالة الطلب للاعتماد في Supabase."
       );
-      if (!creditRes.ok) {
-        // Roll back status to pending if crediting failed before saving
-        await supabase
-          .from("manual_transfer_orders")
-          .update({
-            status: "pending",
-            reviewed_at: null,
-            reviewed_by: null,
-            credited_at: null,
-          })
-          .eq("id", orderId)
-          .eq("status", "approved");
-        return { ok: false, status: 500, error: creditRes.error };
-      }
-
+      return { ok: false, status: diag.status, error: diag.message };
+    }
+    if (!claimedRows || claimedRows.length === 0) {
       return {
-        ok: true,
-        order: mapSupabaseRowToOrder(claimedRows[0]),
-        newGems: creditRes.newGems,
+        ok: false,
+        status: 409,
+        error: "تمت معالجة هذا الطلب مسبقاً من قِبل مشرف آخر ولا يمكن اعتماده مرتين.",
       };
     }
 
-    // Local fallback store path
     const creditRes = await creditPackageRewardsToPlayerInSupabase(
       supabase,
       order.userId,
@@ -771,26 +710,25 @@ export async function approveTransferOrder(
       pkg
     );
     if (!creditRes.ok) {
+      // Roll back status to pending if crediting failed before saving
+      await supabase
+        .from("manual_transfer_orders")
+        .update({
+          status: "pending",
+          reviewed_at: null,
+          reviewed_by: null,
+          credited_at: null,
+        })
+        .eq("id", orderId)
+        .eq("status", "approved");
       return { ok: false, status: 500, error: creditRes.error };
     }
 
-    const local = readLocalStore();
-    const idx = local.orders.findIndex((o) => o.id === orderId);
-    if (idx === -1) {
-      return { ok: false, status: 404, error: "لم يتم العثور على الطلب." };
-    }
-    const updatedOrder: ManualTransferOrder = {
-      ...local.orders[idx],
-      status: "approved",
-      reviewedAt: nowIso,
-      reviewedBy: params.reviewedBy,
-      reviewNote: cleanReviewNote,
-      creditedAt: nowIso,
+    return {
+      ok: true,
+      order: mapSupabaseRowToOrder(claimedRows[0]),
+      newGems: creditRes.newGems,
     };
-    local.orders[idx] = updatedOrder;
-    writeLocalStore(local);
-
-    return { ok: true, order: updatedOrder, newGems: creditRes.newGems };
   } finally {
     processingOrderIds.delete(orderId);
   }
@@ -814,12 +752,15 @@ export async function rejectTransferOrder(
 
   processingOrderIds.add(orderId);
   try {
-    const found = await fetchSingleOrder(supabase, orderId);
-    if (!found) {
+    const fetchRes = await fetchSingleOrderFromSupabase(supabase, orderId);
+    if (!fetchRes.ok) {
+      return fetchRes;
+    }
+    if (!fetchRes.order) {
       return { ok: false, status: 404, error: "لم يتم العثور على طلب التحويل المطلوب." };
     }
 
-    const { source, order } = found;
+    const order = fetchRes.order;
     if (order.status !== "pending") {
       return {
         ok: false,
@@ -835,43 +776,30 @@ export async function rejectTransferOrder(
     const cleanReviewNote =
       String(params.reviewNote || "").trim().slice(0, 300) || "تعذر مطابقة بيانات التحويل.";
 
-    if (source === "supabase") {
-      const { data: updatedRows, error: updateErr } = await supabase
-        .from("manual_transfer_orders")
-        .update({
-          status: "rejected",
-          reviewed_at: nowIso,
-          reviewed_by: params.reviewedBy,
-          review_note: cleanReviewNote,
-        })
-        .eq("id", orderId)
-        .eq("status", "pending")
-        .select("*");
+    const { data: updatedRows, error: updateErr } = await supabase
+      .from("manual_transfer_orders")
+      .update({
+        status: "rejected",
+        reviewed_at: nowIso,
+        reviewed_by: params.reviewedBy,
+        review_note: cleanReviewNote,
+      })
+      .eq("id", orderId)
+      .eq("status", "pending")
+      .select("*");
 
-      if (updateErr) {
-        return { ok: false, status: 500, error: updateErr.message || "تعذر رفض الطلب." };
-      }
-      if (!updatedRows || updatedRows.length === 0) {
-        return { ok: false, status: 409, error: "تمت معالجة هذا الطلب مسبقاً." };
-      }
-      return { ok: true, order: mapSupabaseRowToOrder(updatedRows[0]) };
+    if (updateErr) {
+      const diag = describeSupabaseError(
+        updateErr,
+        "manual_transfer_orders",
+        "تعذر تحديث حالة الطلب إلى مرفوض في Supabase."
+      );
+      return { ok: false, status: diag.status, error: diag.message };
     }
-
-    const local = readLocalStore();
-    const idx = local.orders.findIndex((o) => o.id === orderId);
-    if (idx === -1) {
-      return { ok: false, status: 404, error: "لم يتم العثور على الطلب." };
+    if (!updatedRows || updatedRows.length === 0) {
+      return { ok: false, status: 409, error: "تمت معالجة هذا الطلب مسبقاً." };
     }
-    const updatedOrder: ManualTransferOrder = {
-      ...local.orders[idx],
-      status: "rejected",
-      reviewedAt: nowIso,
-      reviewedBy: params.reviewedBy,
-      reviewNote: cleanReviewNote,
-    };
-    local.orders[idx] = updatedOrder;
-    writeLocalStore(local);
-    return { ok: true, order: updatedOrder };
+    return { ok: true, order: mapSupabaseRowToOrder(updatedRows[0]) };
   } finally {
     processingOrderIds.delete(orderId);
   }

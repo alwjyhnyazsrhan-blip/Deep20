@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { auth } from '../firebase';
+import { supabase } from '../supabase';
 
 export type TransferOrderStatus = 'pending' | 'approved' | 'rejected';
 
@@ -85,6 +85,29 @@ function formatArabicDateTime(iso: string | null | undefined): string {
   }
 }
 
+async function readJsonSafe(resp: Response): Promise<{ ok: boolean; data: any; nonJsonError?: string }> {
+  const raw = await resp.text();
+  if (!raw || !raw.trim()) {
+    return {
+      ok: false,
+      data: null,
+      nonJsonError: `استجابة فارغة من الخادم (HTTP ${resp.status}).`,
+    };
+  }
+  try {
+    return { ok: true, data: JSON.parse(raw) };
+  } catch {
+    const looksLikeHtml = raw.trimStart().startsWith('<');
+    return {
+      ok: false,
+      data: null,
+      nonJsonError: looksLikeHtml
+        ? `مسار /api أعاد صفحة HTML بدلاً من JSON (HTTP ${resp.status}). تحقق من إعدادات Vercel Routes.`
+        : `استجابة غير صالحة من الخادم (HTTP ${resp.status}).`,
+    };
+  }
+}
+
 export default function AdminTransferOrdersModal({
   isOpen,
   onClose,
@@ -136,15 +159,14 @@ export default function AdminTransferOrdersModal({
     if (adminToken) {
       headers['x-admin-token'] = adminToken;
     }
-    if (auth.currentUser) {
-      try {
-        const idToken = await auth.currentUser.getIdToken();
-        if (idToken) {
-          headers.Authorization = `Bearer ${idToken}`;
-        }
-      } catch {
-        // Ignore if user token cannot be refreshed; adminToken may still authorize
+    try {
+      const { data: supaSessionData } = await supabase.auth.getSession();
+      const supaToken = supaSessionData?.session?.access_token;
+      if (supaToken) {
+        headers.Authorization = `Bearer ${supaToken}`;
       }
+    } catch {
+      // Ignore Supabase session lookup error; x-admin-token remains sufficient
     }
     return headers;
   }, [adminToken]);
@@ -159,7 +181,15 @@ export default function AdminTransferOrdersModal({
         const resp = await fetch(`/api/admin/transfer-orders?status=${encodeURIComponent(filter)}`, {
           headers,
         });
-        const data: any = await resp.json().catch(() => ({}));
+        const parsed = await readJsonSafe(resp);
+        if (!parsed.ok) {
+          setFeedback({
+            type: 'error',
+            message: parsed.nonJsonError || `تعذر تحميل قائمة طلبات التحويل (HTTP ${resp.status}).`,
+          });
+          return;
+        }
+        const data = parsed.data;
         if (!resp.ok || !data?.success) {
           if (resp.status === 401 || resp.status === 403) {
             onAdminRevoked();
@@ -167,7 +197,7 @@ export default function AdminTransferOrdersModal({
           }
           setFeedback({
             type: 'error',
-            message: data?.error || 'تعذر تحميل قائمة طلبات التحويل.',
+            message: data?.error || `تعذر تحميل قائمة طلبات التحويل (HTTP ${resp.status}).`,
           });
           return;
         }
@@ -213,7 +243,15 @@ export default function AdminTransferOrdersModal({
           body: JSON.stringify({ reviewNote }),
         }
       );
-      const data: any = await resp.json().catch(() => ({}));
+      const parsed = await readJsonSafe(resp);
+      if (!parsed.ok) {
+        setFeedback({
+          type: 'error',
+          message: parsed.nonJsonError || `تعذر معالجة الطلب (HTTP ${resp.status}).`,
+        });
+        return;
+      }
+      const data = parsed.data;
       if (!resp.ok || !data?.success) {
         if (resp.status === 401 || resp.status === 403) {
           onAdminRevoked();
@@ -263,7 +301,15 @@ export default function AdminTransferOrdersModal({
         headers,
         body: JSON.stringify(cfgForm),
       });
-      const data: any = await resp.json().catch(() => ({}));
+      const parsed = await readJsonSafe(resp);
+      if (!parsed.ok) {
+        setFeedback({
+          type: 'error',
+          message: parsed.nonJsonError || `تعذر حفظ بيانات التحويل (HTTP ${resp.status}).`,
+        });
+        return;
+      }
+      const data = parsed.data;
       if (!resp.ok || !data?.success || !data?.config) {
         if (resp.status === 401 || resp.status === 403) {
           onAdminRevoked();
@@ -271,7 +317,7 @@ export default function AdminTransferOrdersModal({
         }
         setFeedback({
           type: 'error',
-          message: data?.error || 'تعذر حفظ بيانات التحويل.',
+          message: data?.error || `تعذر حفظ بيانات التحويل (HTTP ${resp.status}).`,
         });
         return;
       }
