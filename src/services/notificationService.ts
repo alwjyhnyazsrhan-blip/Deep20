@@ -409,8 +409,16 @@ export async function showSystemNotification(alert: GameAlertPayload): Promise<v
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const title = 'قام أحدهم بمهاجمة سفينتك';
-  const body = alert.summary || `هاجم @${alert.attackerName} سفينتك بـ ${alert.weaponTitle}.`;
+  const title =
+    alert.eventType === 'STEAL'
+      ? 'قام أحدهم بسرقة مينائك'
+      : alert.eventType === 'DISABLE_DEFENSE'
+      ? 'تم تعطيل دفاعات مينائك'
+      : alert.eventType === 'MONSTER_ATTACK'
+      ? 'وحش القبيلة هاجم سفينتك'
+      : 'قام أحدهم بمهاجمة سفينتك';
+  const cleanName = (alert.attackerName || '').replace(/^@+/, '').trim();
+  const body = cleanName ? `من ${cleanName}` : 'من ملوك الأعماق';
   const icon = '/icon-192.png';
   const badge = '/icon-192.png';
 
@@ -421,7 +429,6 @@ export async function showSystemNotification(alert: GameAlertPayload): Promise<v
         const swOptions: NotificationOptions & {
           renotify?: boolean;
           vibrate?: number[];
-          actions?: Array<{ action: string; title: string }>;
         } = {
           body,
           icon,
@@ -437,11 +444,7 @@ export async function showSystemNotification(alert: GameAlertPayload): Promise<v
             attackerName: alert.attackerName,
             eventType: alert.eventType,
           },
-          vibrate: [250, 100, 250],
-          actions: [
-            { action: 'open_game', title: '⚔️ تفقد الميناء والانتقام' },
-            { action: 'dismiss', title: 'إغلاق' },
-          ],
+          vibrate: [200, 100, 200],
         };
         await reg.showNotification(title, swOptions);
         return;

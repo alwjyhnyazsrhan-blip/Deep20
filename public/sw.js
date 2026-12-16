@@ -2,7 +2,7 @@
 // Handles background asset caching AND Standard Web Push (VAPID) notifications
 /* eslint-disable no-undef */
 
-const CACHE_NAME = 'king-of-deep-v3';
+const CACHE_NAME = 'king-of-deep-v4';
 const VIDEO_CACHE_NAME = 'king-of-deep-bg-video-v2';
 const BG_VIDEO_URL = '/background_video.mp4?v=2';
 
@@ -137,7 +137,7 @@ self.addEventListener('push', (event) => {
     const textBody = event.data.text();
     payload = {
       title: 'قام أحدهم بمهاجمة سفينتك',
-      body: textBody || 'تعرّضت سفينتك لهجوم جديد. اضغط للدخول إلى اللعبة.',
+      body: textBody || 'من ملوك الأعماق',
     };
   }
 
@@ -146,7 +146,7 @@ self.addEventListener('push', (event) => {
     'قام أحدهم بمهاجمة سفينتك';
   const body =
     (typeof payload.body === 'string' && payload.body.trim()) ||
-    'تعرّضت سفينتك لهجوم جديد. اضغط للدخول إلى اللعبة.';
+    'من ملوك الأعماق';
   const icon =
     typeof payload.icon === 'string' && (payload.icon.startsWith('/') || payload.icon.startsWith('https://'))
       ? payload.icon
@@ -165,10 +165,10 @@ self.addEventListener('push', (event) => {
     badge,
     tag,
     renotify: true,
-    requireInteraction: true,
+    requireInteraction: false,
     dir: 'rtl',
     lang: 'ar',
-    vibrate: [300, 150, 300, 150, 450],
+    vibrate: [200, 100, 200],
     data: {
       url: resolveSafeTargetUrl(payload.url || (payload.data && payload.data.url) || '/'),
       eventId: (payload.data && payload.data.eventId) || payload.eventId || '',
@@ -177,10 +177,6 @@ self.addEventListener('push', (event) => {
       attackerName: (payload.data && payload.data.attackerName) || payload.attackerName || '',
       receivedAt: Date.now(),
     },
-    actions: [
-      { action: 'open_game', title: '⚔️ تفقد الميناء والانتقام' },
-      { action: 'dismiss', title: 'إغلاق' },
-    ],
   };
 
   event.waitUntil(self.registration.showNotification(title, notificationOptions));
