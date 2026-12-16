@@ -20,8 +20,38 @@ import {
   rejectTransferOrder,
   saveTransferConfig,
 } from "./transferOrdersStore";
+import { notifyNewTransferOrder } from "./orderNotifications";
 
 dotenv.config();
+
+function getAdminCorsConfig(): { allowAny: boolean; allowedOrigins: Set<string> } {
+  const raw = String(process.env.ADMIN_ALLOWED_ORIGINS || "").trim();
+  if (!raw || raw === "*") {
+    return { allowAny: true, allowedOrigins: new Set() };
+  }
+  const tokens = raw
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  if (tokens.length === 0 || tokens.includes("*")) {
+    return { allowAny: true, allowedOrigins: new Set() };
+  }
+
+  return {
+    allowAny: false,
+    allowedOrigins: new Set(tokens),
+  };
+}
+
+function isStandaloneAdminCorsPath(pathname: string): boolean {
+  return (
+    pathname === "/api/health" ||
+    pathname === "/api/transfer-config" ||
+    pathname === "/api/admin" ||
+    pathname.startsWith("/api/admin/")
+  );
+}
 
 interface AdminAuthRequest extends AuthRequest {
   adminIdentity?: string;
@@ -108,6 +138,35 @@ function requireSupabase(res: express.Response) {
 
 export function createApiApp(): express.Express {
   const app = express();
+
+  // CORS support for the standalone Admin Panel hosted on a separate origin
+  app.use((req, res, next) => {
+    if (!isStandaloneAdminCorsPath(req.path)) {
+      return next();
+    }
+
+    const { allowAny, allowedOrigins } = getAdminCorsConfig();
+    const requestOrigin = String(req.headers.origin || "").trim().replace(/\/+$/, "");
+
+    if (allowAny) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+    } else if (requestOrigin && allowedOrigins.has(requestOrigin)) {
+      res.setHeader("Access-Control-Allow-Origin", requestOrigin);
+      res.setHeader("Vary", "Origin");
+    } else {
+      res.setHeader("Vary", "Origin");
+    }
+
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-admin-token");
+    res.setHeader("Access-Control-Max-Age", "86400");
+
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(204);
+    }
+
+    return next();
+  });
 
   app.use(express.json({ limit: "1mb" }));
 
@@ -318,6 +377,13 @@ export function createApiApp(): express.Express {
           success: false,
           error: result.error,
         });
+      }
+
+      // Send external Telegram / webhook notification safely without failing order submission
+      try {
+        await notifyNewTransferOrder(result.order);
+      } catch (notifyErr) {
+        console.error("[POST /api/transfer-orders] notification hook error:", notifyErr);
       }
 
       return res.status(201).json({

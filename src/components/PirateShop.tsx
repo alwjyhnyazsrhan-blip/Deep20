@@ -11,10 +11,10 @@ import {
 } from '../services/financialTransaction';
 import { preloadImageBatch } from '../utils/imagePreloader';
 import { formatCrewRemainingTime, getCrewExpiryTimestamp, getCrewInventoryQty, getShipCrewExpiryTimestamp, isTimedCrewKey } from '../utils/crewDuration';
-import AdminTransferOrdersModal, {
+import {
   ManualTransferConfigDTO,
   ManualTransferOrderDTO,
-} from './AdminTransferOrdersModal';
+} from '../data/transferTypes';
 
 import rechargeShellGems from '../assets/images/recharge_shell_gems_1787165355968.jpg';
 import rechargeChestGems from '../assets/images/recharge_chest_gems_1787165366961.jpg';
@@ -301,19 +301,6 @@ export default function PirateShop({
   const [restoreBanner, setRestoreBanner] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
   const [isRestoringOrder, setIsRestoringOrder] = useState(false);
 
-  // Admin review panel state (hidden completely for non-admins; adminToken kept strictly in memory)
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [adminIdentity, setAdminIdentity] = useState<string | null>(null);
-  const [adminToken, setAdminToken] = useState<string | null>(null);
-  const [showAdminModal, setShowAdminModal] = useState(false);
-
-  // Hidden 5-tap passcode prompt for ADMIN_PANEL_SECRET (never exposes admin panel before verification)
-  const [showSecretPasscodePrompt, setShowSecretPasscodePrompt] = useState(false);
-  const [secretPasscodeInput, setSecretPasscodeInput] = useState('');
-  const [secretPasscodeLoading, setSecretPasscodeLoading] = useState(false);
-  const [secretPasscodeError, setSecretPasscodeError] = useState<string | null>(null);
-  const titleTapCountRef = useRef(0);
-  const titleTapTimerRef = useRef<number | null>(null);
   const playerTokenRef = useRef<{ uid: string; token: string; expiresAt: number } | null>(null);
 
   const [weaponBuyMultipliers, setWeaponBuyMultipliers] = useState<Record<string, number>>({});
@@ -465,114 +452,6 @@ export default function PirateShop({
     }
   }, [ensurePlayerAuthToken, playerId]);
 
-  const checkAdminAccess = useCallback(
-    async (overrideToken?: string | null): Promise<boolean> => {
-      try {
-        const headers: Record<string, string> = {};
-        const effectiveToken = overrideToken !== undefined ? overrideToken : adminToken;
-        if (effectiveToken) {
-          headers['x-admin-token'] = effectiveToken;
-        }
-        try {
-          const { data: supaSessionData } = await supabase.auth.getSession();
-          const supaToken = supaSessionData?.session?.access_token;
-          if (supaToken) {
-            headers.Authorization = `Bearer ${supaToken}`;
-          }
-        } catch {
-          // Ignore Supabase session read errors
-        }
-        const resp = await fetch('/api/admin/me', { headers });
-        const parsed = await readJsonSafe(resp);
-        const data = parsed.ok ? parsed.data : {};
-        if (resp.ok && data?.success && data?.isAdmin === true) {
-          setIsAdmin(true);
-          setAdminIdentity(data.identity ? String(data.identity) : null);
-          return true;
-        }
-        setIsAdmin(false);
-        setAdminIdentity(null);
-        setShowAdminModal(false);
-        return false;
-      } catch {
-        setIsAdmin(false);
-        setAdminIdentity(null);
-        setShowAdminModal(false);
-        return false;
-      }
-    },
-    [adminToken]
-  );
-
-  const handleHiddenAdminTitleTap = () => {
-    if (titleTapTimerRef.current !== null) {
-      window.clearTimeout(titleTapTimerRef.current);
-    }
-    titleTapCountRef.current += 1;
-    if (titleTapCountRef.current >= 5) {
-      titleTapCountRef.current = 0;
-      titleTapTimerRef.current = null;
-      if (isAdmin) {
-        setShowAdminModal(true);
-      } else {
-        setSecretPasscodeInput('');
-        setSecretPasscodeError(null);
-        setShowSecretPasscodePrompt(true);
-      }
-      return;
-    }
-    titleTapTimerRef.current = window.setTimeout(() => {
-      titleTapCountRef.current = 0;
-      titleTapTimerRef.current = null;
-    }, 2500);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (titleTapTimerRef.current !== null) {
-        window.clearTimeout(titleTapTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleSecretPasscodeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = secretPasscodeInput.trim();
-    if (!trimmed) {
-      setSecretPasscodeError('أدخل رمز الإدارة أولاً.');
-      return;
-    }
-    setSecretPasscodeLoading(true);
-    setSecretPasscodeError(null);
-    try {
-      const resp = await fetch('/api/admin/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: trimmed }),
-      });
-      const data: any = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.success || !data?.adminToken) {
-        setSecretPasscodeError(data?.error || 'تعذر التحقق من رمز الإدارة.');
-        return;
-      }
-      const token = String(data.adminToken);
-      setAdminToken(token);
-      const confirmed = await checkAdminAccess(token);
-      if (!confirmed) {
-        setAdminToken(null);
-        setSecretPasscodeError('تعذر تأكيد صلاحية الإدارة من الخادم.');
-        return;
-      }
-      setSecretPasscodeInput('');
-      setShowSecretPasscodePrompt(false);
-      setShowAdminModal(true);
-    } catch {
-      setSecretPasscodeError('تعذر الاتصال بالخادم للتحقق من الرمز.');
-    } finally {
-      setSecretPasscodeLoading(false);
-    }
-  };
-
   const syncAccountFromServer = useCallback(async (): Promise<{ synced: boolean; newGems?: number }> => {
     if (!playerId.trim()) return { synced: false };
     try {
@@ -617,8 +496,7 @@ export default function PirateShop({
   useEffect(() => {
     void loadTransferConfig();
     void loadMyOrders();
-    void checkAdminAccess();
-  }, [loadTransferConfig, loadMyOrders, checkAdminAccess]);
+  }, [loadTransferConfig, loadMyOrders]);
 
   useEffect(() => {
     const urls = [
@@ -977,37 +855,10 @@ export default function PirateShop({
           >
             <span>{hideCards ? '👁️ إظهار البطاقات' : '👁️ إخفاء البطاقات'}</span>
           </button>
-
-          {/* Admin Review Panel Trigger — strictly visible ONLY when server confirms isAdmin === true */}
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowAdminModal(true)}
-              title="لوحة مراجعة طلبات التحويل (للإدارة)"
-              style={{
-                height: '38px',
-                padding: '0 13px',
-                borderRadius: '20px',
-                background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.35) 0%, rgba(6, 78, 59, 0.85) 100%)',
-                border: '1.5px solid #34d399',
-                color: '#a7f3d0',
-                fontSize: '13px',
-                fontWeight: '900',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-              }}
-            >
-              <span>🛡️ إدارة الطلبات</span>
-            </button>
-          )}
         </div>
 
-        {/* Center: Majestic 3D Title "متجر الأعماق" (5 consecutive taps open hidden admin passcode prompt) */}
+        {/* Center: Majestic 3D Title "متجر الأعماق" */}
         <div
-          onClick={handleHiddenAdminTitleTap}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -4067,139 +3918,6 @@ export default function PirateShop({
             )}
           </div>
         </div>
-      )}
-
-      {/* Hidden Admin Passcode Entry Modal (opened only via 5 consecutive taps on shop title) */}
-      {showSecretPasscodePrompt && !isAdmin && (
-        <div
-          onClick={() => {
-            if (!secretPasscodeLoading) setShowSecretPasscodePrompt(false);
-          }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 340,
-            background: 'rgba(2, 6, 18, 0.88)',
-            backdropFilter: 'blur(6px)',
-            WebkitBackdropFilter: 'blur(6px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-            direction: 'rtl',
-            fontFamily: 'Cairo, sans-serif',
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: '400px',
-              background: 'linear-gradient(180deg, #0f172a 0%, #070d1a 100%)',
-              border: '1.5px solid rgba(234, 179, 8, 0.6)',
-              borderRadius: '18px',
-              padding: '20px',
-              boxShadow: '0 20px 50px rgba(0,0,0,0.9)',
-              color: '#f8fafc',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-              <strong style={{ fontSize: '17px', color: '#fde047' }}>🔐 دخول الإدارة</strong>
-              <button
-                type="button"
-                disabled={secretPasscodeLoading}
-                onClick={() => setShowSecretPasscodePrompt(false)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#94a3b8',
-                  fontSize: '18px',
-                  cursor: 'pointer',
-                }}
-              >
-                ✕
-              </button>
-            </div>
-            <form onSubmit={handleSecretPasscodeSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
-              <input
-                type="password"
-                autoFocus
-                autoComplete="off"
-                disabled={secretPasscodeLoading}
-                value={secretPasscodeInput}
-                onChange={(e) => setSecretPasscodeInput(e.target.value)}
-                placeholder="أدخل رمز الإدارة..."
-                style={{
-                  width: '100%',
-                  padding: '11px 13px',
-                  borderRadius: '10px',
-                  border: '1.5px solid rgba(148, 163, 184, 0.45)',
-                  background: 'rgba(2, 6, 23, 0.92)',
-                  color: '#fff',
-                  fontSize: '15px',
-                  fontFamily: 'Cairo, sans-serif',
-                  boxSizing: 'border-box',
-                }}
-              />
-              {secretPasscodeError && (
-                <div
-                  style={{
-                    background: 'rgba(127, 29, 29, 0.5)',
-                    border: '1px solid #f87171',
-                    borderRadius: '9px',
-                    padding: '9px 11px',
-                    color: '#fecaca',
-                    fontSize: '13px',
-                    fontWeight: 'bold',
-                  }}
-                >
-                  {secretPasscodeError}
-                </div>
-              )}
-              <button
-                type="submit"
-                disabled={secretPasscodeLoading}
-                style={{
-                  width: '100%',
-                  padding: '11px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  background: 'linear-gradient(180deg, #eab308 0%, #b45309 100%)',
-                  color: '#0f172a',
-                  fontSize: '15px',
-                  fontWeight: '900',
-                  cursor: secretPasscodeLoading ? 'wait' : 'pointer',
-                  fontFamily: 'Cairo, sans-serif',
-                }}
-              >
-                {secretPasscodeLoading ? '⏳ جاري التحقق...' : 'تحقق ودخول'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Protected Admin Review Panel Modal — mounted ONLY when server confirmed isAdmin === true */}
-      {isAdmin && showAdminModal && (
-        <AdminTransferOrdersModal
-          isOpen={showAdminModal}
-          onClose={() => setShowAdminModal(false)}
-          isAdmin={isAdmin}
-          adminIdentity={adminIdentity}
-          adminToken={adminToken}
-          onAdminRevoked={() => {
-            setAdminToken(null);
-            setIsAdmin(false);
-            setAdminIdentity(null);
-            setShowAdminModal(false);
-          }}
-          transferConfig={transferConfig}
-          onTransferConfigUpdated={(cfg) => setTransferConfig(cfg)}
-          onOrderProcessed={() => {
-            void loadMyOrders();
-            void syncAccountFromServer();
-          }}
-        />
       )}
     </div>
   );
