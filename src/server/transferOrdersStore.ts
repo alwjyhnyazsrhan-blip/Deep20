@@ -510,31 +510,36 @@ export async function createPendingTransferOrder(
   }
 
   const trimmedRef = input.referenceNumber.trim();
-  const normalizedRef = normalizeTransferReference(trimmedRef);
-  if (normalizedRef.length < 4 || normalizedRef.length > 80) {
-    return {
-      ok: false,
-      status: 400,
-      error: "رقم المرجع / العملية يجب أن يكون بين 4 و 80 حرفاً أو رقماً.",
-    };
-  }
-  if (!/^[A-Z0-9._:/-]+$/.test(normalizedRef)) {
-    return {
-      ok: false,
-      status: 400,
-      error: "رقم المرجع يحتوي على رموز غير صالحة. استخدم الأرقام الإنجليزية والحروف والشرطات فقط.",
-    };
+  const hasExplicitRef = trimmedRef.length > 0;
+  const normalizedRef = hasExplicitRef ? normalizeTransferReference(trimmedRef) : "";
+
+  if (hasExplicitRef) {
+    if (normalizedRef.length < 4 || normalizedRef.length > 80) {
+      return {
+        ok: false,
+        status: 400,
+        error: "رقم المرجع / العملية يجب أن يكون بين 4 و 80 حرفاً أو رقماً.",
+      };
+    }
+    if (!/^[A-Z0-9._:/-]+$/.test(normalizedRef)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "رقم المرجع يحتوي على رموز غير صالحة. استخدم الأرقام الإنجليزية والحروف والشرطات فقط.",
+      };
+    }
+
+    if (processingReferences.has(normalizedRef)) {
+      return {
+        ok: false,
+        status: 409,
+        error: "جاري معالجة طلب بنفس رقم المرجع حالياً. يرجى الانتظار.",
+      };
+    }
+
+    processingReferences.add(normalizedRef);
   }
 
-  if (processingReferences.has(normalizedRef)) {
-    return {
-      ok: false,
-      status: 409,
-      error: "جاري معالجة طلب بنفس رقم المرجع حالياً. يرجى الانتظار.",
-    };
-  }
-
-  processingReferences.add(normalizedRef);
   try {
     // Resolve player display name from Supabase `users` table if missing
     let resolvedPlayerName = input.playerName.trim();
@@ -548,32 +553,35 @@ export async function createPendingTransferOrder(
     }
 
     const orderId = `trf_${crypto.randomUUID()}`;
+    const storedNormalizedRef = hasExplicitRef ? normalizedRef : `NOREF_${orderId}`;
 
-    // 1. Check duplicate normalized_reference directly in Supabase before uploading any receipt
-    const { data: existingDup, error: dupErr } = await supabase
-      .from("manual_transfer_orders")
-      .select("id")
-      .eq("normalized_reference", normalizedRef)
-      .maybeSingle();
+    // 1. Check duplicate normalized_reference directly in Supabase only when user provided a reference number
+    if (hasExplicitRef) {
+      const { data: existingDup, error: dupErr } = await supabase
+        .from("manual_transfer_orders")
+        .select("id")
+        .eq("normalized_reference", normalizedRef)
+        .maybeSingle();
 
-    if (dupErr) {
-      const diag = describeSupabaseError(
-        dupErr,
-        "manual_transfer_orders",
-        "تعذر التحقق من رقم المرجع في قاعدة البيانات."
-      );
-      return { ok: false, status: diag.status, error: diag.message };
+      if (dupErr) {
+        const diag = describeSupabaseError(
+          dupErr,
+          "manual_transfer_orders",
+          "تعذر التحقق من رقم المرجع في قاعدة البيانات."
+        );
+        return { ok: false, status: diag.status, error: diag.message };
+      }
+
+      if (existingDup) {
+        return {
+          ok: false,
+          status: 409,
+          error: "رقم المرجع / العملية هذا مستخدم بالفعل في طلب سابق ولا يمكن تكراره.",
+        };
+      }
     }
 
-    if (existingDup) {
-      return {
-        ok: false,
-        status: 409,
-        error: "رقم المرجع / العملية هذا مستخدم بالفعل في طلب سابق ولا يمكن تكراره.",
-      };
-    }
-
-    // 2. Upload optional receipt image to Supabase Storage bucket "receipts"
+    // 2. Upload mandatory receipt image to Supabase Storage bucket "receipts"
     let uploadedObjectPath: string | null = null;
     let receiptUrl = "";
     if (parsedReceipt) {
@@ -601,8 +609,8 @@ export async function createPendingTransferOrder(
       currency: "SAR",
       givesGems: Math.max(0, Math.round(Number(pkg.givesGems) || 0)),
       hasCargoShips: Boolean(pkg.givesCargoShips && pkg.givesCargoShips.length > 0),
-      referenceNumber: trimmedRef.slice(0, 80),
-      normalizedReference: normalizedRef,
+      referenceNumber: hasExplicitRef ? trimmedRef.slice(0, 80) : "",
+      normalizedReference: storedNormalizedRef,
       senderName: input.senderName.trim().slice(0, 80),
       proofNote: input.proofNote.trim().slice(0, 500),
       receiptUrl,
@@ -665,7 +673,9 @@ export async function createPendingTransferOrder(
 
     return { ok: true, order: mapSupabaseRowToOrder(inserted) };
   } finally {
-    processingReferences.delete(normalizedRef);
+    if (hasExplicitRef) {
+      processingReferences.delete(normalizedRef);
+    }
   }
 }
 

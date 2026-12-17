@@ -589,23 +589,31 @@
 
       const refContainer = document.createElement("div");
       refContainer.className = "ref-row";
-      const refCode = document.createElement("code");
-      refCode.className = "ref-code";
-      refCode.dir = "ltr";
-      refCode.textContent = order.referenceNumber || order.normalizedReference || "—";
+      const hasRef = Boolean(order.referenceNumber && String(order.referenceNumber).trim());
+      if (hasRef) {
+        const refCode = document.createElement("code");
+        refCode.className = "ref-code";
+        refCode.dir = "ltr";
+        refCode.textContent = order.referenceNumber;
 
-      const copyRefBtn = document.createElement("button");
-      copyRefBtn.type = "button";
-      copyRefBtn.className = "btn btn-ghost btn-sm";
-      copyRefBtn.textContent = "نسخ";
-      copyRefBtn.addEventListener("click", () => {
-        const valueToCopy = order.referenceNumber || order.normalizedReference || "";
-        navigator.clipboard
-          ?.writeText(valueToCopy)
-          .then(() => showToast(`تم نسخ رقم المرجع: ${valueToCopy}`))
-          .catch(() => {});
-      });
-      refContainer.append(refCode, copyRefBtn);
+        const copyRefBtn = document.createElement("button");
+        copyRefBtn.type = "button";
+        copyRefBtn.className = "btn btn-ghost btn-sm";
+        copyRefBtn.textContent = "نسخ";
+        copyRefBtn.addEventListener("click", () => {
+          const valueToCopy = order.referenceNumber || "";
+          navigator.clipboard
+            ?.writeText(valueToCopy)
+            .then(() => showToast(`تم نسخ رقم المرجع: ${valueToCopy}`))
+            .catch(() => {});
+        });
+        refContainer.append(refCode, copyRefBtn);
+      } else {
+        const noRefSpan = document.createElement("span");
+        noRefSpan.className = "muted-meta";
+        noRefSpan.textContent = "غير مرفق (راجع صورة الإيصال)";
+        refContainer.appendChild(noRefSpan);
+      }
 
       grid.append(
         createMetaCell(
@@ -750,7 +758,9 @@
         ? "وصل طلب تحويل بنكي جديد قيد المراجعة"
         : `وصلت ${count} طلبات تحويل بنكية جديدة قيد المراجعة`;
 
-    els.newOrderBannerDesc.textContent = `${latest.playerName || "لاعب"} — ${latest.packageTitle} (${latest.amountSar} ${latest.currency}) • مرجع: ${latest.referenceNumber}`;
+    els.newOrderBannerDesc.textContent = latest.referenceNumber
+      ? `${latest.playerName || "لاعب"} — ${latest.packageTitle} (${latest.amountSar} ${latest.currency}) • مرجع: ${latest.referenceNumber}`
+      : `${latest.playerName || "لاعب"} — ${latest.packageTitle} (${latest.amountSar} ${latest.currency})`;
     els.newOrderBanner.classList.remove("hidden");
 
     playAlertChime();

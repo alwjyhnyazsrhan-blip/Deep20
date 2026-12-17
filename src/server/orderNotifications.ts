@@ -21,7 +21,7 @@ function formatOrderAlertText(order: ManualTransferOrder): string {
     `• الباقة: ${order.packageTitle}`,
     `• المبلغ: ${order.amountSar} ${order.currency}`,
     `• المحتوى: ${rewardSummary}`,
-    `• رقم المرجع: ${order.referenceNumber}`,
+    `• رقم المرجع: ${order.referenceNumber || "غير مرفق (حسب الإيصال)"}`,
     `• اسم المحوّل: ${order.senderName || "غير مرفق"}`,
   ];
 

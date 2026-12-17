@@ -360,10 +360,10 @@ export function createApiApp(): express.Express {
       if (typeof packageId !== "string" || !packageId.trim()) {
         return res.status(400).json({ success: false, error: "معرف الباقة غير صالح." });
       }
-      if (typeof referenceNumber !== "string" || !referenceNumber.trim()) {
+      if (referenceNumber !== undefined && referenceNumber !== null && typeof referenceNumber !== "string") {
         return res.status(400).json({
           success: false,
-          error: "يرجى إدخال رقم المرجع / العملية الخاص بالتحويل.",
+          error: "صيغة رقم المرجع / العملية غير صالحة.",
         });
       }
 
@@ -391,7 +391,7 @@ export function createApiApp(): express.Express {
         playerName: String(req.user?.name || "").trim(),
         playerEmail: String(req.user?.email || "").trim(),
         packageId: packageId.trim(),
-        referenceNumber,
+        referenceNumber: typeof referenceNumber === "string" ? referenceNumber : "",
         senderName: typeof senderName === "string" ? senderName : "",
         proofNote: typeof proofNote === "string" ? proofNote : "",
         receiptImage: normalizedReceiptInput,

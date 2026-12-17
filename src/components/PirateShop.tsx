@@ -673,8 +673,8 @@ export default function PirateShop({
     }
 
     const cleanRef = referenceNumber.trim();
-    if (cleanRef.length < 4) {
-      setTransferError('⚠️ يرجى إدخال رقم المرجع أو رقم العملية الصحيح (4 أحرف أو أرقام على الأقل).');
+    if (cleanRef.length > 0 && cleanRef.length < 4) {
+      setTransferError('⚠️ إذا أدخلت رقم المرجع، فيجب أن يكون 4 أحرف أو أرقام على الأقل (أو اتركه فارغاً).');
       return;
     }
 
@@ -3213,7 +3213,7 @@ export default function PirateShop({
                             <span>
                               رقم المرجع:{' '}
                               <strong style={{ color: '#38bdf8', direction: 'ltr', display: 'inline-block' }}>
-                                {ord.referenceNumber}
+                                {ord.referenceNumber || 'غير مرفق'}
                               </strong>
                             </span>
                             {ord.receiptUrl && (
@@ -3816,21 +3816,19 @@ export default function PirateShop({
                 {/* Transfer Submission Form */}
                 <form onSubmit={handleSubmitTransferOrder} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <label style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '19px', fontWeight: '900', color: '#f1f5f9' }}>
-                    <span>رقم المرجع / العملية *</span>
+                    <span>رقم المرجع / العملية (اختياري)</span>
                     <input
                       type="text"
-                      required
-                      minLength={4}
                       maxLength={80}
                       disabled={transferStep === 'submitting'}
                       value={referenceNumber}
                       onChange={(e) => setReferenceNumber(e.target.value)}
-                      placeholder="مثال: TRF-98451230"
+                      placeholder="مثال: TRF-98451230 (اختياري)"
                       style={{
                         width: '100%',
                         padding: '14px 16px',
                         borderRadius: '12px',
-                        border: '2px solid rgba(56, 189, 248, 0.6)',
+                        border: '1.5px solid rgba(148, 163, 184, 0.5)',
                         background: 'rgba(2, 6, 23, 0.94)',
                         color: '#ffffff',
                         fontSize: '20px',
@@ -4117,7 +4115,7 @@ export default function PirateShop({
                   <div>
                     <span style={{ color: '#cbd5e1' }}>رقم المرجع: </span>
                     <strong style={{ color: '#38bdf8', direction: 'ltr', display: 'inline-block' }}>
-                      {submittedOrder.referenceNumber}
+                      {submittedOrder.referenceNumber || 'غير مرفق (الاعتماد عبر الإيصال)'}
                     </strong>
                   </div>
                   <div>
