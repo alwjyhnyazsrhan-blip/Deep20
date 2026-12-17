@@ -23,6 +23,8 @@ export interface ManualTransferOrderDTO {
   referenceNumber: string;
   senderName: string;
   proofNote: string;
+  receiptUrl?: string;
+  receiptSignedUrl?: string;
   status: TransferOrderStatus;
   reviewNote: string;
   reviewedBy: string;

@@ -77,6 +77,7 @@ create table if not exists manual_transfer_orders (
   normalized_reference text not null unique,
   sender_name text default '',
   proof_note text default '',
+  receipt_url text default '',
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   created_at timestamp with time zone default timezone('utc'::text, now()),
   reviewed_at timestamp with time zone,
@@ -103,6 +104,7 @@ alter table if exists users add column if not exists last_push_sent_at timestamp
 alter table if exists users add column if not exists data jsonb default '{}'::jsonb;
 alter table if exists users add column if not exists updated_at timestamp with time zone default timezone('utc'::text, now());
 alter table if exists harbor_events add column if not exists created_at timestamp with time zone default timezone('utc'::text, now());
+alter table if exists manual_transfer_orders add column if not exists receipt_url text default '';
 
 -- ============================================================================
 -- صلاحيات الوصول لـ Supabase (Grants & Permissions for anon / authenticated)

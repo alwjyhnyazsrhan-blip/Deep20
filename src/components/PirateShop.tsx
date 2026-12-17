@@ -244,6 +244,62 @@ async function readJsonSafe(resp: Response): Promise<{ ok: boolean; data: any; n
   }
 }
 
+const MAX_RECEIPT_FILE_BYTES = 4 * 1024 * 1024; // 4 MB
+const ALLOWED_RECEIPT_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/bmp',
+]);
+
+async function readReceiptImageFile(file: File): Promise<string> {
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة المختار.'));
+    reader.readAsDataURL(file);
+  });
+
+  // Optimize large screenshots (> 1.8 MB) so base64 upload stays smoothly within serverless body limits
+  if (file.size <= 1.8 * 1024 * 1024) {
+    return rawDataUrl;
+  }
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const imageEl = new Image();
+      imageEl.onload = () => resolve(imageEl);
+      imageEl.onerror = () => reject(new Error('Image decode failed'));
+      imageEl.src = rawDataUrl;
+    });
+
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return rawDataUrl;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const compressed = canvas.toDataURL('image/jpeg', 0.85);
+    if (compressed && compressed.length < rawDataUrl.length) {
+      return compressed;
+    }
+    return rawDataUrl;
+  } catch {
+    return rawDataUrl;
+  }
+}
+
 export default function PirateShop({
   gold,
   setGold,
@@ -291,9 +347,14 @@ export default function PirateShop({
   const [referenceNumber, setReferenceNumber] = useState('');
   const [senderName, setSenderName] = useState('');
   const [proofNote, setProofNote] = useState('');
+  const [receiptDataUrl, setReceiptDataUrl] = useState<string>('');
+  const [receiptFileName, setReceiptFileName] = useState<string>('');
+  const [receiptFileSize, setReceiptFileSize] = useState<number>(0);
+  const [receiptReading, setReceiptReading] = useState(false);
   const [submittedOrder, setSubmittedOrder] = useState<ManualTransferOrderDTO | null>(null);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const receiptInputRef = useRef<HTMLInputElement | null>(null);
 
   const [myOrders, setMyOrders] = useState<ManualTransferOrderDTO[]>([]);
   const [myOrdersError, setMyOrdersError] = useState<string | null>(null);
@@ -536,6 +597,12 @@ export default function PirateShop({
     setReferenceNumber('');
     setSenderName('');
     setProofNote('');
+    setReceiptDataUrl('');
+    setReceiptFileName('');
+    setReceiptFileSize(0);
+    if (receiptInputRef.current) {
+      receiptInputRef.current.value = '';
+    }
 
     if (!playerId.trim()) {
       setTransferError('⚠️ يجب تسجيل الدخول بحسابك أولاً لإرسال طلب التحويل وربطه بحسابك.');
@@ -546,6 +613,50 @@ export default function PirateShop({
     setTransferStep('form');
     if (!transferConfig) {
       void loadTransferConfig();
+    }
+  };
+
+  const clearReceiptSelection = () => {
+    setReceiptDataUrl('');
+    setReceiptFileName('');
+    setReceiptFileSize(0);
+    if (receiptInputRef.current) {
+      receiptInputRef.current.value = '';
+    }
+  };
+
+  const handleReceiptFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const mimeLower = String(file.type || '').toLowerCase();
+    if (!mimeLower.startsWith('image/') || mimeLower === 'image/svg+xml' || (mimeLower && !ALLOWED_RECEIPT_MIME_TYPES.has(mimeLower))) {
+      clearReceiptSelection();
+      setTransferError('⚠️ يرجى اختيار ملف صورة صالح لإيصال التحويل (JPG أو PNG أو WEBP).');
+      return;
+    }
+
+    if (file.size > MAX_RECEIPT_FILE_BYTES) {
+      clearReceiptSelection();
+      setTransferError('⚠️ حجم صورة الإيصال يتجاوز الحد الأقصى المسموح به (4 ميجابايت). يرجى اختيار صورة أصغر.');
+      return;
+    }
+
+    try {
+      setReceiptReading(true);
+      setTransferError(null);
+      const dataUrl = await readReceiptImageFile(file);
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+        throw new Error('تعذر قراءة صورة الإيصال المختارة.');
+      }
+      setReceiptDataUrl(dataUrl);
+      setReceiptFileName(file.name);
+      setReceiptFileSize(file.size);
+    } catch (err: any) {
+      clearReceiptSelection();
+      setTransferError(err?.message || '⚠️ تعذر تجهيز صورة الإيصال.');
+    } finally {
+      setReceiptReading(false);
     }
   };
 
@@ -564,6 +675,11 @@ export default function PirateShop({
     const cleanRef = referenceNumber.trim();
     if (cleanRef.length < 4) {
       setTransferError('⚠️ يرجى إدخال رقم المرجع أو رقم العملية الصحيح (4 أحرف أو أرقام على الأقل).');
+      return;
+    }
+
+    if (!receiptDataUrl) {
+      setTransferError('⚠️ يرجى إرفاق صورة إيصال التحويل أولاً قبل إرسال الطلب.');
       return;
     }
 
@@ -589,6 +705,12 @@ export default function PirateShop({
           referenceNumber: cleanRef,
           senderName: senderName.trim(),
           proofNote: proofNote.trim(),
+          receiptImage: receiptDataUrl
+            ? {
+                dataUrl: receiptDataUrl,
+                fileName: receiptFileName || 'receipt.jpg',
+              }
+            : undefined,
         }),
       });
       if (resp.status === 401) {
@@ -616,6 +738,7 @@ export default function PirateShop({
 
       setSubmittedOrder(data.order as ManualTransferOrderDTO);
       setTransferStep('submitted');
+      clearReceiptSelection();
       setShowMyOrders(true);
       void loadMyOrders();
       emitToast('✅ تم إرسال طلب التحويل بحالة قيد المراجعة', 'success');
@@ -3093,6 +3216,11 @@ export default function PirateShop({
                                 {ord.referenceNumber}
                               </strong>
                             </span>
+                            {ord.receiptUrl && (
+                              <span style={{ color: '#6ee7b7', fontWeight: 'bold' }}>
+                                🧾 صورة الإيصال مرفقة
+                              </span>
+                            )}
                             {ord.reviewNote && (
                               <span style={{ color: '#fde68a' }}>ملاحظة الإدارة: {ord.reviewNote}</span>
                             )}
@@ -3764,6 +3892,121 @@ export default function PirateShop({
                     />
                   </label>
 
+                  {/* Mandatory Receipt Image Upload Field */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <span style={{ fontSize: '19px', fontWeight: '900', color: '#f1f5f9' }}>
+                      صورة إيصال التحويل * (مطلوب — بحد أقصى 4MB)
+                    </span>
+                    <input
+                      ref={receiptInputRef}
+                      type="file"
+                      accept="image/*"
+                      disabled={transferStep === 'submitting' || receiptReading}
+                      onChange={handleReceiptFileChange}
+                      style={{ display: 'none' }}
+                    />
+                    <div
+                      style={{
+                        background: 'rgba(2, 6, 23, 0.85)',
+                        border: receiptDataUrl
+                          ? '2px solid rgba(52, 211, 153, 0.65)'
+                          : '2px dashed rgba(251, 191, 36, 0.65)',
+                        borderRadius: '14px',
+                        padding: '14px 16px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          disabled={transferStep === 'submitting' || receiptReading}
+                          onClick={() => receiptInputRef.current?.click()}
+                          style={{
+                            background: 'rgba(56, 189, 248, 0.18)',
+                            border: '1.5px solid #38bdf8',
+                            color: '#bae6fd',
+                            borderRadius: '10px',
+                            padding: '10px 18px',
+                            fontSize: '18px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            fontFamily: 'Cairo, sans-serif',
+                          }}
+                        >
+                          {receiptReading
+                            ? '⏳ جاري تجهيز الصورة...'
+                            : receiptDataUrl
+                              ? '🔄 تغيير صورة الإيصال'
+                              : '📎 إرفاق صورة الإيصال *'}
+                        </button>
+
+                        {receiptFileName ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '16px', color: '#6ee7b7', fontWeight: '800', direction: 'ltr' }}>
+                              {receiptFileName} ({Math.max(1, Math.round(receiptFileSize / 1024))} KB)
+                            </span>
+                            <button
+                              type="button"
+                              disabled={transferStep === 'submitting'}
+                              onClick={clearReceiptSelection}
+                              style={{
+                                background: 'rgba(239, 68, 68, 0.18)',
+                                border: '1px solid rgba(248, 113, 113, 0.6)',
+                                color: '#fca5a5',
+                                borderRadius: '8px',
+                                padding: '6px 12px',
+                                fontSize: '15px',
+                                fontWeight: '800',
+                                cursor: 'pointer',
+                                fontFamily: 'Cairo, sans-serif',
+                              }}
+                            >
+                              ✕ إزالة
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: '16px', color: '#fde68a', fontWeight: '700' }}>
+                            JPG / PNG / WEBP — مطلوب
+                          </span>
+                        )}
+                      </div>
+
+                      {receiptDataUrl && (
+                        <div
+                          style={{
+                            background: 'rgba(15, 23, 42, 0.85)',
+                            border: '1px solid rgba(148, 163, 184, 0.25)',
+                            borderRadius: '10px',
+                            padding: '8px',
+                            display: 'flex',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <img
+                            src={receiptDataUrl}
+                            alt="معاينة صورة إيصال التحويل"
+                            style={{
+                              maxWidth: '100%',
+                              maxHeight: '220px',
+                              borderRadius: '8px',
+                              objectFit: 'contain',
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
                   {transferError && (
                     <div
                       style={{
@@ -3887,6 +4130,12 @@ export default function PirateShop({
                     <span style={{ color: '#cbd5e1' }}>الحالة الحالية: </span>
                     <strong style={{ color: '#fde68a' }}>⏳ قيد المراجعة</strong>
                   </div>
+                  {submittedOrder.receiptUrl && (
+                    <div>
+                      <span style={{ color: '#cbd5e1' }}>إيصال التحويل: </span>
+                      <strong style={{ color: '#6ee7b7' }}>🧾 تم إرفاق صورة الإيصال بنجاح</strong>
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ display: 'flex', gap: '12px', marginTop: '6px' }}>

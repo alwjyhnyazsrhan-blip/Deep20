@@ -28,6 +28,7 @@ function formatOrderAlertText(order: ManualTransferOrder): string {
   if (order.proofNote) {
     lines.push(`• ملاحظة التحويل: ${order.proofNote}`);
   }
+  lines.push(`• صورة الإيصال: ${order.receiptUrl ? "مرفقة ✅" : "غير مرفقة"}`);
 
   lines.push(`• الحالة: قيد المراجعة (${order.status})`);
   lines.push(`• الوقت: ${order.createdAt}`);

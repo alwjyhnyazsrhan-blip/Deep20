@@ -33,6 +33,8 @@ export interface ManualTransferOrder {
   normalizedReference: string;
   senderName: string;
   proofNote: string;
+  receiptUrl: string;
+  receiptSignedUrl?: string;
   status: TransferOrderStatus;
   createdAt: string;
   reviewedAt: string | null;
@@ -41,11 +43,245 @@ export interface ManualTransferOrder {
   creditedAt: string | null;
 }
 
+export interface ReceiptImageInput {
+  dataUrl: string;
+  fileName?: string;
+}
+
 const TRANSFER_SETTINGS_KEY = "manual_transfer_config";
+const RECEIPTS_BUCKET = "receipts";
+const MAX_RECEIPT_BYTES = 4 * 1024 * 1024; // 4 MB
 
 // In-process locks to prevent concurrent double-submission of the same reference or double-approval of the same order
 const processingReferences = new Set<string>();
 const processingOrderIds = new Set<string>();
+
+interface ParsedReceiptImage {
+  mimeType: string;
+  ext: string;
+  buffer: Buffer;
+}
+
+function verifyImageMagicBytes(buffer: Buffer, mimeType: string): boolean {
+  if (buffer.length < 12) return false;
+  if (mimeType === "image/jpeg") {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mimeType === "image/png") {
+    return (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (mimeType === "image/gif") {
+    const header = buffer.subarray(0, 6).toString("ascii");
+    return header === "GIF87a" || header === "GIF89a";
+  }
+  if (mimeType === "image/webp") {
+    return (
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  if (mimeType === "image/bmp") {
+    return buffer[0] === 0x42 && buffer[1] === 0x4d;
+  }
+  return false;
+}
+
+function parseAndValidateReceiptImage(
+  input?: ReceiptImageInput | null
+): { ok: true; value: ParsedReceiptImage | null } | { ok: false; status: number; error: string } {
+  if (!input || !input.dataUrl || !String(input.dataUrl).trim()) {
+    return { ok: true, value: null };
+  }
+
+  const rawDataUrl = String(input.dataUrl).trim();
+  const match = rawDataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif|bmp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    return {
+      ok: false,
+      status: 400,
+      error: "صيغة صورة الإيصال غير مدعومة. يرجى رفع صورة بصيغة JPG أو PNG أو WEBP.",
+    };
+  }
+
+  const rawMime = match[1].toLowerCase();
+  const mimeType = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  const extMap: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/bmp": "bmp",
+  };
+  const ext = extMap[mimeType] || "jpg";
+  const base64Body = match[2].replace(/\s+/g, "");
+  const buffer = Buffer.from(base64Body, "base64");
+
+  if (!buffer || buffer.length === 0) {
+    return { ok: false, status: 400, error: "ملف صورة الإيصال فارغ أو تالف." };
+  }
+  if (buffer.length > MAX_RECEIPT_BYTES) {
+    return {
+      ok: false,
+      status: 400,
+      error: "حجم صورة الإيصال يتجاوز الحد الأقصى المسموح به (4 ميجابايت).",
+    };
+  }
+  if (!verifyImageMagicBytes(buffer, mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "الملف المرفق لا يطابق صيغة صورة صالحة. يرجى اختيار لقطة شاشة أو صورة إيصال سليمة.",
+    };
+  }
+
+  return { ok: true, value: { mimeType, ext, buffer } };
+}
+
+function extractReceiptObjectPath(rawReceiptUrl: string): string | null {
+  const clean = String(rawReceiptUrl || "").trim();
+  if (!clean) return null;
+
+  if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
+    return clean.replace(/^\/+/, "").replace(/^receipts\//, "");
+  }
+
+  try {
+    const parsed = new URL(clean);
+    const marker = `/storage/v1/object/`;
+    const idx = parsed.pathname.indexOf(marker);
+    if (idx === -1) return null;
+    const afterMarker = parsed.pathname.slice(idx + marker.length);
+    // e.g. "public/receipts/orders/..." or "sign/receipts/orders/..." or "authenticated/receipts/orders/..."
+    const bucketMarker = `/${RECEIPTS_BUCKET}/`;
+    const bIdx = afterMarker.indexOf(bucketMarker);
+    if (bIdx === -1) {
+      if (afterMarker.startsWith(`${RECEIPTS_BUCKET}/`)) {
+        return decodeURIComponent(afterMarker.slice(RECEIPTS_BUCKET.length + 1));
+      }
+      return null;
+    }
+    return decodeURIComponent(afterMarker.slice(bIdx + bucketMarker.length));
+  } catch {
+    return null;
+  }
+}
+
+async function uploadReceiptToSupabaseStorage(
+  supabase: SupabaseClient,
+  params: { userId: string; orderId: string; receipt: ParsedReceiptImage }
+): Promise<{ ok: true; objectPath: string; receiptUrl: string } | { ok: false; status: number; error: string }> {
+  const safeUserId = params.userId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64) || "player";
+  const objectPath = `orders/${safeUserId}/${params.orderId}.${params.receipt.ext}`;
+
+  const tryUpload = () =>
+    supabase.storage.from(RECEIPTS_BUCKET).upload(objectPath, params.receipt.buffer, {
+      contentType: params.receipt.mimeType,
+      upsert: false,
+    });
+
+  let { error: uploadErr } = await tryUpload();
+
+  if (uploadErr) {
+    const errMsg = String(uploadErr.message || "").toLowerCase();
+    const statusCode = Number((uploadErr as any)?.statusCode || (uploadErr as any)?.status || 0);
+    const bucketMissing =
+      statusCode === 404 ||
+      errMsg.includes("bucket not found") ||
+      errMsg.includes("does not exist");
+
+    if (bucketMissing) {
+      const { error: createErr } = await supabase.storage.createBucket(RECEIPTS_BUCKET, {
+        public: false,
+        fileSizeLimit: MAX_RECEIPT_BYTES,
+        allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"],
+      });
+
+      if (!createErr || String(createErr.message || "").toLowerCase().includes("already exists")) {
+        const retryRes = await tryUpload();
+        uploadErr = retryRes.error;
+      }
+    }
+  }
+
+  if (uploadErr) {
+    const detail = String(uploadErr.message || "").trim();
+    const lower = detail.toLowerCase();
+    const isPermOrBucket =
+      lower.includes("bucket") ||
+      lower.includes("row-level security") ||
+      lower.includes("permission") ||
+      lower.includes("unauthorized");
+    return {
+      ok: false,
+      status: isPermOrBucket ? 503 : 500,
+      error: isPermOrBucket
+        ? `تعذر رفع صورة الإيصال إلى مخزن Supabase Storage (bucket باسم ${RECEIPTS_BUCKET}). تأكد من إنشاء bucket باسم "${RECEIPTS_BUCKET}" وضبط SUPABASE_SERVICE_ROLE_KEY (${detail}).`
+        : `فشل رفع صورة الإيصال إلى الخادم: ${detail || "خطأ غير معروف"}`,
+    };
+  }
+
+  const { data: publicUrlData } = supabase.storage.from(RECEIPTS_BUCKET).getPublicUrl(objectPath);
+  const receiptUrl = String(publicUrlData?.publicUrl || objectPath).trim();
+  return { ok: true, objectPath, receiptUrl };
+}
+
+async function attachSignedReceiptUrls(
+  supabase: SupabaseClient,
+  orders: ManualTransferOrder[]
+): Promise<ManualTransferOrder[]> {
+  const pathEntries: { order: ManualTransferOrder; objectPath: string }[] = [];
+  for (const order of orders) {
+    if (!order.receiptUrl) continue;
+    const objectPath = extractReceiptObjectPath(order.receiptUrl);
+    if (objectPath) {
+      pathEntries.push({ order, objectPath });
+    } else {
+      order.receiptSignedUrl = order.receiptUrl;
+    }
+  }
+
+  if (pathEntries.length === 0) {
+    return orders;
+  }
+
+  const uniquePaths = Array.from(new Set(pathEntries.map((entry) => entry.objectPath)));
+  try {
+    const { data, error } = await supabase.storage
+      .from(RECEIPTS_BUCKET)
+      .createSignedUrls(uniquePaths, 3600);
+
+    if (!error && Array.isArray(data)) {
+      const signedMap = new Map<string, string>();
+      data.forEach((item: any, idx: number) => {
+        const key = String(item?.path || uniquePaths[idx] || "");
+        if (key && item?.signedUrl) {
+          signedMap.set(key, String(item.signedUrl));
+        }
+      });
+
+      pathEntries.forEach(({ order, objectPath }) => {
+        order.receiptSignedUrl = signedMap.get(objectPath) || order.receiptUrl;
+      });
+      return orders;
+    }
+  } catch (err) {
+    console.warn("[ManualTransferStore] createSignedUrls fallback to receiptUrl:", err);
+  }
+
+  pathEntries.forEach(({ order }) => {
+    order.receiptSignedUrl = order.receiptUrl;
+  });
+  return orders;
+}
 
 export function normalizeTransferReference(raw: string): string {
   const withAsciiDigits = raw
@@ -131,6 +367,7 @@ function mapSupabaseRowToOrder(row: any): ManualTransferOrder {
     normalizedReference: String(row.normalized_reference || ""),
     senderName: String(row.sender_name || ""),
     proofNote: String(row.proof_note || ""),
+    receiptUrl: String(row.receipt_url || ""),
     status: (row.status === "approved" || row.status === "rejected" ? row.status : "pending") as TransferOrderStatus,
     createdAt: String(row.created_at || new Date().toISOString()),
     reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
@@ -142,7 +379,7 @@ function mapSupabaseRowToOrder(row: any): ManualTransferOrder {
 
 // Strict column-to-column mapping matching supabase_schema.sql manual_transfer_orders
 function mapNewPendingOrderToSupabaseInsertRow(order: ManualTransferOrder) {
-  return {
+  const row: Record<string, any> = {
     id: order.id,
     user_id: order.userId,
     player_name: order.playerName,
@@ -161,6 +398,10 @@ function mapNewPendingOrderToSupabaseInsertRow(order: ManualTransferOrder) {
     created_at: order.createdAt,
     review_note: "",
   };
+  if (order.receiptUrl) {
+    row.receipt_url = order.receiptUrl;
+  }
+  return row;
 }
 
 export async function getTransferConfig(supabase: SupabaseClient): Promise<ManualTransferConfig> {
@@ -244,6 +485,7 @@ export async function createPendingTransferOrder(
     referenceNumber: string;
     senderName: string;
     proofNote: string;
+    receiptImage?: ReceiptImageInput | null;
   }
 ): Promise<{ ok: true; order: ManualTransferOrder } | { ok: false; status: number; error: string }> {
   const pkg = getRechargePackageById(input.packageId);
@@ -252,6 +494,19 @@ export async function createPendingTransferOrder(
   }
   if (pkg.price <= 0) {
     return { ok: false, status: 400, error: "هذه الباقة مجانية ولا تحتاج إلى طلب تحويل." };
+  }
+
+  const parsedReceiptRes = parseAndValidateReceiptImage(input.receiptImage);
+  if (!parsedReceiptRes.ok) {
+    return { ok: false, status: parsedReceiptRes.status, error: parsedReceiptRes.error };
+  }
+  const parsedReceipt = parsedReceiptRes.value;
+  if (!parsedReceipt) {
+    return {
+      ok: false,
+      status: 400,
+      error: "صورة إيصال التحويل مطلوبة لإرسال الطلب.",
+    };
   }
 
   const trimmedRef = input.referenceNumber.trim();
@@ -292,31 +547,9 @@ export async function createPendingTransferOrder(
       resolvedPlayerName = String(userRow?.data?.username || userRow?.name || "").trim();
     }
 
-    const nowIso = new Date().toISOString();
-    const order: ManualTransferOrder = {
-      id: `trf_${crypto.randomUUID()}`,
-      userId: input.userId,
-      playerName: (resolvedPlayerName || input.playerEmail.split("@")[0] || "قبطان").slice(0, 80),
-      playerEmail: input.playerEmail.trim().toLowerCase().slice(0, 120),
-      packageId: pkg.id,
-      packageTitle: pkg.title,
-      amountSar: Number(pkg.price),
-      currency: "SAR",
-      givesGems: Math.max(0, Math.round(Number(pkg.givesGems) || 0)),
-      hasCargoShips: Boolean(pkg.givesCargoShips && pkg.givesCargoShips.length > 0),
-      referenceNumber: trimmedRef.slice(0, 80),
-      normalizedReference: normalizedRef,
-      senderName: input.senderName.trim().slice(0, 80),
-      proofNote: input.proofNote.trim().slice(0, 500),
-      status: "pending",
-      createdAt: nowIso,
-      reviewedAt: null,
-      reviewedBy: null,
-      reviewNote: "",
-      creditedAt: null,
-    };
+    const orderId = `trf_${crypto.randomUUID()}`;
 
-    // 1. Check duplicate normalized_reference directly in Supabase
+    // 1. Check duplicate normalized_reference directly in Supabase before uploading any receipt
     const { data: existingDup, error: dupErr } = await supabase
       .from("manual_transfer_orders")
       .select("id")
@@ -340,7 +573,48 @@ export async function createPendingTransferOrder(
       };
     }
 
-    // 2. Insert strictly into Supabase `manual_transfer_orders` with status = 'pending' only
+    // 2. Upload optional receipt image to Supabase Storage bucket "receipts"
+    let uploadedObjectPath: string | null = null;
+    let receiptUrl = "";
+    if (parsedReceipt) {
+      const uploadRes = await uploadReceiptToSupabaseStorage(supabase, {
+        userId: input.userId,
+        orderId,
+        receipt: parsedReceipt,
+      });
+      if (!uploadRes.ok) {
+        return { ok: false, status: uploadRes.status, error: uploadRes.error };
+      }
+      uploadedObjectPath = uploadRes.objectPath;
+      receiptUrl = uploadRes.receiptUrl;
+    }
+
+    const nowIso = new Date().toISOString();
+    const order: ManualTransferOrder = {
+      id: orderId,
+      userId: input.userId,
+      playerName: (resolvedPlayerName || input.playerEmail.split("@")[0] || "قبطان").slice(0, 80),
+      playerEmail: input.playerEmail.trim().toLowerCase().slice(0, 120),
+      packageId: pkg.id,
+      packageTitle: pkg.title,
+      amountSar: Number(pkg.price),
+      currency: "SAR",
+      givesGems: Math.max(0, Math.round(Number(pkg.givesGems) || 0)),
+      hasCargoShips: Boolean(pkg.givesCargoShips && pkg.givesCargoShips.length > 0),
+      referenceNumber: trimmedRef.slice(0, 80),
+      normalizedReference: normalizedRef,
+      senderName: input.senderName.trim().slice(0, 80),
+      proofNote: input.proofNote.trim().slice(0, 500),
+      receiptUrl,
+      status: "pending",
+      createdAt: nowIso,
+      reviewedAt: null,
+      reviewedBy: null,
+      reviewNote: "",
+      creditedAt: null,
+    };
+
+    // 3. Insert strictly into Supabase `manual_transfer_orders` with status = 'pending' only
     const insertRow = mapNewPendingOrderToSupabaseInsertRow(order);
     const { data: inserted, error: insertErr } = await supabase
       .from("manual_transfer_orders")
@@ -349,6 +623,20 @@ export async function createPendingTransferOrder(
       .single();
 
     if (insertErr) {
+      // Clean up uploaded receipt file if DB row insert fails
+      if (uploadedObjectPath) {
+        await supabase.storage.from(RECEIPTS_BUCKET).remove([uploadedObjectPath]).catch(() => {});
+      }
+
+      const errMsgLower = String(insertErr.message || "").toLowerCase();
+      if (errMsgLower.includes("receipt_url")) {
+        return {
+          ok: false,
+          status: 503,
+          error:
+            "عمود receipt_url غير موجود في جدول manual_transfer_orders. يرجى تنفيذ: alter table manual_transfer_orders add column if not exists receipt_url text default ''; في Supabase SQL Editor.",
+        };
+      }
       if (String(insertErr.code || "") === "23505") {
         return {
           ok: false,
@@ -365,6 +653,9 @@ export async function createPendingTransferOrder(
     }
 
     if (!inserted) {
+      if (uploadedObjectPath) {
+        await supabase.storage.from(RECEIPTS_BUCKET).remove([uploadedObjectPath]).catch(() => {});
+      }
       return {
         ok: false,
         status: 500,
@@ -400,7 +691,8 @@ export async function listTransferOrdersForUser(
     throw err;
   }
 
-  return Array.isArray(data) ? data.map(mapSupabaseRowToOrder) : [];
+  const orders = Array.isArray(data) ? data.map(mapSupabaseRowToOrder) : [];
+  return attachSignedReceiptUrls(supabase, orders);
 }
 
 export async function listTransferOrdersForAdmin(
@@ -434,7 +726,8 @@ export async function listTransferOrdersForAdmin(
     throw err;
   }
 
-  return Array.isArray(data) ? data.map(mapSupabaseRowToOrder) : [];
+  const orders = Array.isArray(data) ? data.map(mapSupabaseRowToOrder) : [];
+  return attachSignedReceiptUrls(supabase, orders);
 }
 
 async function fetchSingleOrderFromSupabase(

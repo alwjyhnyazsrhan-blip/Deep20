@@ -168,11 +168,17 @@ export function createApiApp(): express.Express {
     return next();
   });
 
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "8mb" }));
 
   // Handle malformed JSON request bodies clearly with JSON 400
   app.use(
     (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (err?.type === "entity.too.large" || err?.status === 413) {
+        return res.status(413).json({
+          success: false,
+          error: "حجم صورة الإيصال أو بيانات الطلب كبير جداً. يرجى اختيار صورة بحجم لا يتجاوز 4 ميجابايت.",
+        });
+      }
       if (err && (err.type === "entity.parse.failed" || err instanceof SyntaxError)) {
         return res.status(400).json({
           success: false,
@@ -350,7 +356,7 @@ export function createApiApp(): express.Express {
         });
       }
 
-      const { packageId, referenceNumber, senderName, proofNote } = req.body || {};
+      const { packageId, referenceNumber, senderName, proofNote, receiptImage } = req.body || {};
       if (typeof packageId !== "string" || !packageId.trim()) {
         return res.status(400).json({ success: false, error: "معرف الباقة غير صالح." });
       }
@@ -358,6 +364,24 @@ export function createApiApp(): express.Express {
         return res.status(400).json({
           success: false,
           error: "يرجى إدخال رقم المرجع / العملية الخاص بالتحويل.",
+        });
+      }
+
+      const normalizedReceiptInput =
+        receiptImage &&
+        typeof receiptImage === "object" &&
+        typeof receiptImage.dataUrl === "string" &&
+        receiptImage.dataUrl.trim()
+          ? {
+              dataUrl: receiptImage.dataUrl,
+              fileName: typeof receiptImage.fileName === "string" ? receiptImage.fileName : undefined,
+            }
+          : null;
+
+      if (!normalizedReceiptInput) {
+        return res.status(400).json({
+          success: false,
+          error: "يرجى إرفاق صورة إيصال التحويل أولاً قبل إرسال الطلب.",
         });
       }
 
@@ -370,6 +394,7 @@ export function createApiApp(): express.Express {
         referenceNumber,
         senderName: typeof senderName === "string" ? senderName : "",
         proofNote: typeof proofNote === "string" ? proofNote : "",
+        receiptImage: normalizedReceiptInput,
       });
 
       if (!result.ok) {

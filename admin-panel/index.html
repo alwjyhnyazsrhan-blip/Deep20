@@ -362,6 +362,30 @@ ORDER_ALERT_WEBHOOK_URL=https://...</pre>
       </div>
     </div>
 
+    <!-- نافذة عرض صورة الإيصال بالحجم الكامل -->
+    <div id="receiptLightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lightboxTitle">
+      <div class="lightbox-card">
+        <div class="lightbox-header">
+          <h3 id="lightboxTitle" class="lightbox-title">معاينة صورة الإيصال</h3>
+          <div class="lightbox-actions">
+            <a
+              id="lightboxOpenLink"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-secondary btn-sm"
+            >
+              فتح في تبويب جديد
+            </a>
+            <button id="lightboxCloseBtn" type="button" class="btn btn-ghost btn-sm">إغلاق</button>
+          </div>
+        </div>
+        <div class="lightbox-body">
+          <img id="lightboxImage" src="" alt="صورة إيصال التحويل بالحجم الكامل" class="lightbox-img" />
+        </div>
+      </div>
+    </div>
+
     <script src="./config.js"></script>
     <script src="./app.js"></script>
   </body>

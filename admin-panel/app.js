@@ -96,6 +96,12 @@
     browserPermDesc: document.getElementById("browserPermDesc"),
     requestBrowserPermBtn: document.getElementById("requestBrowserPermBtn"),
     testAlertBtn: document.getElementById("testAlertBtn"),
+
+    receiptLightbox: document.getElementById("receiptLightbox"),
+    lightboxTitle: document.getElementById("lightboxTitle"),
+    lightboxOpenLink: document.getElementById("lightboxOpenLink"),
+    lightboxCloseBtn: document.getElementById("lightboxCloseBtn"),
+    lightboxImage: document.getElementById("lightboxImage"),
   };
 
   function loadBoolPref(key, fallback) {
@@ -130,6 +136,34 @@
       throw new Error("رابط خادم اللعبة يجب أن يستخدم بروتوكول HTTP أو HTTPS فقط.");
     }
     return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+  }
+
+  function sanitizeHttpUrl(rawUrl) {
+    const clean = String(rawUrl || "").trim();
+    if (!clean) return "";
+    try {
+      const parsed = new URL(clean);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.toString();
+      }
+      return "";
+    } catch {
+      return "";
+    }
+  }
+
+  function openReceiptLightbox(url, titleText) {
+    const safeUrl = sanitizeHttpUrl(url);
+    if (!safeUrl) return;
+    els.lightboxTitle.textContent = titleText || "معاينة صورة الإيصال";
+    els.lightboxImage.src = safeUrl;
+    els.lightboxOpenLink.href = safeUrl;
+    els.receiptLightbox.classList.remove("hidden");
+  }
+
+  function closeReceiptLightbox() {
+    els.receiptLightbox.classList.add("hidden");
+    els.lightboxImage.src = "";
   }
 
   function buildApiUrl(path) {
@@ -594,6 +628,71 @@
         card.appendChild(proofBox);
       }
 
+      const safeReceiptUrl = sanitizeHttpUrl(order.receiptSignedUrl || order.receiptUrl);
+      if (safeReceiptUrl) {
+        const receiptBox = document.createElement("div");
+        receiptBox.className = "receipt-box";
+
+        const rHead = document.createElement("div");
+        rHead.className = "receipt-box-head";
+
+        const rTitle = document.createElement("span");
+        rTitle.className = "receipt-box-title";
+        rTitle.textContent = "صورة إيصال التحويل المرفقة";
+
+        const rActions = document.createElement("div");
+        rActions.className = "receipt-actions";
+
+        const zoomBtn = document.createElement("button");
+        zoomBtn.type = "button";
+        zoomBtn.className = "btn btn-secondary btn-sm";
+        zoomBtn.textContent = "تكبير الصورة";
+        zoomBtn.addEventListener("click", () => {
+          openReceiptLightbox(safeReceiptUrl, `إيصال التحويل — ${order.referenceNumber || order.id}`);
+        });
+
+        const openLink = document.createElement("a");
+        openLink.href = safeReceiptUrl;
+        openLink.target = "_blank";
+        openLink.rel = "noopener noreferrer";
+        openLink.className = "btn btn-ghost btn-sm";
+        openLink.textContent = "فتح في تبويب جديد";
+
+        rActions.append(zoomBtn, openLink);
+        rHead.append(rTitle, rActions);
+
+        const thumbBtn = document.createElement("button");
+        thumbBtn.type = "button";
+        thumbBtn.className = "receipt-thumb-btn";
+        thumbBtn.title = "اضغط لتكبير صورة الإيصال";
+        thumbBtn.addEventListener("click", () => {
+          openReceiptLightbox(safeReceiptUrl, `إيصال التحويل — ${order.referenceNumber || order.id}`);
+        });
+
+        const thumbImg = document.createElement("img");
+        thumbImg.src = safeReceiptUrl;
+        thumbImg.alt = `إيصال التحويل للطلب ${order.referenceNumber || order.id}`;
+        thumbImg.className = "receipt-thumb";
+        thumbImg.loading = "lazy";
+        thumbImg.addEventListener("error", () => {
+          thumbBtn.classList.add("hidden");
+          const fallbackMsg = document.createElement("span");
+          fallbackMsg.className = "receipt-fallback-msg";
+          fallbackMsg.textContent =
+            "تعذر عرض معاينة الصورة مباشرة. جرّب زر الفتح في تبويب جديد أو تأكد من إعداد bucket باسم receipts في Supabase.";
+          receiptBox.appendChild(fallbackMsg);
+        });
+
+        thumbBtn.appendChild(thumbImg);
+        receiptBox.append(rHead, thumbBtn);
+        card.appendChild(receiptBox);
+      } else {
+        const noReceipt = document.createElement("div");
+        noReceipt.className = "receipt-empty";
+        noReceipt.textContent = "صورة الإيصال: لم يُرفق اللاعب صورة إيصال لهذا الطلب.";
+        card.appendChild(noReceipt);
+      }
+
       if (order.status === "pending") {
         const isBusy = state.processingIds.has(order.id);
         const actionsRow = document.createElement("div");
@@ -933,6 +1032,18 @@
 
     els.transferConfigForm.addEventListener("submit", handleSaveTransferConfig);
     els.reloadConfigBtn.addEventListener("click", loadTransferConfig);
+
+    els.lightboxCloseBtn.addEventListener("click", closeReceiptLightbox);
+    els.receiptLightbox.addEventListener("click", (e) => {
+      if (e.target === els.receiptLightbox) {
+        closeReceiptLightbox();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !els.receiptLightbox.classList.contains("hidden")) {
+        closeReceiptLightbox();
+      }
+    });
 
     syncNotificationUI();
   }
