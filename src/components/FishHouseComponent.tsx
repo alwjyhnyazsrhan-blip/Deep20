@@ -748,7 +748,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
       {/* ------------------ SCREEN 2: FISH MARKET & PRICE GRAPH ------------------ */}
       {selectedFish && !showReceipt && (
-        <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-3 flex flex-col items-center justify-between max-w-lg mx-auto w-full relative z-10">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-3 flex flex-col items-center justify-between max-w-3xl mx-auto w-full relative z-10">
           
           {/* Header Close Button (X) */}
           <button 
@@ -823,19 +823,19 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
             </div>
           </div>
 
-          {/* Price Market Chart — Exact Light Parchment & Royal-Blue Chart Style */}
+          {/* Price Market Chart — Enlarged & High-Clarity Light Parchment & Royal-Blue Chart */}
           {selectedQuote && (() => {
             const pts = selectedQuote.history;
             const minV = selectedQuote.minPrice;
             const maxV = Math.max(selectedQuote.maxPrice, minV + 0.2);
             const midV = Number(((minV + maxV) / 2).toFixed(2));
-            const leftX = 64;
-            const endPlotX = 329; // "0" (now)
-            const rightGridX = 382; // "4" (next slot zone)
-            const topY = 42;
-            const midY = 110;
-            const bottomY = 178;
-            const axisBottomY = 192;
+            const leftX = 72;
+            const endPlotX = 348; // "0" (now)
+            const rightGridX = 404; // "4" (next slot zone)
+            const topY = 50;
+            const midY = 125;
+            const bottomY = 200;
+            const axisBottomY = 216;
 
             const mapped = pts.map((pt, idx) => {
               const x = pts.length <= 1 ? endPlotX : leftX + (idx / (pts.length - 1)) * (endPlotX - leftX);
@@ -867,16 +867,16 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               }
 
               // Clamp label Y inside safe box bounds
-              if (pt.y < topY + 12) placeAbove = false;
-              if (pt.y > bottomY - 12 && !isLast) placeAbove = false;
-              if (isLast) placeAbove = pt.y > topY + 18;
+              if (pt.y < topY + 14) placeAbove = false;
+              if (pt.y > bottomY - 14 && !isLast) placeAbove = false;
+              if (isLast) placeAbove = pt.y > topY + 24;
 
               let showLabel = false;
               if (isFirst || isLast || isPeak || isTrough) {
-                if (placeAbove && pt.x - lastAboveX >= 32) {
+                if (placeAbove && pt.x - lastAboveX >= 48) {
                   showLabel = true;
                   lastAboveX = pt.x;
-                } else if (!placeAbove && pt.x - lastBelowX >= 32) {
+                } else if (!placeAbove && pt.x - lastBelowX >= 48) {
                   showLabel = true;
                   lastBelowX = pt.x;
                 }
@@ -892,24 +892,24 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
             const lineD = mapped.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
             const xTicks = [
-              { x: 64, label: '-20' },
-              { x: 117, label: '-16' },
-              { x: 170, label: '-12' },
-              { x: 223, label: '-8' },
-              { x: 276, label: '-4' },
-              { x: 329, label: '0' },
-              { x: 382, label: '4' },
+              { x: 72, label: '-20' },
+              { x: 127, label: '-16' },
+              { x: 182, label: '-12' },
+              { x: 238, label: '-8' },
+              { x: 293, label: '-4' },
+              { x: 348, label: '0' },
+              { x: 404, label: '4' },
             ];
 
             return (
               <div
-                className="w-full rounded-2xl p-3 sm:p-4 shadow-xl border-2 border-[#d4c392] my-2"
+                className="w-full rounded-3xl p-4 sm:p-6 shadow-2xl border-[3px] border-[#d4c392] my-3"
                 style={{ backgroundColor: '#f9f1d8' }}
               >
-                {/* White Chart Frame with Blue Border */}
-                <div className="w-full bg-[#fcfbf7] border-2 border-[#2563eb] rounded-xl p-2 sm:p-2.5 shadow-sm">
-                  <div className="w-full aspect-[420/240]" dir="ltr">
-                    <svg className="w-full h-full overflow-visible" viewBox="0 0 420 245">
+                {/* White Chart Frame with Bold Blue Border */}
+                <div className="w-full bg-[#fcfbf7] border-[3px] border-[#2563eb] rounded-2xl p-3 sm:p-4 shadow-md">
+                  <div className="w-full aspect-[440/270]" dir="ltr">
+                    <svg className="w-full h-full overflow-visible" viewBox="0 0 440 272">
                       {/* Grid Lines */}
                       {[topY, midY, bottomY].map((gy, idx) => (
                         <line
@@ -918,48 +918,48 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                           y1={gy}
                           x2={rightGridX}
                           y2={gy}
-                          stroke="#e2e8f0"
-                          strokeWidth="1.2"
+                          stroke="#cbd5e1"
+                          strokeWidth="1.6"
                         />
                       ))}
                       {xTicks.map((xt) => (
                         <line
                           key={`vg-${xt.label}`}
                           x1={xt.x}
-                          y1={28}
+                          y1={30}
                           x2={xt.x}
                           y2={axisBottomY}
-                          stroke="#e2e8f0"
-                          strokeWidth="1.2"
+                          stroke="#cbd5e1"
+                          strokeWidth="1.6"
                         />
                       ))}
 
                       {/* Axis Lines with Dark Arrowheads */}
-                      <line x1={leftX} y1={axisBottomY} x2={leftX} y2={24} stroke="#4b5563" strokeWidth="2.5" />
-                      <polygon points={`${leftX},16 ${leftX - 5},26 ${leftX + 5},26`} fill="#4b5563" />
+                      <line x1={leftX} y1={axisBottomY} x2={leftX} y2={26} stroke="#334155" strokeWidth="3.2" />
+                      <polygon points={`${leftX},16 ${leftX - 6.5},29 ${leftX + 6.5},29`} fill="#334155" />
 
-                      <line x1={leftX} y1={axisBottomY} x2={394} y2={axisBottomY} stroke="#4b5563" strokeWidth="2.5" />
-                      <polygon points={`402,${axisBottomY} 392,${axisBottomY - 5} 392,${axisBottomY + 5}`} fill="#4b5563" />
+                      <line x1={leftX} y1={axisBottomY} x2={418} y2={axisBottomY} stroke="#334155" strokeWidth="3.2" />
+                      <polygon points={`428,${axisBottomY} 415,${axisBottomY - 6.5} 415,${axisBottomY + 6.5}`} fill="#334155" />
 
                       {/* Y-Axis Title & Ticks */}
                       <text
-                        x="18"
-                        y="112"
-                        fill="#4b5563"
-                        fontSize="14"
+                        x="20"
+                        y="125"
+                        fill="#1e293b"
+                        fontSize="18"
                         fontWeight="900"
                         textAnchor="middle"
-                        transform="rotate(-90 18 112)"
+                        transform="rotate(-90 20 125)"
                       >
                         السعر
                       </text>
-                      <text x={leftX - 8} y={topY + 4} fill="#64748b" fontSize="13" fontWeight="800" textAnchor="end">
+                      <text x={leftX - 10} y={topY + 6} fill="#334155" fontSize="17" fontWeight="900" textAnchor="end">
                         {formatMarketPrice(maxV)}
                       </text>
-                      <text x={leftX - 8} y={midY + 4} fill="#64748b" fontSize="13" fontWeight="800" textAnchor="end">
+                      <text x={leftX - 10} y={midY + 6} fill="#334155" fontSize="17" fontWeight="900" textAnchor="end">
                         {formatMarketPrice(midV)}
                       </text>
-                      <text x={leftX - 8} y={bottomY + 4} fill="#64748b" fontSize="13" fontWeight="800" textAnchor="end">
+                      <text x={leftX - 10} y={bottomY + 6} fill="#334155" fontSize="17" fontWeight="900" textAnchor="end">
                         {formatMarketPrice(minV)}
                       </text>
 
@@ -968,16 +968,16 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                         <text
                           key={`xl-${xt.label}`}
                           x={xt.x}
-                          y={axisBottomY + 19}
-                          fill="#64748b"
-                          fontSize="13"
-                          fontWeight="700"
+                          y={axisBottomY + 23}
+                          fill="#334155"
+                          fontSize="16"
+                          fontWeight="800"
                           textAnchor="middle"
                         >
                           {xt.label}
                         </text>
                       ))}
-                      <text x="223" y="236" fill="#4b5563" fontSize="14" fontWeight="900" textAnchor="middle">
+                      <text x="238" y="264" fill="#1e293b" fontSize="18" fontWeight="900" textAnchor="middle">
                         الوقت
                       </text>
 
@@ -987,28 +987,31 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                           d={lineD}
                           fill="none"
                           stroke="#1649a3"
-                          strokeWidth="3.5"
+                          strokeWidth="4.5"
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
                       )}
 
-                      {/* Dots & Crisp Value Pill Boxes */}
+                      {/* Dots & Large Crisp Value Pill Boxes */}
                       {labeledPoints.map((pt, i) => {
-                        const boxW = 30;
-                        const boxH = 18;
-                        const boxX = Math.max(leftX + 2, Math.min(365, pt.x - boxW / 2));
+                        const isLast = i === labeledPoints.length - 1;
+                        const boxW = 42;
+                        const boxH = 24;
+                        const boxX = Math.max(leftX + 3, Math.min(388, pt.x - boxW / 2));
                         const boxY = pt.placeAbove
-                          ? Math.max(12, pt.y - 25)
-                          : Math.min(axisBottomY - boxH - 2, pt.y + 8);
+                          ? Math.max(10, pt.y - 33)
+                          : Math.min(axisBottomY - boxH - 4, pt.y + 10);
                         return (
                           <g key={`${pt.windowKey}_${i}`}>
-                            {(pt.showLabel || i === labeledPoints.length - 1) && (
+                            {(pt.showLabel || isLast) && (
                               <circle
                                 cx={pt.x}
                                 cy={pt.y}
-                                r={i === labeledPoints.length - 1 ? '4.5' : '3.8'}
-                                fill="#1649a3"
+                                r={isLast ? '6.5' : '5'}
+                                fill={isLast ? '#2563eb' : '#1649a3'}
+                                stroke="#ffffff"
+                                strokeWidth="1.8"
                               />
                             )}
                             {pt.showLabel && (
@@ -1018,16 +1021,16 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                                   y={boxY}
                                   width={boxW}
                                   height={boxH}
-                                  rx="4"
-                                  fill="#ffffff"
-                                  stroke={i === labeledPoints.length - 1 ? '#2563eb' : '#93c5fd'}
-                                  strokeWidth={i === labeledPoints.length - 1 ? '1.6' : '1.1'}
+                                  rx="6"
+                                  fill={isLast ? '#eff6ff' : '#ffffff'}
+                                  stroke={isLast ? '#1d4ed8' : '#60a5fa'}
+                                  strokeWidth={isLast ? '2.4' : '1.6'}
                                 />
                                 <text
                                   x={boxX + boxW / 2}
-                                  y={boxY + 13}
+                                  y={boxY + 17}
                                   fill="#0f172a"
-                                  fontSize="11.5"
+                                  fontSize="15"
                                   fontWeight="900"
                                   textAnchor="middle"
                                 >
@@ -1042,28 +1045,28 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                   </div>
                 </div>
 
-                {/* Exact 3-Row Market Summary Below Chart */}
-                <div className="mt-3.5 px-1 space-y-2 text-base sm:text-lg font-black" dir="rtl">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-900">السعر الحالي:</span>
-                    <span className="text-sky-600 tabular-nums">
+                {/* Enlarged & Clear 3-Row Market Summary Below Chart */}
+                <div className="mt-4 sm:mt-5 px-1 space-y-2.5 text-lg sm:text-2xl font-black" dir="rtl">
+                  <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm">
+                    <span className="text-slate-900 font-black">السعر الحالي:</span>
+                    <span className="text-sky-700 font-black tabular-nums">
                       {formatMarketPrice(selectedQuote.currentPrice)} قطعة ذهبية{' '}
                       {selectedQuote.isDynamicMarket && (
-                        <span className={selectedQuote.isPeak ? 'text-amber-700' : 'text-slate-600'}>
+                        <span className={selectedQuote.isPeak ? 'text-amber-700' : 'text-slate-700'}>
                           ({selectedQuote.isPeak ? 'أعلى سعر 🔥' : 'أقل سعر'})
                         </span>
                       )}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-900">الصفقة التالية:</span>
-                    <span className="text-sky-600 tabular-nums" dir="ltr">
+                  <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm">
+                    <span className="text-slate-900 font-black">الصفقة التالية:</span>
+                    <span className="text-sky-700 font-black tabular-nums" dir="ltr">
                       {formatFishingCountdown(marketWindow.remainingMs)} ({marketWindow.nextSlotLabel})
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-900">صلاحية السمك:</span>
-                    <span className="text-sky-600">
+                  <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm">
+                    <span className="text-slate-900 font-black">صلاحية السمك:</span>
+                    <span className="text-emerald-700 font-black">
                       {isFrozen ? '100% (مجمد)' : '100%'}
                     </span>
                   </div>
