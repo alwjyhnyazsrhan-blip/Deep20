@@ -880,6 +880,56 @@ export const getShipMaxHeart = (
   return getShipBaseCapacity(ship);
 };
 
+export interface ShipEnergyCatchStats {
+  maxCapacity: number;
+  maxHeart: number;
+  currentHeart: number;
+  energyRatio: number;
+  energyPct: number;
+  effectiveBaseCapacity: number;
+  effectiveMaxCatch: number;
+  fullMaxCatch: number;
+  isReducedByEnergy: boolean;
+}
+
+export const getShipEnergyCatchStats = (
+  ship: { maxHeart?: number; level?: number; heart?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean } | null | undefined,
+  isLuckActive = false
+): ShipEnergyCatchStats => {
+  const maxCapacity = getShipBaseCapacity(ship);
+  const maxHeart = getShipMaxHeart(ship);
+  const currentHeart =
+    ship && typeof ship.heart === 'number' && !isNaN(ship.heart)
+      ? Math.max(0, Math.min(maxHeart, Math.round(ship.heart)))
+      : maxHeart;
+  const energyRatio = maxHeart > 0 ? Math.min(1, Math.max(0, currentHeart / maxHeart)) : 1;
+  const energyPct =
+    currentHeart <= 0
+      ? 0
+      : currentHeart >= maxHeart
+      ? 100
+      : Math.max(1, Math.min(99, Math.round(energyRatio * 100)));
+  const effectiveBaseCapacity = Math.max(
+    0,
+    Math.min(maxCapacity, Math.round(maxCapacity * energyRatio))
+  );
+  const effectiveMaxCatch = isLuckActive ? effectiveBaseCapacity * 2 : effectiveBaseCapacity;
+  const fullMaxCatch = isLuckActive ? maxCapacity * 2 : maxCapacity;
+  const isReducedByEnergy = currentHeart < maxHeart;
+
+  return {
+    maxCapacity,
+    maxHeart,
+    currentHeart,
+    energyRatio,
+    energyPct,
+    effectiveBaseCapacity,
+    effectiveMaxCatch,
+    fullMaxCatch,
+    isReducedByEnergy,
+  };
+};
+
 export const normalizeShipEnergyToCargo = <T extends Record<string, any>>(
   ship: T,
   fallbackDestroyed?: boolean

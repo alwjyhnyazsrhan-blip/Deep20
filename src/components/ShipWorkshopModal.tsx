@@ -232,6 +232,14 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
                 )}
               </div>
             </div>
+
+            <div className="mt-2.5 flex items-center justify-between gap-2 text-[12.5px] sm:text-[13.5px] font-bold px-1">
+              <span className={hasDamage ? 'text-amber-300' : 'text-emerald-300'}>
+                {hasDamage
+                  ? `🐟 صيد السفينة الآن: ${curH.toLocaleString()} سمكة (${healthPct}%) — أصلحها لرفع الصيد إلى ${maxH.toLocaleString()}!`
+                  : `🐟 صيد السفينة بكامل الطاقة: ${maxH.toLocaleString()} سمكة في الرحلة (100%)`}
+              </span>
+            </div>
           </div>
 
           {/* Section Title */}

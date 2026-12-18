@@ -49,7 +49,7 @@ import {
   applyFishRemovedToFreshnessState,
   computeFishFreshnessMetrics,
 } from './utils/fishFreshness';
-import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_DURATION_MS } from './data';
+import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getShipEnergyCatchStats, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_DURATION_MS } from './data';
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
@@ -4776,7 +4776,7 @@ export default function App() {
   const returningShipsRef = useRef<Set<string>>(new Set());
   const [rewardModal, setRewardModal] = useState(false);
   const [questsExpanded, setQuestsExpanded] = useState(true);
-  const [rewardFish, setRewardFish] = useState<{ name: string; amount: number; value: number; unitPrice?: number; baseCapacity?: number; luckDoubled?: boolean; guided?: boolean; shipLevel?: number; catchPct?: number; isEarlyReturn?: boolean }>({ name: 'أنشوجة', amount: 80, value: 120 });
+  const [rewardFish, setRewardFish] = useState<{ name: string; amount: number; value: number; unitPrice?: number; baseCapacity?: number; maxBaseCapacity?: number; luckDoubled?: boolean; guided?: boolean; shipLevel?: number; catchPct?: number; isEarlyReturn?: boolean; energyPct?: number; currentHeart?: number; maxHeart?: number; isEnergyReduced?: boolean }>({ name: 'أنشوجة', amount: 80, value: 120 });
   const [crewModal, setCrewModal] = useState(false);
   const [expectedFishModalShipId, setExpectedFishModalShipId] = useState<string | null>(null);
   const [shipDetailsModalShipId, setShipDetailsModalShipId] = useState<string | null>(null);
@@ -10289,8 +10289,10 @@ export default function App() {
     const isLuckActive = shipCrew.includes('luck');
     const isGuidedActive = shipCrew.includes('guide');
 
-    const baseCapacity = getShipBaseCapacity(selectedShip);
-    const fullCapacity = isLuckActive ? baseCapacity * 2 : baseCapacity;
+    const energyStats = getShipEnergyCatchStats(selectedShip, isLuckActive);
+    const maxBaseCapacity = energyStats.maxCapacity;
+    const baseCapacity = energyStats.effectiveBaseCapacity;
+    const fullCapacity = energyStats.effectiveMaxCatch;
     const isCargo = isCargoShipRecord(selectedShip);
     const shipFishTypes = isCargo
       ? [CARGO_SHIP_FISH.name]
@@ -10324,7 +10326,7 @@ export default function App() {
       ? Math.min(99.9, Math.max(0, Math.round(catchRatio * 1000) / 10))
       : 100;
 
-    // صيد السفينة أو الغواصة يساوي سعتها الكاملة عند اكتمال الوقت، أو نسبة متناسبة حسب الوقت المنقضي عند العودة المبكرة
+    // صيد السفينة أو الغواصة يتناسب مباشرةً مع طاقتها الحالية، ومع الوقت المنقضي عند العودة المبكرة
     const totalAmount = isEarlyReturn
       ? Math.max(0, Math.min(fullCapacity, Math.floor(fullCapacity * catchRatio)))
       : fullCapacity;
@@ -10345,11 +10347,16 @@ export default function App() {
       unitPrice,
       totalValue,
       baseCapacity,
+      maxBaseCapacity,
       expReward,
       isLuckActive,
       isGuidedActive,
       catchPct,
-      isEarlyReturn
+      isEarlyReturn,
+      energyPct: energyStats.energyPct,
+      currentHeart: energyStats.currentHeart,
+      maxHeart: energyStats.maxHeart,
+      isEnergyReduced: energyStats.isReducedByEnergy,
     };
   }, []);
 
@@ -10626,11 +10633,16 @@ export default function App() {
               value: Math.round(acceptedAmount * catchData.unitPrice),
               unitPrice: catchData.unitPrice,
               baseCapacity: catchData.baseCapacity,
+              maxBaseCapacity: catchData.maxBaseCapacity,
               luckDoubled: isLuckActive,
               guided: isGuidedActive,
               shipLevel: typeof selectedShip.level === 'number' ? selectedShip.level : undefined,
               catchPct: catchData.catchPct,
               isEarlyReturn: catchData.isEarlyReturn,
+              energyPct: catchData.energyPct,
+              currentHeart: catchData.currentHeart,
+              maxHeart: catchData.maxHeart,
+              isEnergyReduced: catchData.isEnergyReduced,
             });
             setRewardModal(true);
             if (acceptedAmount < totalAmount) {
@@ -10703,7 +10715,7 @@ export default function App() {
       const isLuckActive = shipCrew.includes('luck');
       const isGuidedActive = shipCrew.includes('guide');
 
-      const baseCapacity = getShipBaseCapacity(ship);
+      const energyStats = getShipEnergyCatchStats(ship, isLuckActive);
       const isCargo = isCargoShipRecord(ship);
       const shipFishTypes = isCargo
         ? [CARGO_SHIP_FISH.name]
@@ -10723,7 +10735,7 @@ export default function App() {
 
       const fishInfo = getFishRewardForShip(randomFishName, isCargo ? undefined : ship.level);
 
-      const singleCatchAmount = isLuckActive ? baseCapacity * 2 : baseCapacity;
+      const singleCatchAmount = energyStats.effectiveMaxCatch;
 
       const totalShipFish = singleCatchAmount * cyclesPerShip;
       const clampedShipFish = Math.min(totalShipFish, remainingStorageSpace);
@@ -23388,6 +23400,11 @@ export default function App() {
               )}
             </div>
           )}
+          {rewardFish.isEnergyReduced && typeof rewardFish.energyPct === 'number' && (
+            <div style={{ margin: '6px 0', padding: '5px 10px', background: 'rgba(245, 158, 11, 0.2)', border: '1px solid rgba(251, 191, 36, 0.65)', borderRadius: '6px', color: '#fde68a', fontSize: '11px', fontWeight: 'bold' }}>
+              ⚡ طاقة السفينة ({rewardFish.energyPct}% — {(rewardFish.currentHeart ?? 0).toLocaleString('en-US')} / {(rewardFish.maxHeart ?? 0).toLocaleString('en-US')}): تم حساب كمية السمك حسب الطاقة، أصلحها في الورشة للصيد الكامل!
+            </div>
+          )}
           {rewardFish.isEarlyReturn && typeof rewardFish.catchPct === 'number' && (
             <div style={{ margin: '6px 0', padding: '5px 10px', background: 'rgba(14, 165, 233, 0.2)', border: '1px solid rgba(56, 189, 248, 0.6)', borderRadius: '6px', color: '#bae6fd', fontSize: '11px', fontWeight: 'bold' }}>
               ⏱️ عودة مبكرة ({rewardFish.catchPct}% من وقت الصيد): تم حساب كمية الصيد حسب الوقت بدون خصم جواهر!
@@ -24042,8 +24059,10 @@ export default function App() {
         const hasGH = Boolean(detailShip.assignedCrew?.some(c => c === 'golden_hunter' || c === 'gold_fisher'));
         const hasGuide = Boolean(detailShip.assignedCrew?.includes('guide'));
         const hasLuck = Boolean(detailShip.assignedCrew?.includes('luck'));
-        const baseCap = getShipBaseCapacity(detailShip);
-        const effectiveCap = hasLuck ? baseCap * 2 : baseCap;
+        const detailEnergyStats = getShipEnergyCatchStats(detailShip, hasLuck);
+        const baseCap = detailEnergyStats.maxCapacity;
+        const effectiveCap = detailEnergyStats.effectiveMaxCatch;
+        const fullCapWithLuck = detailEnergyStats.fullMaxCatch;
         const isSellFullWidth = hasGuide === hasGH;
 
         return (
@@ -24096,21 +24115,28 @@ export default function App() {
                   <div className="flex-1 w-full grid grid-cols-2 gap-3.5">
                     <div className="bg-[#0b182c] border border-slate-600/80 rounded-2xl p-3.5 text-center">
                       <div className="text-slate-200 font-extrabold text-[19px] sm:text-[20px]">
-                        {hasLuck ? 'السعة (بالحظ 2x)' : 'السعة'}
+                        {hasLuck ? 'الصيد المتوقع (حظ 2x)' : 'الصيد المتوقع'}
                       </div>
-                      <div className="text-sky-300 font-black text-[24px] sm:text-[26px] mt-1 tabular-nums whitespace-nowrap">
+                      <div className={`font-black text-[24px] sm:text-[26px] mt-1 tabular-nums whitespace-nowrap ${detailEnergyStats.isReducedByEnergy ? 'text-amber-300' : 'text-sky-300'}`}>
                         {effectiveCap.toLocaleString('en-US')}
                       </div>
-                      {hasLuck && (
+                      {detailEnergyStats.isReducedByEnergy ? (
+                        <div className="text-amber-300/90 font-bold text-[12.5px] mt-0.5 tabular-nums">
+                          بطاقة {detailEnergyStats.energyPct}% (الكامل: {fullCapWithLuck.toLocaleString('en-US')})
+                        </div>
+                      ) : hasLuck ? (
                         <div className="text-emerald-300 font-bold text-[13px] mt-0.5 tabular-nums">
                           بدون حظ: {baseCap.toLocaleString('en-US')}
                         </div>
-                      )}
+                      ) : null}
                     </div>
                     <div className="bg-[#0b182c] border border-slate-600/80 rounded-2xl p-3.5 text-center">
                       <div className="text-slate-200 font-extrabold text-[19px] sm:text-[20px]">الطاقة</div>
-                      <div dir="ltr" className="text-emerald-300 font-black text-[23px] sm:text-[25px] mt-1 tabular-nums whitespace-nowrap">
+                      <div dir="ltr" className={`font-black text-[23px] sm:text-[25px] mt-1 tabular-nums whitespace-nowrap ${detailEnergyStats.isReducedByEnergy ? 'text-amber-300' : 'text-emerald-300'}`}>
                         {curH.toLocaleString('en-US')} / {maxH.toLocaleString('en-US')}
+                      </div>
+                      <div className="text-slate-300 font-bold text-[12.5px] mt-0.5 tabular-nums">
+                        {detailEnergyStats.energyPct}% من الصيد الكامل
                       </div>
                     </div>
                     <div className="bg-[#0b182c] border border-slate-600/80 rounded-2xl p-3.5 text-center">
