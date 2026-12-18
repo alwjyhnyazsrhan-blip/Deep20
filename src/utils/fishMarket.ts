@@ -54,9 +54,6 @@ export interface FishMarketQuote {
   history: FishMarketHistoryPoint[];
 }
 
-const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export const FISH_MARKET_SCHEDULE_HOURS: readonly [8, 9, 22, 23] = [8, 9, 22, 23];
 
 interface CatalogSpec {
@@ -143,37 +140,37 @@ const normalizeArabicText = (value: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const formatRiyadhDate = (riyadhPseudoDate: Date): string => {
-  const y = riyadhPseudoDate.getUTCFullYear();
-  const m = String(riyadhPseudoDate.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(riyadhPseudoDate.getUTCDate()).padStart(2, '0');
+const formatLocalDate = (localDate: Date): string => {
+  const y = localDate.getFullYear();
+  const m = String(localDate.getMonth() + 1).padStart(2, '0');
+  const d = String(localDate.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 };
 
-const riyadhWallToEpochMs = (year: number, monthIndex0: number, day: number, hour: number): number => {
-  return Date.UTC(year, monthIndex0, day, hour, 0, 0, 0) - RIYADH_OFFSET_MS;
+const localWallToEpochMs = (year: number, monthIndex0: number, day: number, hour: number): number => {
+  return new Date(year, monthIndex0, day, hour, 0, 0, 0).getTime();
 };
 
-const createSlotForRiyadhDayHour = (
+const createSlotForLocalDayHour = (
   year: number,
   monthIndex0: number,
   day: number,
   slotHour: 8 | 9 | 22 | 23
 ): MarketWindowSlot => {
-  const startAtMs = riyadhWallToEpochMs(year, monthIndex0, day, slotHour);
+  const startAtMs = localWallToEpochMs(year, monthIndex0, day, slotHour);
   let endAtMs: number;
   if (slotHour === 8) {
-    endAtMs = riyadhWallToEpochMs(year, monthIndex0, day, 9);
+    endAtMs = localWallToEpochMs(year, monthIndex0, day, 9);
   } else if (slotHour === 9) {
-    endAtMs = riyadhWallToEpochMs(year, monthIndex0, day, 22);
+    endAtMs = localWallToEpochMs(year, monthIndex0, day, 22);
   } else if (slotHour === 22) {
-    endAtMs = riyadhWallToEpochMs(year, monthIndex0, day, 23);
+    endAtMs = localWallToEpochMs(year, monthIndex0, day, 23);
   } else {
-    endAtMs = riyadhWallToEpochMs(year, monthIndex0, day + 1, 8);
+    endAtMs = localWallToEpochMs(year, monthIndex0, day + 1, 8);
   }
 
-  const startRiyadh = new Date(startAtMs + RIYADH_OFFSET_MS);
-  const dateStr = formatRiyadhDate(startRiyadh);
+  const startLocal = new Date(startAtMs);
+  const dateStr = formatLocalDate(startLocal);
   const slotTag = String(slotHour).padStart(2, '0');
   const isSurgeWindow = slotHour === 8 || slotHour === 22;
 
@@ -208,47 +205,40 @@ const createSlotForRiyadhDayHour = (
 };
 
 const getPreviousSlot = (slot: MarketWindowSlot): MarketWindowSlot => {
-  const r = new Date(slot.startAtMs + RIYADH_OFFSET_MS);
+  const d = new Date(slot.startAtMs);
   if (slot.slotHour === 23) {
-    return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 22);
+    return createSlotForLocalDayHour(d.getFullYear(), d.getMonth(), d.getDate(), 22);
   }
   if (slot.slotHour === 22) {
-    return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 9);
+    return createSlotForLocalDayHour(d.getFullYear(), d.getMonth(), d.getDate(), 9);
   }
   if (slot.slotHour === 9) {
-    return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 8);
+    return createSlotForLocalDayHour(d.getFullYear(), d.getMonth(), d.getDate(), 8);
   }
   // slotHour === 8 -> previous day 23:00
-  const prevDay = new Date(slot.startAtMs + RIYADH_OFFSET_MS - DAY_MS);
-  return createSlotForRiyadhDayHour(prevDay.getUTCFullYear(), prevDay.getUTCMonth(), prevDay.getUTCDate(), 23);
+  return createSlotForLocalDayHour(d.getFullYear(), d.getMonth(), d.getDate() - 1, 23);
 };
 
 export const getMarketWindowInfo = (nowMs: number = Date.now(), historyCount = 6): MarketWindowInfo => {
   const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const riyadhNow = new Date(safeNow + RIYADH_OFFSET_MS);
-  const year = riyadhNow.getUTCFullYear();
-  const month = riyadhNow.getUTCMonth();
-  const day = riyadhNow.getUTCDate();
-  const hour = riyadhNow.getUTCHours();
+  const localNow = new Date(safeNow);
+  const year = localNow.getFullYear();
+  const month = localNow.getMonth();
+  const day = localNow.getDate();
+  const hour = localNow.getHours();
 
   let currentSlot: MarketWindowSlot;
   if (hour >= 23) {
-    currentSlot = createSlotForRiyadhDayHour(year, month, day, 23);
+    currentSlot = createSlotForLocalDayHour(year, month, day, 23);
   } else if (hour >= 22) {
-    currentSlot = createSlotForRiyadhDayHour(year, month, day, 22);
+    currentSlot = createSlotForLocalDayHour(year, month, day, 22);
   } else if (hour >= 9) {
-    currentSlot = createSlotForRiyadhDayHour(year, month, day, 9);
+    currentSlot = createSlotForLocalDayHour(year, month, day, 9);
   } else if (hour >= 8) {
-    currentSlot = createSlotForRiyadhDayHour(year, month, day, 8);
+    currentSlot = createSlotForLocalDayHour(year, month, day, 8);
   } else {
     // 00:00 - 07:59 -> yesterday's 23:00 low window until 08:00 AM
-    const yesterdayRiyadh = new Date(safeNow + RIYADH_OFFSET_MS - DAY_MS);
-    currentSlot = createSlotForRiyadhDayHour(
-      yesterdayRiyadh.getUTCFullYear(),
-      yesterdayRiyadh.getUTCMonth(),
-      yesterdayRiyadh.getUTCDate(),
-      23
-    );
+    currentSlot = createSlotForLocalDayHour(year, month, day - 1, 23);
   }
 
   const prevSlot = getPreviousSlot(currentSlot);
