@@ -176,10 +176,12 @@ const createSlotForRiyadhDayHour = (
 };
 
 const getPreviousSlot = (slot: MarketWindowSlot): MarketWindowSlot => {
-  const probeMs = slot.startAtMs - 60 * 60 * 1000;
-  const r = new Date(probeMs + RIYADH_OFFSET_MS);
-  const prevHour: 8 | 22 = slot.slotHour === 8 ? 22 : 8;
-  return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), prevHour);
+  if (slot.slotHour === 22) {
+    const r = new Date(slot.startAtMs + RIYADH_OFFSET_MS);
+    return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 8);
+  }
+  const r = new Date(slot.startAtMs + RIYADH_OFFSET_MS - DAY_MS);
+  return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 22);
 };
 
 export const getMarketWindowInfo = (nowMs: number = Date.now(), historyCount = 6): MarketWindowInfo => {
