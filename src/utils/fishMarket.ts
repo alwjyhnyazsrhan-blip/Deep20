@@ -9,7 +9,8 @@ export interface FishPriceBounds {
 
 export interface MarketWindowSlot {
   windowKey: string;
-  slotHour: 8 | 22;
+  slotHour: 8 | 9 | 22 | 23;
+  isSurgeWindow: boolean;
   dateStr: string;
   slotLabel: string;
   shortLabel: string;
@@ -18,11 +19,13 @@ export interface MarketWindowSlot {
 }
 
 export interface MarketWindowInfo extends MarketWindowSlot {
+  isSurgeActive: boolean;
   prevWindowKey: string;
   nextUpdateAtMs: number;
   remainingMs: number;
-  nextSlotHour: 8 | 22;
+  nextSlotHour: 8 | 9 | 22 | 23;
   nextSlotLabel: string;
+  nextActionLabel: string;
   recentSlots: MarketWindowSlot[];
 }
 
@@ -37,6 +40,7 @@ export interface FishMarketHistoryPoint {
 export interface FishMarketQuote {
   id: string;
   name: string;
+  shipLevelHint?: number;
   minPrice: number;
   maxPrice: number;
   currentPrice: number;
@@ -53,7 +57,7 @@ export interface FishMarketQuote {
 const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const FISH_MARKET_SCHEDULE_HOURS: readonly [8, 22] = [8, 22];
+export const FISH_MARKET_SCHEDULE_HOURS: readonly [8, 9, 22, 23] = [8, 9, 22, 23];
 
 interface CatalogSpec {
   id: string;
@@ -154,34 +158,69 @@ const createSlotForRiyadhDayHour = (
   year: number,
   monthIndex0: number,
   day: number,
-  slotHour: 8 | 22
+  slotHour: 8 | 9 | 22 | 23
 ): MarketWindowSlot => {
   const startAtMs = riyadhWallToEpochMs(year, monthIndex0, day, slotHour);
-  const endAtMs =
-    slotHour === 8
-      ? riyadhWallToEpochMs(year, monthIndex0, day, 22)
-      : riyadhWallToEpochMs(year, monthIndex0, day + 1, 8);
+  let endAtMs: number;
+  if (slotHour === 8) {
+    endAtMs = riyadhWallToEpochMs(year, monthIndex0, day, 9);
+  } else if (slotHour === 9) {
+    endAtMs = riyadhWallToEpochMs(year, monthIndex0, day, 22);
+  } else if (slotHour === 22) {
+    endAtMs = riyadhWallToEpochMs(year, monthIndex0, day, 23);
+  } else {
+    endAtMs = riyadhWallToEpochMs(year, monthIndex0, day + 1, 8);
+  }
+
   const startRiyadh = new Date(startAtMs + RIYADH_OFFSET_MS);
   const dateStr = formatRiyadhDate(startRiyadh);
-  const slotTag = slotHour === 8 ? '08' : '22';
+  const slotTag = String(slotHour).padStart(2, '0');
+  const isSurgeWindow = slotHour === 8 || slotHour === 22;
+
+  const slotLabel =
+    slotHour === 8
+      ? 'ساعة الذروة الصباحية (8:00 – 9:00 ص)'
+      : slotHour === 9
+      ? 'الفترة العادية (9:00 ص – 10:00 م)'
+      : slotHour === 22
+      ? 'ساعة الذروة المسائية (10:00 – 11:00 م)'
+      : 'الفترة الليلية (11:00 م – 8:00 ص)';
+
+  const shortLabel =
+    slotHour === 8
+      ? '8 ص'
+      : slotHour === 9
+      ? '9 ص'
+      : slotHour === 22
+      ? '10 م'
+      : '11 م';
+
   return {
     windowKey: `${dateStr}_${slotTag}`,
     slotHour,
+    isSurgeWindow,
     dateStr,
-    slotLabel: slotHour === 8 ? 'تحديث 8:00 صباحاً' : 'تحديث 10:00 مساءً',
-    shortLabel: slotHour === 8 ? '8 ص' : '10 م',
+    slotLabel,
+    shortLabel,
     startAtMs,
     endAtMs,
   };
 };
 
 const getPreviousSlot = (slot: MarketWindowSlot): MarketWindowSlot => {
+  const r = new Date(slot.startAtMs + RIYADH_OFFSET_MS);
+  if (slot.slotHour === 23) {
+    return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 22);
+  }
   if (slot.slotHour === 22) {
-    const r = new Date(slot.startAtMs + RIYADH_OFFSET_MS);
+    return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 9);
+  }
+  if (slot.slotHour === 9) {
     return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 8);
   }
-  const r = new Date(slot.startAtMs + RIYADH_OFFSET_MS - DAY_MS);
-  return createSlotForRiyadhDayHour(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), 22);
+  // slotHour === 8 -> previous day 23:00
+  const prevDay = new Date(slot.startAtMs + RIYADH_OFFSET_MS - DAY_MS);
+  return createSlotForRiyadhDayHour(prevDay.getUTCFullYear(), prevDay.getUTCMonth(), prevDay.getUTCDate(), 23);
 };
 
 export const getMarketWindowInfo = (nowMs: number = Date.now(), historyCount = 6): MarketWindowInfo => {
@@ -193,18 +232,22 @@ export const getMarketWindowInfo = (nowMs: number = Date.now(), historyCount = 6
   const hour = riyadhNow.getUTCHours();
 
   let currentSlot: MarketWindowSlot;
-  if (hour >= 22) {
+  if (hour >= 23) {
+    currentSlot = createSlotForRiyadhDayHour(year, month, day, 23);
+  } else if (hour >= 22) {
     currentSlot = createSlotForRiyadhDayHour(year, month, day, 22);
+  } else if (hour >= 9) {
+    currentSlot = createSlotForRiyadhDayHour(year, month, day, 9);
   } else if (hour >= 8) {
     currentSlot = createSlotForRiyadhDayHour(year, month, day, 8);
   } else {
-    // Between 00:00 and 07:59 Riyadh time -> active slot started yesterday at 22:00
+    // 00:00 - 07:59 -> yesterday's 23:00 low window until 08:00 AM
     const yesterdayRiyadh = new Date(safeNow + RIYADH_OFFSET_MS - DAY_MS);
     currentSlot = createSlotForRiyadhDayHour(
       yesterdayRiyadh.getUTCFullYear(),
       yesterdayRiyadh.getUTCMonth(),
       yesterdayRiyadh.getUTCDate(),
-      22
+      23
     );
   }
 
@@ -216,98 +259,47 @@ export const getMarketWindowInfo = (nowMs: number = Date.now(), historyCount = 6
     recentSlots.unshift(cursor);
   }
 
-  const nextSlotHour: 8 | 22 = currentSlot.slotHour === 8 ? 22 : 8;
+  let nextSlotHour: 8 | 9 | 22 | 23;
+  let nextSlotLabel: string;
+  let nextActionLabel: string;
+
+  if (currentSlot.slotHour === 8) {
+    nextSlotHour = 9;
+    nextSlotLabel = '9:00 صباحاً';
+    nextActionLabel = 'عودة إلى أقل سعر الساعة 9:00 صباحاً';
+  } else if (currentSlot.slotHour === 9) {
+    nextSlotHour = 22;
+    nextSlotLabel = '10:00 مساءً';
+    nextActionLabel = 'ارتفاع إلى أعلى سعر الساعة 10:00 مساءً';
+  } else if (currentSlot.slotHour === 22) {
+    nextSlotHour = 23;
+    nextSlotLabel = '11:00 مساءً';
+    nextActionLabel = 'عودة إلى أقل سعر الساعة 11:00 مساءً';
+  } else {
+    nextSlotHour = 8;
+    nextSlotLabel = '8:00 صباحاً';
+    nextActionLabel = 'ارتفاع إلى أعلى سعر الساعة 8:00 صباحاً';
+  }
 
   return {
     ...currentSlot,
+    isSurgeActive: currentSlot.isSurgeWindow,
     prevWindowKey: prevSlot.windowKey,
     nextUpdateAtMs: currentSlot.endAtMs,
     remainingMs: Math.max(0, currentSlot.endAtMs - safeNow),
     nextSlotHour,
-    nextSlotLabel: nextSlotHour === 8 ? '8:00 صباحاً' : '10:00 مساءً',
+    nextSlotLabel,
+    nextActionLabel,
     recentSlots,
   };
 };
 
-// Fast FNV-1a + Murmur-style 32-bit hash for deterministic cross-device prices
-const hashSeed = (input: string): number => {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
-  h ^= h >>> 16;
-  return h >>> 0;
-};
-
-const getDiscreteSteps = (minPrice: number, maxPrice: number): number[] => {
-  if (maxPrice <= minPrice) return [Number(minPrice.toFixed(2))];
-  // Sardine (0.8 -> 1): clean 0.1 steps -> 0.8, 0.9, 1
-  if (minPrice === 0.8 && maxPrice === 1) {
-    return [0.8, 0.9, 1];
-  }
-  const steps: number[] = [];
-  const startHalf = Math.round(minPrice * 2);
-  const endHalf = Math.round(maxPrice * 2);
-  for (let v = startHalf; v <= endHalf; v++) {
-    steps.push(v / 2);
-  }
-  return steps.length > 0 ? steps : [minPrice, maxPrice];
-};
-
-const rollWindowPriceRaw = (windowKey: string, bounds: FishPriceBounds): number => {
+// All dynamic fish hit exact maxPrice during 08:00-09:00 and 22:00-23:00, and return to minPrice otherwise
+const rollWindowPrice = (slot: MarketWindowSlot, bounds: FishPriceBounds): number => {
   if (!bounds.isDynamicMarket || bounds.maxPrice <= bounds.minPrice) {
     return bounds.minPrice;
   }
-  const steps = getDiscreteSteps(bounds.minPrice, bounds.maxPrice);
-  if (steps.length === 1) return steps[0];
-
-  const h1 = hashSeed(`mo_fish_market_v1|${windowKey}|${bounds.id}`);
-  const h2 = hashSeed(`mo_fish_market_bias_v1|${windowKey}|${bounds.id}`);
-  const roll = (h1 % 10000) / 10000;
-
-  // Bias gently toward exciting higher/surge tiers at the 8AM & 10PM updates while still spanning [min, max]
-  const u = (h2 % 1000) / 1000;
-  let index: number;
-  if (roll < 0.22) {
-    // Surge near peak or at exact maxPrice
-    const topStart = Math.max(0, Math.floor(steps.length * 0.72));
-    index = topStart + Math.floor(u * (steps.length - topStart));
-  } else if (roll < 0.72) {
-    // Upper-middle to mid band
-    const midStart = Math.max(0, Math.floor(steps.length * 0.3));
-    index = midStart + Math.floor(u * (steps.length - midStart));
-  } else {
-    // Lower / dip band down to minPrice
-    const lowEnd = Math.max(1, Math.ceil(steps.length * 0.45));
-    index = Math.floor(u * lowEnd);
-  }
-
-  const clampedIdx = Math.max(0, Math.min(steps.length - 1, index));
-  return steps[clampedIdx];
-};
-
-// Avoid consecutive identical values when >= 2 steps exist so every 8AM / 10PM update visibly refreshes prices
-const rollWindowPrice = (slot: MarketWindowSlot, bounds: FishPriceBounds): number => {
-  const steps = getDiscreteSteps(bounds.minPrice, bounds.maxPrice);
-  const candidate = rollWindowPriceRaw(slot.windowKey, bounds);
-  if (!bounds.isDynamicMarket || steps.length < 2) {
-    return candidate;
-  }
-  const prevSlot = getPreviousSlot(slot);
-  const prevRaw = rollWindowPriceRaw(prevSlot.windowKey, bounds);
-  if (candidate !== prevRaw) {
-    return candidate;
-  }
-  const curIdx = steps.indexOf(candidate);
-  if (curIdx === -1) return candidate;
-  const shiftDir = (hashSeed(`shift|${slot.windowKey}|${bounds.id}`) % 2 === 0) ? 1 : -1;
-  const nextIdx = (curIdx + shiftDir + steps.length) % steps.length;
-  return steps[nextIdx];
+  return slot.isSurgeWindow ? bounds.maxPrice : bounds.minPrice;
 };
 
 export const getFishPriceBounds = (fishName: string, shipLevel?: number): FishPriceBounds => {
@@ -430,10 +422,11 @@ export const getFishPriceBounds = (fishName: string, shipLevel?: number): FishPr
 export const getLiveFishMarketQuote = (
   fishName: string,
   shipLevel?: number,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  historyCount: number = 6
 ): FishMarketQuote => {
   const bounds = getFishPriceBounds(fishName, shipLevel);
-  const windowInfo = getMarketWindowInfo(nowMs, 6);
+  const windowInfo = getMarketWindowInfo(nowMs, historyCount);
 
   const history: FishMarketHistoryPoint[] = windowInfo.recentSlots.map((slot, idx) => ({
     windowKey: slot.windowKey,
@@ -467,6 +460,7 @@ export const getLiveFishMarketQuote = (
   return {
     id: bounds.id,
     name: bounds.name,
+    shipLevelHint: bounds.shipLevelHint,
     minPrice: bounds.minPrice,
     maxPrice: bounds.maxPrice,
     currentPrice,

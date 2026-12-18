@@ -238,12 +238,12 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     preloadImageBatch(urls, 6, 'high');
   }, [building.imageUrl, displayInventory]);
 
-  // Live market price lookup synced to twice-daily schedule (08:00 AM & 10:00 PM)
+  // Live market price lookup synced to surge hours (08:00-09:00 AM & 10:00-11:00 PM)
   const getFishQuote = (name: string) => getLiveFishMarketQuote(name, undefined, timerNow);
 
   const getFishUnitVal = (name: string) => getFishUnitPrice(name, undefined, timerNow);
 
-  // Total value for selling all fish in storage (automatically recalculates on 08:00 / 22:00 reset)
+  // Total value for selling all fish in storage (recalculates on market window transition)
   const totalSellAllValue = useMemo(() => {
     return Object.entries(displayInventory).reduce((sum: number, [name, count]) => {
       return sum + Math.round((Number(count) || 0) * getFishUnitPrice(name, undefined, timerNow));
@@ -252,7 +252,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
   const selectedQuote = useMemo(() => {
     if (!selectedFish) return null;
-    return getLiveFishMarketQuote(selectedFish, undefined, timerNow);
+    return getLiveFishMarketQuote(selectedFish, undefined, timerNow, 15);
   }, [selectedFish, marketWindowKey]);
 
   const allMarketQuotes = useMemo(() => {
@@ -260,7 +260,11 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     const list = getAllMarketFishQuotes(timerNow);
     const q = marketSearch.trim();
     if (!q) return list;
-    return list.filter((item) => item.name.includes(q));
+    return list.filter(
+      (item) =>
+        item.name.includes(q) ||
+        (item.shipLevelHint !== undefined && String(item.shipLevelHint).includes(q))
+    );
   }, [showMarketBoard, marketWindowKey, marketSearch]);
 
   // Handle clicking on a fish card to open Market Detail view
@@ -281,16 +285,16 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     const finalIncome = basePrice;
 
     let stars = 2;
-    let marketNote = 'لقد بعت سمكك بسعر متوسط خلال الدورة الحالية للسوق.';
-    if (quote.isPeak || quote.surgePercent >= 80) {
+    let marketNote = 'تم البيع حسب تسعيرة سوق السمك الحالية.';
+    if (!quote.isDynamicMarket) {
       stars = 3;
-      marketNote = `صفقة ممتازة! بعت بسعر مرتفع جداً (${formatMarketPrice(currentPricePerUnit)} 🪙) من أصل أعلى سعر (${formatMarketPrice(quote.maxPrice)} 🪙).`;
-    } else if (quote.trend === 'up' || quote.surgePercent >= 50) {
+      marketNote = `صفقة ممتازة! تم البيع بالسعر الثابت الكامل (${formatMarketPrice(currentPricePerUnit)} 🪙).`;
+    } else if (marketWindow.isSurgeActive || quote.isPeak) {
       stars = 3;
-      marketNote = `سعر جيد ومرتفع (${formatMarketPrice(currentPricePerUnit)} 🪙) في ${marketWindow.slotLabel}.`;
-    } else if (quote.isBottom || quote.surgePercent <= 20) {
+      marketNote = `🔥 صفقة ذروة مثالية! بعت بأعلى سعر (${formatMarketPrice(currentPricePerUnit)} 🪙) خلال ساعة الذروة (${marketWindow.slotLabel}).`;
+    } else {
       stars = 1;
-      marketNote = `بعت عند أدنى مستويات السوق (${formatMarketPrice(currentPricePerUnit)} 🪙). يمكنك انتظار تحديث 8:00 ص أو 10:00 م لارتفاع الأسعار!`;
+      marketNote = `بعت بأقل سعر (${formatMarketPrice(currentPricePerUnit)} 🪙). ترتفع جميع الأسماك إلى أعلى سعر (${formatMarketPrice(quote.maxPrice)} 🪙) من 8:00–9:00 صباحاً ومن 10:00–11:00 مساءً فقط.`;
     }
 
     setReceiptData({
@@ -420,25 +424,31 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
             </div>
           </div>
 
-          {/* 1.5 TWICE-DAILY MARKET SCHEDULE BANNER (8:00 ص & 10:00 م) */}
+          {/* 1.5 EXACT SURGE HOURS MARKET SCHEDULE BANNER (8-9 AM & 10-11 PM) */}
           <div
-            className="w-full mb-3 px-3.5 sm:px-4 py-2.5 rounded-2xl border-2 border-amber-400/70 flex flex-wrap items-center justify-between gap-2.5 shadow-lg"
+            className={`w-full mb-3 px-4 sm:px-5 py-3 rounded-2xl border-2 flex flex-wrap items-center justify-between gap-3 shadow-lg ${
+              marketWindow.isSurgeActive ? 'border-amber-400' : 'border-sky-400/70'
+            }`}
             style={{
-              background: 'linear-gradient(90deg, rgba(15, 23, 42, 0.94) 0%, rgba(12, 45, 82, 0.92) 55%, rgba(69, 26, 3, 0.9) 100%)',
+              background: marketWindow.isSurgeActive
+                ? 'linear-gradient(90deg, rgba(120, 53, 15, 0.94) 0%, rgba(14, 116, 144, 0.9) 55%, rgba(6, 78, 59, 0.92) 100%)'
+                : 'linear-gradient(90deg, rgba(15, 23, 42, 0.94) 0%, rgba(12, 45, 82, 0.92) 55%, rgba(30, 41, 59, 0.94) 100%)',
             }}
           >
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-amber-300 font-black text-sm sm:text-base">
-                  📈 سوق السمك ({marketWindow.slotLabel})
+                <span className={`font-black text-sm sm:text-base ${marketWindow.isSurgeActive ? 'text-amber-300' : 'text-sky-200'}`}>
+                  {marketWindow.isSurgeActive
+                    ? '🔥 الآن ساعة الذروة — جميع الأسماك بأعلى سعر!'
+                    : '📉 الآن السعر الأساسي — جميع الأسماك بأقل سعر'}
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-sky-900/90 border border-sky-400/50 text-sky-200 text-[11px] font-bold">
-                  التحديث مرتين يومياً: 8:00 صباحاً و 10:00 مساءً
+                <span className="px-2.5 py-0.5 rounded-md bg-slate-950/80 border border-amber-400/50 text-amber-200 text-xs font-extrabold">
+                  أعلى سعر: 8–9 صباحاً و 10–11 مساءً
                 </span>
               </div>
-              <div className="text-xs sm:text-sm text-amber-100/90 font-bold flex items-center gap-1.5">
-                <span>⏳ التحديث القادم ({marketWindow.nextSlotLabel}) خلال:</span>
-                <span className="font-mono font-black text-amber-300 tabular-nums" dir="ltr">
+              <div className="text-xs sm:text-sm text-amber-100/95 font-bold flex items-center gap-2 flex-wrap">
+                <span>⏳ {marketWindow.nextActionLabel} خلال:</span>
+                <span className="font-mono font-black text-amber-300 text-sm sm:text-base tabular-nums" dir="ltr">
                   {formatFishingCountdown(marketWindow.remainingMs)}
                 </span>
               </div>
@@ -447,9 +457,9 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
             <button
               type="button"
               onClick={() => setShowMarketBoard(true)}
-              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm border border-amber-200 shadow-md transition-all active:scale-95 cursor-pointer shrink-0"
+              className="px-4 sm:px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm sm:text-base border-2 border-amber-100 shadow-md transition-all active:scale-95 cursor-pointer shrink-0"
             >
-              📊 جدول أسعار السوق
+              📊 جدول أسعار الأسماك
             </button>
           </div>
 
@@ -778,184 +788,285 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
             </div>
           </div>
 
-          {/* Status Row — Real Twice-Daily Reset Countdown (08:00 AM / 10:00 PM) */}
-          <div className="w-full flex items-center justify-between gap-2 my-3 text-base font-extrabold flex-wrap">
-            <div className="flex items-center gap-2 bg-slate-900/95 border border-amber-500/50 px-3.5 py-2 rounded-xl text-amber-300 text-xs sm:text-sm">
-              <span className="text-lg">⏱️</span>
-              <div className="flex flex-col leading-tight">
-                <span className="text-[11px] text-slate-300 font-bold">التحديث القادم ({marketWindow.nextSlotLabel})</span>
-                <span className="font-mono font-black tracking-wider text-amber-300 tabular-nums" dir="ltr">
-                  {formatFishingCountdown(marketWindow.remainingMs)}
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-sky-950/95 border border-sky-400/50 text-sky-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black">
-              {marketWindow.slotLabel}
-            </div>
-
-            <button 
-              onClick={() => setIsFrozen(!isFrozen)}
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition-all border active:scale-95 shadow-md cursor-pointer ${
-                isFrozen 
-                  ? 'bg-sky-600 border-sky-300 text-white shadow-sky-500/40' 
-                  : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
+          {/* Status Row — Live Surge Window & Market Table Trigger */}
+          <div className="w-full flex items-center justify-between gap-2 my-2.5 text-base font-extrabold flex-wrap">
+            <div
+              className={`border px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black ${
+                marketWindow.isSurgeActive
+                  ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                  : 'bg-sky-950/95 border-sky-400/50 text-sky-200'
               }`}
             >
-              {isFrozen ? '❄️ مجمد 100%' : 'تجميد'}
-            </button>
+              {marketWindow.isSurgeActive
+                ? '🔥 ساعة الذروة (أعلى سعر): 8–9 ص و 10–11 م'
+                : `📉 ${marketWindow.slotLabel} • أعلى سعر: 8–9 ص و 10–11 م`}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowMarketBoard(true)}
+                className="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black bg-amber-400 hover:bg-amber-300 text-slate-950 border border-amber-200 shadow-md transition-all active:scale-95 cursor-pointer"
+              >
+                📊 جدول الأسعار
+              </button>
+              <button 
+                onClick={() => setIsFrozen(!isFrozen)}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition-all border active:scale-95 shadow-md cursor-pointer ${
+                  isFrozen 
+                    ? 'bg-sky-600 border-sky-300 text-white shadow-sky-500/40' 
+                    : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
+                }`}
+              >
+                {isFrozen ? '❄️ مجمد 100%' : 'تجميد'}
+              </button>
+            </div>
           </div>
 
-          {/* Price Market Chart ("سعر السوق") - Real Dynamic Twice-Daily Price Chart */}
+          {/* Price Market Chart — Exact Light Parchment & Royal-Blue Chart Style */}
           {selectedQuote && (() => {
             const pts = selectedQuote.history;
             const minV = selectedQuote.minPrice;
             const maxV = Math.max(selectedQuote.maxPrice, minV + 0.2);
             const midV = Number(((minV + maxV) / 2).toFixed(2));
-            const leftX = 56;
-            const rightX = 342;
-            const topY = 34;
-            const bottomY = 118;
+            const leftX = 64;
+            const endPlotX = 329; // "0" (now)
+            const rightGridX = 382; // "4" (next slot zone)
+            const topY = 42;
+            const midY = 110;
+            const bottomY = 178;
+            const axisBottomY = 192;
+
             const mapped = pts.map((pt, idx) => {
-              const x = pts.length <= 1 ? leftX : leftX + (idx / (pts.length - 1)) * (rightX - leftX);
+              const x = pts.length <= 1 ? endPlotX : leftX + (idx / (pts.length - 1)) * (endPlotX - leftX);
               const ratio = maxV > minV ? (pt.price - minV) / (maxV - minV) : 0.5;
               const y = bottomY - ratio * (bottomY - topY);
               return { ...pt, x: Math.round(x), y: Math.round(y) };
             });
+
+            // Choose peak/trough label placement cleanly without horizontal overlap
+            let lastAboveX = -999;
+            let lastBelowX = -999;
+            const labeledPoints = mapped.map((pt, i) => {
+              const prev = mapped[i - 1]?.price ?? pt.price;
+              const next = mapped[i + 1]?.price ?? pt.price;
+              const isLast = i === mapped.length - 1;
+              const isFirst = i === 0;
+              const isPeak = pt.price >= prev && pt.price >= next;
+              const isTrough = pt.price <= prev && pt.price <= next;
+
+              let placeAbove = true;
+              if (isLast || isFirst) {
+                placeAbove = pt.y <= midY;
+              } else if (isTrough && !isPeak) {
+                placeAbove = false;
+              } else if (isPeak && !isTrough) {
+                placeAbove = true;
+              } else {
+                placeAbove = i % 2 === 0;
+              }
+
+              // Clamp label Y inside safe box bounds
+              if (pt.y < topY + 12) placeAbove = false;
+              if (pt.y > bottomY - 12 && !isLast) placeAbove = false;
+              if (isLast) placeAbove = pt.y > topY + 18;
+
+              let showLabel = false;
+              if (isFirst || isLast || isPeak || isTrough) {
+                if (placeAbove && pt.x - lastAboveX >= 32) {
+                  showLabel = true;
+                  lastAboveX = pt.x;
+                } else if (!placeAbove && pt.x - lastBelowX >= 32) {
+                  showLabel = true;
+                  lastBelowX = pt.x;
+                }
+              }
+
+              // Special guarantee for final current point label visibility
+              if (isLast && !showLabel) {
+                showLabel = true;
+              }
+
+              return { ...pt, placeAbove, showLabel };
+            });
+
             const lineD = mapped.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-            const areaPoints = mapped.length > 0
-              ? `${mapped[0].x},134 ${mapped.map((p) => `${p.x},${p.y}`).join(' ')} ${mapped[mapped.length - 1].x},134`
-              : '';
+            const xTicks = [
+              { x: 64, label: '-20' },
+              { x: 117, label: '-16' },
+              { x: 170, label: '-12' },
+              { x: 223, label: '-8' },
+              { x: 276, label: '-4' },
+              { x: 329, label: '0' },
+              { x: 382, label: '4' },
+            ];
 
             return (
-              <div className="w-full bg-slate-900/98 border-2 border-amber-400/85 rounded-2xl p-4 sm:p-5 shadow-[0_8px_30px_rgba(245,158,11,0.22)] relative my-2">
-                <div className="flex justify-between items-center mb-2 gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl">📊</span>
-                    <span className="text-amber-200 font-black text-base sm:text-lg tracking-wide drop-shadow">
-                      سعر السوق: {formatMarketPrice(selectedQuote.currentPrice)} 🪙
-                    </span>
-                  </div>
-                  <span className={`font-black text-xs px-3 py-1 rounded-full border ${
-                    selectedQuote.isPeak
-                      ? 'bg-amber-500/25 border-amber-300 text-amber-200'
-                      : selectedQuote.trend === 'up'
-                      ? 'bg-emerald-900/80 border-emerald-400 text-emerald-200'
-                      : selectedQuote.trend === 'down'
-                      ? 'bg-rose-950/90 border-rose-400/70 text-rose-200'
-                      : 'bg-sky-950/80 border-sky-400/60 text-sky-200'
-                  }`}>
-                    {selectedQuote.isPeak
-                      ? '🔥 أعلى سعر الآن'
-                      : selectedQuote.trend === 'up'
-                      ? `📈 ارتفع +${formatMarketPrice(selectedQuote.delta)}`
-                      : selectedQuote.trend === 'down'
-                      ? `📉 انخفض ${formatMarketPrice(selectedQuote.delta)}`
-                      : '➖ مستقر'}
-                  </span>
-                </div>
-
-                {/* Bounds Summary Row */}
-                <div className="grid grid-cols-3 gap-2 mb-3 text-center text-xs font-black">
-                  <div className="bg-slate-950/80 border border-slate-700 rounded-xl py-1.5 px-2">
-                    <div className="text-slate-400 text-[10px]">أقل سعر</div>
-                    <div className="text-rose-300 tabular-nums">{formatMarketPrice(selectedQuote.minPrice)} 🪙</div>
-                  </div>
-                  <div className="bg-amber-950/60 border border-amber-500/60 rounded-xl py-1.5 px-2">
-                    <div className="text-amber-200 text-[10px]">السعر الحالي</div>
-                    <div className="text-amber-300 tabular-nums">{formatMarketPrice(selectedQuote.currentPrice)} 🪙</div>
-                  </div>
-                  <div className="bg-slate-950/80 border border-slate-700 rounded-xl py-1.5 px-2">
-                    <div className="text-slate-400 text-[10px]">أعلى سعر</div>
-                    <div className="text-emerald-300 tabular-nums">{formatMarketPrice(selectedQuote.maxPrice)} 🪙</div>
-                  </div>
-                </div>
-
-                {/* SVG Line Graph */}
-                <div className="w-full h-48 sm:h-56 relative">
-                  <svg className="w-full h-full overflow-visible" viewBox="0 0 366 150">
-                    <defs>
-                      <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.48" />
-                        <stop offset="100%" stopColor="#0284c7" stopOpacity="0.06" />
-                      </linearGradient>
-                      <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                        <feDropShadow dx="0" dy="0" stdDeviation="2.5" floodColor="#38bdf8" floodOpacity="0.7"/>
-                      </filter>
-                    </defs>
-
-                    <line x1="48" y1="34" x2="352" y2="34" stroke="#475569" strokeWidth="1.2" strokeDasharray="3 3" />
-                    <line x1="48" y1="76" x2="352" y2="76" stroke="#475569" strokeWidth="1.2" strokeDasharray="3 3" />
-                    <line x1="48" y1="118" x2="352" y2="118" stroke="#475569" strokeWidth="1.2" strokeDasharray="3 3" />
-
-                    <text x="42" y="38" fill="#86efac" fontSize="12" fontWeight="900" textAnchor="end">{formatMarketPrice(maxV)}🪙</text>
-                    <text x="42" y="80" fill="#f1f5f9" fontSize="12" fontWeight="900" textAnchor="end">{formatMarketPrice(midV)}🪙</text>
-                    <text x="42" y="122" fill="#fda4af" fontSize="12" fontWeight="900" textAnchor="end">{formatMarketPrice(minV)}🪙</text>
-
-                    {areaPoints && <polygon points={areaPoints} fill="url(#chartGradient)" />}
-                    {lineD && (
-                      <path
-                        d={lineD}
-                        fill="none"
-                        stroke="#38bdf8"
-                        strokeWidth="3.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        filter="url(#glow)"
-                      />
-                    )}
-
-                    {mapped.map((pt, i) => (
-                      <g key={pt.windowKey + i}>
-                        <rect
-                          x={pt.x - 16}
-                          y={pt.y - 23}
-                          width="32"
-                          height="16"
-                          rx="4"
-                          fill={pt.isCurrent ? '#78350f' : '#07101f'}
-                          stroke={pt.isCurrent ? '#facc15' : '#38bdf8'}
-                          strokeWidth={pt.isCurrent ? '1.6' : '1.2'}
+              <div
+                className="w-full rounded-2xl p-3 sm:p-4 shadow-xl border-2 border-[#d4c392] my-2"
+                style={{ backgroundColor: '#f9f1d8' }}
+              >
+                {/* White Chart Frame with Blue Border */}
+                <div className="w-full bg-[#fcfbf7] border-2 border-[#2563eb] rounded-xl p-2 sm:p-2.5 shadow-sm">
+                  <div className="w-full aspect-[420/240]" dir="ltr">
+                    <svg className="w-full h-full overflow-visible" viewBox="0 0 420 245">
+                      {/* Grid Lines */}
+                      {[topY, midY, bottomY].map((gy, idx) => (
+                        <line
+                          key={`hg-${idx}`}
+                          x1={leftX}
+                          y1={gy}
+                          x2={rightGridX}
+                          y2={gy}
+                          stroke="#e2e8f0"
+                          strokeWidth="1.2"
                         />
-                        <circle
-                          cx={pt.x}
-                          cy={pt.y}
-                          r={pt.isCurrent ? '5.5' : '4'}
-                          fill={pt.isCurrent ? '#4ade80' : '#facc15'}
-                          stroke="#0284c7"
-                          strokeWidth="2"
+                      ))}
+                      {xTicks.map((xt) => (
+                        <line
+                          key={`vg-${xt.label}`}
+                          x1={xt.x}
+                          y1={28}
+                          x2={xt.x}
+                          y2={axisBottomY}
+                          stroke="#e2e8f0"
+                          strokeWidth="1.2"
                         />
+                      ))}
+
+                      {/* Axis Lines with Dark Arrowheads */}
+                      <line x1={leftX} y1={axisBottomY} x2={leftX} y2={24} stroke="#4b5563" strokeWidth="2.5" />
+                      <polygon points={`${leftX},16 ${leftX - 5},26 ${leftX + 5},26`} fill="#4b5563" />
+
+                      <line x1={leftX} y1={axisBottomY} x2={394} y2={axisBottomY} stroke="#4b5563" strokeWidth="2.5" />
+                      <polygon points={`402,${axisBottomY} 392,${axisBottomY - 5} 392,${axisBottomY + 5}`} fill="#4b5563" />
+
+                      {/* Y-Axis Title & Ticks */}
+                      <text
+                        x="18"
+                        y="112"
+                        fill="#4b5563"
+                        fontSize="14"
+                        fontWeight="900"
+                        textAnchor="middle"
+                        transform="rotate(-90 18 112)"
+                      >
+                        السعر
+                      </text>
+                      <text x={leftX - 8} y={topY + 4} fill="#64748b" fontSize="13" fontWeight="800" textAnchor="end">
+                        {formatMarketPrice(maxV)}
+                      </text>
+                      <text x={leftX - 8} y={midY + 4} fill="#64748b" fontSize="13" fontWeight="800" textAnchor="end">
+                        {formatMarketPrice(midV)}
+                      </text>
+                      <text x={leftX - 8} y={bottomY + 4} fill="#64748b" fontSize="13" fontWeight="800" textAnchor="end">
+                        {formatMarketPrice(minV)}
+                      </text>
+
+                      {/* X-Axis Ticks & Title */}
+                      {xTicks.map((xt) => (
                         <text
-                          x={pt.x}
-                          y={pt.y - 11}
-                          fill={pt.isCurrent ? '#fde047' : '#e0f2fe'}
-                          fontSize="11"
-                          fontWeight="900"
+                          key={`xl-${xt.label}`}
+                          x={xt.x}
+                          y={axisBottomY + 19}
+                          fill="#64748b"
+                          fontSize="13"
+                          fontWeight="700"
                           textAnchor="middle"
                         >
-                          {formatMarketPrice(pt.price)}
+                          {xt.label}
                         </text>
-                      </g>
-                    ))}
-                  </svg>
+                      ))}
+                      <text x="223" y="236" fill="#4b5563" fontSize="14" fontWeight="900" textAnchor="middle">
+                        الوقت
+                      </text>
+
+                      {/* Main Zigzag Price Line */}
+                      {lineD && (
+                        <path
+                          d={lineD}
+                          fill="none"
+                          stroke="#1649a3"
+                          strokeWidth="3.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
+
+                      {/* Dots & Crisp Value Pill Boxes */}
+                      {labeledPoints.map((pt, i) => {
+                        const boxW = 30;
+                        const boxH = 18;
+                        const boxX = Math.max(leftX + 2, Math.min(365, pt.x - boxW / 2));
+                        const boxY = pt.placeAbove
+                          ? Math.max(12, pt.y - 25)
+                          : Math.min(axisBottomY - boxH - 2, pt.y + 8);
+                        return (
+                          <g key={`${pt.windowKey}_${i}`}>
+                            {(pt.showLabel || i === labeledPoints.length - 1) && (
+                              <circle
+                                cx={pt.x}
+                                cy={pt.y}
+                                r={i === labeledPoints.length - 1 ? '4.5' : '3.8'}
+                                fill="#1649a3"
+                              />
+                            )}
+                            {pt.showLabel && (
+                              <>
+                                <rect
+                                  x={boxX}
+                                  y={boxY}
+                                  width={boxW}
+                                  height={boxH}
+                                  rx="4"
+                                  fill="#ffffff"
+                                  stroke={i === labeledPoints.length - 1 ? '#2563eb' : '#93c5fd'}
+                                  strokeWidth={i === labeledPoints.length - 1 ? '1.6' : '1.1'}
+                                />
+                                <text
+                                  x={boxX + boxW / 2}
+                                  y={boxY + 13}
+                                  fill="#0f172a"
+                                  fontSize="11.5"
+                                  fontWeight="900"
+                                  textAnchor="middle"
+                                >
+                                  {formatMarketPrice(pt.price)}
+                                </text>
+                              </>
+                            )}
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
                 </div>
 
-                {/* X-axis 8AM / 10PM Cycle Labels */}
-                <div
-                  className="flex justify-between items-center text-[11px] font-black text-amber-200 mt-2 border-t border-slate-700/80 pt-2 px-4 whitespace-nowrap"
-                  dir="rtl"
-                >
-                  {mapped.map((pt) => (
-                    <span
-                      key={pt.windowKey}
-                      className={pt.isCurrent ? 'text-emerald-300 underline' : 'text-sky-200/80'}
-                    >
-                      {pt.isCurrent ? `الآن (${pt.shortLabel})` : pt.shortLabel}
+                {/* Exact 3-Row Market Summary Below Chart */}
+                <div className="mt-3.5 px-1 space-y-2 text-base sm:text-lg font-black" dir="rtl">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-900">السعر الحالي:</span>
+                    <span className="text-sky-600 tabular-nums">
+                      {formatMarketPrice(selectedQuote.currentPrice)} قطعة ذهبية{' '}
+                      {selectedQuote.isDynamicMarket && (
+                        <span className={selectedQuote.isPeak ? 'text-amber-700' : 'text-slate-600'}>
+                          ({selectedQuote.isPeak ? 'أعلى سعر 🔥' : 'أقل سعر'})
+                        </span>
+                      )}
                     </span>
-                  ))}
-                </div>
-                <div className="mt-2 text-center text-[11px] font-bold text-slate-300">
-                  يتغير السعر مرتين يومياً فقط: الساعة 8:00 صباحاً و 10:00 مساءً
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-900">الصفقة التالية:</span>
+                    <span className="text-sky-600 tabular-nums" dir="ltr">
+                      {formatFishingCountdown(marketWindow.remainingMs)} ({marketWindow.nextSlotLabel})
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-900">صلاحية السمك:</span>
+                    <span className="text-sky-600">
+                      {isFrozen ? '100% (مجمد)' : '100%'}
+                    </span>
+                  </div>
                 </div>
               </div>
             );
@@ -1165,87 +1276,182 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
         </div>
       )}
 
-      {/* ------------------ FULL MARKET PRICE BOARD MODAL (8 ص / 10 م) ------------------ */}
+      {/* ------------------ ENLARGED & CLEAR FULL MARKET PRICE BOARD MODAL ------------------ */}
       {showMarketBoard && (
         <div
-          className="fixed inset-0 z-[155] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-[155] bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
           onClick={() => setShowMarketBoard(false)}
         >
           <div
-            className="bg-slate-900 border-2 border-amber-400/85 rounded-3xl p-4 sm:p-6 max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl font-['Cairo',_sans-serif]"
+            className="bg-slate-950 border-[3px] border-amber-400 rounded-3xl p-4 sm:p-6 max-w-5xl w-[98%] max-h-[94vh] flex flex-col shadow-[0_0_50px_rgba(245,158,11,0.3)] font-['Cairo',_sans-serif]"
             dir="rtl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 border-b border-slate-700/80 pb-3 mb-3">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 border-b-2 border-slate-800 pb-4 mb-4">
               <div>
-                <h4 className="text-amber-300 font-black text-lg sm:text-2xl">
-                  📊 جدول أسعار سوق السمك المباشر
+                <h4 className="text-amber-300 font-black text-xl sm:text-3xl drop-shadow">
+                  📊 جدول أسعار الأسماك الكامل
                 </h4>
-                <p className="text-xs sm:text-sm text-sky-200 font-bold mt-0.5">
-                  التحديث مرتين يومياً فقط: 8:00 صباحاً و 10:00 مساءً • القادم خلال{' '}
-                  <span className="font-mono text-amber-300" dir="ltr">
-                    {formatFishingCountdown(marketWindow.remainingMs)}
-                  </span>
+                <p className="text-sm sm:text-base text-sky-200 font-bold mt-1">
+                  مقارنة أقل سعر وأعلى سعر والسعر المباشر الآن لجميع أنواع الأسماك ({allMarketQuotes.length} نوع)
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowMarketBoard(false)}
-                className="w-10 h-10 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-black text-lg flex items-center justify-center border border-white/50 cursor-pointer shrink-0"
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-black text-xl flex items-center justify-center border-2 border-white/60 cursor-pointer shrink-0 shadow-lg"
+                title="إغلاق جدول الأسعار"
               >
                 ✕
               </button>
             </div>
 
+            {/* Clear Two-Window Schedule Explanation + Live Status */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 mb-3.5">
+              <div
+                className={`rounded-2xl px-4 py-3 border-2 transition-all ${
+                  marketWindow.isSurgeActive
+                    ? 'bg-amber-950/75 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.28)]'
+                    : 'bg-slate-900/90 border-amber-500/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="text-amber-300 font-black text-sm sm:text-base">
+                    🔥 ساعات الذروة (أعلى سعر للجميع)
+                  </span>
+                  {marketWindow.isSurgeActive && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-black">
+                      فعّالة الآن
+                    </span>
+                  )}
+                </div>
+                <div className="text-white font-black text-sm sm:text-lg">
+                  8:00 – 9:00 صباحاً &nbsp;|&nbsp; 10:00 – 11:00 مساءً
+                </div>
+              </div>
+
+              <div
+                className={`rounded-2xl px-4 py-3 border-2 transition-all ${
+                  !marketWindow.isSurgeActive
+                    ? 'bg-sky-950/80 border-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.22)]'
+                    : 'bg-slate-900/90 border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="text-sky-300 font-black text-sm sm:text-base">
+                    ⏳ {marketWindow.nextActionLabel}
+                  </span>
+                  <span className="font-mono font-black text-amber-300 text-base sm:text-xl tabular-nums" dir="ltr">
+                    {formatFishingCountdown(marketWindow.remainingMs)}
+                  </span>
+                </div>
+                <div className="text-slate-200 font-bold text-xs sm:text-base">
+                  باقي الأوقات (9:00 ص – 10:00 م و 11:00 م – 8:00 ص): أقل سعر للجميع
+                </div>
+              </div>
+            </div>
+
+            {/* Large Search Input */}
             <input
               type="text"
               value={marketSearch}
               onChange={(e) => setMarketSearch(e.target.value)}
-              placeholder="ابحث عن نوع السمك (مثل: هامور، قرش، تونة)..."
-              className="w-full mb-3 px-4 py-2.5 rounded-xl bg-slate-950 border border-sky-500/40 text-white text-sm font-bold placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              placeholder="🔍 ابحث باسم السمكة أو رقم المستوى (مثل: هامور، قرش، 25)..."
+              className="w-full mb-3.5 px-4 sm:px-5 py-3 sm:py-3.5 rounded-2xl bg-slate-900 border-2 border-sky-400/50 text-white text-base sm:text-lg font-bold placeholder:text-slate-400 focus:outline-none focus:border-amber-400 shadow-inner"
             />
 
-            <div className="flex-1 overflow-y-auto pr-1 space-y-2">
-              <div className="grid grid-cols-12 gap-2 px-3 py-2 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px] sm:text-xs font-black text-slate-400">
-                <div className="col-span-4">السمكة</div>
-                <div className="col-span-2 text-center">أقل سعر</div>
-                <div className="col-span-2 text-center">أعلى سعر</div>
-                <div className="col-span-2 text-center">الآن</div>
-                <div className="col-span-2 text-center">الحالة</div>
+            {/* Large Spacious Table */}
+            <div className="flex-1 overflow-y-auto pr-1 space-y-2.5">
+              {/* Sticky Column Headers */}
+              <div className="sticky top-0 z-10 grid grid-cols-12 gap-2 sm:gap-3 px-3 sm:px-5 py-3 rounded-2xl bg-slate-900 border-2 border-sky-500/40 text-xs sm:text-base font-black text-sky-200 shadow-md">
+                <div className="col-span-5">نوع السمكة</div>
+                <div className="col-span-2 text-center text-rose-300">أقل سعر</div>
+                <div className="col-span-2 text-center text-emerald-300">أعلى سعر</div>
+                <div className="col-span-3 text-center text-amber-300">السعر الآن</div>
               </div>
 
-              {allMarketQuotes.map((item) => (
-                <div
-                  key={item.id}
-                  className={`grid grid-cols-12 gap-2 items-center px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold ${
-                    item.isPeak
-                      ? 'bg-amber-950/35 border-amber-400/60'
-                      : 'bg-slate-950/65 border-slate-800'
-                  }`}
-                >
-                  <div className="col-span-4 text-white font-black truncate">{item.name}</div>
-                  <div className="col-span-2 text-center text-rose-300 tabular-nums">
-                    {formatMarketPrice(item.minPrice)}
-                  </div>
-                  <div className="col-span-2 text-center text-emerald-300 tabular-nums">
-                    {formatMarketPrice(item.maxPrice)}
-                  </div>
-                  <div className="col-span-2 text-center text-amber-300 font-black tabular-nums">
-                    {formatMarketPrice(item.currentPrice)} 🪙
-                  </div>
-                  <div className="col-span-2 text-center text-[11px] font-black">
-                    {item.isPeak ? (
-                      <span className="text-amber-300">🔥 قمة</span>
-                    ) : item.trend === 'up' ? (
-                      <span className="text-emerald-400">📈 مرتفع</span>
-                    ) : item.trend === 'down' ? (
-                      <span className="text-rose-400">📉 منخفض</span>
-                    ) : (
-                      <span className="text-sky-300">➖ مستقر</span>
-                    )}
-                  </div>
+              {allMarketQuotes.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 font-bold text-base sm:text-lg">
+                  لا توجد أسماك مطابقة للبحث.
                 </div>
-              ))}
+              ) : (
+                allMarketQuotes.map((item, idx) => {
+                  const thumbUrl = getFishImageUrl(item.name, item.shipLevelHint);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`grid grid-cols-12 gap-2 sm:gap-3 items-center px-3 sm:px-5 py-3 sm:py-3.5 rounded-2xl border-2 transition-colors ${
+                        item.isPeak
+                          ? 'bg-gradient-to-l from-amber-950/60 via-slate-900 to-slate-900 border-amber-400/80 shadow-[0_2px_14px_rgba(245,158,11,0.18)]'
+                          : idx % 2 === 0
+                          ? 'bg-slate-900/95 border-slate-700/80'
+                          : 'bg-slate-900/60 border-slate-800'
+                      }`}
+                    >
+                      {/* Fish Image + Name + Level */}
+                      <div className="col-span-5 flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-slate-950 border border-sky-400/35 flex items-center justify-center shrink-0 p-1 overflow-hidden">
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={item.name}
+                              loading="lazy"
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-2xl sm:text-3xl">🐟</span>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex flex-col">
+                          <span className="text-white font-black text-sm sm:text-lg leading-snug truncate">
+                            {item.name}
+                          </span>
+                          {item.shipLevelHint !== undefined && (
+                            <span className="text-xs sm:text-sm font-bold text-sky-300/90">
+                              سفينة مستوى {item.shipLevelHint}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Min Price */}
+                      <div className="col-span-2 flex justify-center">
+                        <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-rose-950/75 border border-rose-500/40 text-rose-200 font-black text-sm sm:text-lg tabular-nums">
+                          {formatMarketPrice(item.minPrice)}
+                        </span>
+                      </div>
+
+                      {/* Max Price */}
+                      <div className="col-span-2 flex justify-center">
+                        <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-emerald-950/75 border border-emerald-500/40 text-emerald-200 font-black text-sm sm:text-lg tabular-nums">
+                          {formatMarketPrice(item.maxPrice)}
+                        </span>
+                      </div>
+
+                      {/* Current Live Price + Status */}
+                      <div className="col-span-3 flex flex-col items-center justify-center gap-0.5">
+                        <span
+                          className={`px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-xl font-black text-base sm:text-xl tabular-nums border ${
+                            item.isPeak
+                              ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-md'
+                              : 'bg-slate-950 text-sky-200 border-sky-500/40'
+                          }`}
+                        >
+                          {formatMarketPrice(item.currentPrice)} 🪙
+                        </span>
+                        <span
+                          className={`text-[11px] sm:text-xs font-black ${
+                            item.isPeak ? 'text-amber-300' : 'text-slate-400'
+                          }`}
+                        >
+                          {item.isPeak ? '🔥 أعلى سعر' : 'أقل سعر'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

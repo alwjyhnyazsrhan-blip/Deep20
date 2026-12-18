@@ -2219,7 +2219,7 @@ export default function InventoryComponent({
                 </strong>
                 {selectedFishModal.isDiscovered && selectedFishModal.isDynamicMarket && (
                   <div style={{ color: '#38bdf8', fontSize: '12px', fontWeight: 'bold', marginTop: '4px' }}>
-                    أقل: {formatMarketPrice(selectedFishModal.minPrice)} | أعلى: {formatMarketPrice(selectedFishModal.maxPrice)} (تحديث 8ص / 10م)
+                    أقل: {formatMarketPrice(selectedFishModal.minPrice)} | أعلى: {formatMarketPrice(selectedFishModal.maxPrice)} (أعلى سعر: 8–9 ص و 10–11 م)
                   </div>
                 )}
               </div>
