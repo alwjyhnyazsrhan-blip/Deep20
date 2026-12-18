@@ -844,50 +844,11 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               return { ...pt, x: Math.round(x), y: Math.round(y) };
             });
 
-            // Choose peak/trough label placement cleanly without horizontal overlap
-            let lastAboveX = -999;
-            let lastBelowX = -999;
+            // Keep clean vertex dots without repeating identical min/max pill boxes; highlight only the current price at "0"
             const labeledPoints = mapped.map((pt, i) => {
-              const prev = mapped[i - 1]?.price ?? pt.price;
-              const next = mapped[i + 1]?.price ?? pt.price;
               const isLast = i === mapped.length - 1;
-              const isFirst = i === 0;
-              const isPeak = pt.price >= prev && pt.price >= next;
-              const isTrough = pt.price <= prev && pt.price <= next;
-
-              let placeAbove = true;
-              if (isLast || isFirst) {
-                placeAbove = pt.y <= midY;
-              } else if (isTrough && !isPeak) {
-                placeAbove = false;
-              } else if (isPeak && !isTrough) {
-                placeAbove = true;
-              } else {
-                placeAbove = i % 2 === 0;
-              }
-
-              // Clamp label Y inside safe box bounds
-              if (pt.y < topY + 14) placeAbove = false;
-              if (pt.y > bottomY - 14 && !isLast) placeAbove = false;
-              if (isLast) placeAbove = pt.y > topY + 24;
-
-              let showLabel = false;
-              if (isFirst || isLast || isPeak || isTrough) {
-                if (placeAbove && pt.x - lastAboveX >= 48) {
-                  showLabel = true;
-                  lastAboveX = pt.x;
-                } else if (!placeAbove && pt.x - lastBelowX >= 48) {
-                  showLabel = true;
-                  lastBelowX = pt.x;
-                }
-              }
-
-              // Special guarantee for final current point label visibility
-              if (isLast && !showLabel) {
-                showLabel = true;
-              }
-
-              return { ...pt, placeAbove, showLabel };
+              const placeAbove = pt.y > topY + 28;
+              return { ...pt, placeAbove, showLabel: isLast };
             });
 
             const lineD = mapped.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
@@ -993,27 +954,25 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                         />
                       )}
 
-                      {/* Dots & Large Crisp Value Pill Boxes */}
+                      {/* Dots & Single Non-Repeating Current Price Pill at "0" */}
                       {labeledPoints.map((pt, i) => {
                         const isLast = i === labeledPoints.length - 1;
-                        const boxW = 42;
-                        const boxH = 24;
-                        const boxX = Math.max(leftX + 3, Math.min(388, pt.x - boxW / 2));
+                        const boxW = 48;
+                        const boxH = 26;
+                        const boxX = Math.max(leftX + 3, Math.min(384, pt.x - boxW / 2));
                         const boxY = pt.placeAbove
-                          ? Math.max(10, pt.y - 33)
-                          : Math.min(axisBottomY - boxH - 4, pt.y + 10);
+                          ? Math.max(10, pt.y - 35)
+                          : Math.min(axisBottomY - boxH - 4, pt.y + 12);
                         return (
                           <g key={`${pt.windowKey}_${i}`}>
-                            {(pt.showLabel || isLast) && (
-                              <circle
-                                cx={pt.x}
-                                cy={pt.y}
-                                r={isLast ? '6.5' : '5'}
-                                fill={isLast ? '#2563eb' : '#1649a3'}
-                                stroke="#ffffff"
-                                strokeWidth="1.8"
-                              />
-                            )}
+                            <circle
+                              cx={pt.x}
+                              cy={pt.y}
+                              r={isLast ? '7' : '4'}
+                              fill={isLast ? '#2563eb' : '#1649a3'}
+                              stroke="#ffffff"
+                              strokeWidth={isLast ? '2.2' : '1.4'}
+                            />
                             {pt.showLabel && (
                               <>
                                 <rect
@@ -1021,16 +980,16 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                                   y={boxY}
                                   width={boxW}
                                   height={boxH}
-                                  rx="6"
-                                  fill={isLast ? '#eff6ff' : '#ffffff'}
-                                  stroke={isLast ? '#1d4ed8' : '#60a5fa'}
-                                  strokeWidth={isLast ? '2.4' : '1.6'}
+                                  rx="7"
+                                  fill="#eff6ff"
+                                  stroke="#1d4ed8"
+                                  strokeWidth="2.5"
                                 />
                                 <text
                                   x={boxX + boxW / 2}
-                                  y={boxY + 17}
+                                  y={boxY + 18}
                                   fill="#0f172a"
-                                  fontSize="15"
+                                  fontSize="16"
                                   fontWeight="900"
                                   textAnchor="middle"
                                 >
