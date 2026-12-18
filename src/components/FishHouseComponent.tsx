@@ -22,6 +22,7 @@ import {
   createDefaultFishFreshnessState,
   activateFishFreezeCard,
 } from '../utils/fishFreshness';
+import FishSaleResultModal, { FishSaleReceiptData } from './FishSaleResultModal';
 
 interface FishHouseComponentProps {
   userLevel: number;
@@ -219,15 +220,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
   const marketWindow = useMemo(() => getMarketWindowInfo(timerNow, 6), [timerNow]);
   const marketWindowKey = marketWindow.windowKey;
 
-  const [receiptData, setReceiptData] = useState<{
-    fishName: string;
-    amount: number;
-    basePrice: number;
-    freshnessPenalty: number;
-    finalIncome: number;
-    stars: number;
-    marketNote?: string;
-  } | null>(null);
+  const [receiptData, setReceiptData] = useState<FishSaleReceiptData | null>(null);
 
   // Filter available fish strictly from actual inventory. If empty, it remains empty!
   const displayInventory = useMemo(() => {
@@ -321,25 +314,33 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     const quote = getFishQuote(selectedFish);
     const currentPricePerUnit = quote.currentPrice;
     const basePrice = Math.round(sellAmount * currentPricePerUnit);
+    const freshnessPct = freshnessMetrics.freshnessPct;
     const { netGold: finalIncome, freshnessPenalty } = applyFreshnessToGoldValue(
       basePrice,
-      freshnessMetrics.freshnessPct
+      freshnessPct
     );
 
-    let stars = 2;
-    let marketNote = 'تم البيع حسب تسعيرة سوق السمك الحالية.';
-    if (!quote.isDynamicMarket) {
-      stars = 3;
-      marketNote = `صفقة ممتازة! تم البيع بالسعر الثابت الكامل (${formatMarketPrice(currentPricePerUnit)} 🪙).`;
-    } else if (marketWindow.isSurgeActive || quote.isPeak) {
-      stars = 3;
-      marketNote = `🔥 صفقة ذروة مثالية! بعت بأعلى سعر (${formatMarketPrice(currentPricePerUnit)} 🪙) خلال ساعة الذروة (${marketWindow.slotLabel}).`;
+    const isHighQuality = freshnessPct >= 95;
+    const isLowPrice = quote.isDynamicMarket && !quote.isPeak && !marketWindow.isSurgeActive;
+    const outcome: 'win' | 'lose' = isHighQuality && !isLowPrice ? 'win' : 'lose';
+
+    let stars = 1;
+    let marketNote = '';
+
+    if (outcome === 'win') {
+      stars = 5;
+      marketNote = !quote.isDynamicMarket
+        ? `لقد قمت بصفقة رائعة! جودة ${freshnessPct}% وبالسعر الكامل (${formatMarketPrice(currentPricePerUnit)} 🪙).`
+        : `لقد قمت بصفقة رائعة! جودة ${freshnessPct}% وأعلى سعر (${formatMarketPrice(currentPricePerUnit)} 🪙) خلال ساعة الذروة.`;
+    } else if (isLowPrice && !isHighQuality) {
+      stars = 1;
+      marketNote = `لقد بعت بسعر سيء للغاية (${formatMarketPrice(currentPricePerUnit)} 🪙) وسمكك منخفض الصلاحية (${freshnessPct}%، خصم ${freshnessPenalty.toLocaleString()} 🪙).`;
+    } else if (!isHighQuality) {
+      stars = freshnessPct >= 50 ? 2 : 1;
+      marketNote = `سمكك منخفض الصلاحية أو فاسد (${freshnessPct}%، خصم ${freshnessPenalty.toLocaleString()} 🪙) — فعّل بطاقة التجميد للحفاظ على جودة 95–100%!`;
     } else {
       stars = 1;
-      marketNote = `بعت بأقل سعر (${formatMarketPrice(currentPricePerUnit)} 🪙). ترتفع جميع الأسماك إلى أعلى سعر (${formatMarketPrice(quote.maxPrice)} 🪙) من 8:00–9:00 صباحاً ومن 10:00–11:00 مساءً فقط.`;
-    }
-    if (freshnessPenalty > 0) {
-      marketNote += ` (تم خصم ${freshnessPenalty.toLocaleString()} 🪙 لانخفاض صلاحية السمك إلى ${freshnessMetrics.freshnessPct}% — استخدم التجميد للحفاظ على السعر الكامل).`;
+      marketNote = `لقد بعت بأقل سعر (${formatMarketPrice(currentPricePerUnit)} 🪙)! ترتفع الأسعار إلى (${formatMarketPrice(quote.maxPrice)} 🪙) من 8–9 صباحاً ومن 10–11 مساءً فقط.`;
     }
 
     setReceiptData({
@@ -347,14 +348,16 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
       amount: sellAmount,
       basePrice,
       freshnessPenalty,
+      freshnessPct,
       finalIncome,
       stars,
+      outcome,
       marketNote,
     });
     setShowReceipt(true);
   };
 
-  // Finalize sale after reviewing receipt
+  // Finalize sale after reviewing receipt -> back to Fish House storage grid
   const handleFinalizeSell = () => {
     if (receiptData && receiptData.fishName !== 'جميع أسماك المخزن') {
       onSellFish(receiptData.fishName, receiptData.amount, receiptData.finalIncome);
@@ -362,6 +365,12 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     setShowReceipt(false);
     setReceiptData(null);
     setSelectedFish(null);
+  };
+
+  // Finalize sale after reviewing receipt -> back to Harbor / Ocean
+  const handleFinalizeSellAndExit = () => {
+    handleFinalizeSell();
+    onClose();
   };
 
   return (
@@ -1260,67 +1269,13 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
         </div>
       )}
 
-      {/* ------------------ SCREEN 3: FINAL SALE RECEIPT MODAL ------------------ */}
+      {/* ------------------ SCREEN 3: FINAL SALE RESULT MODAL ------------------ */}
       {showReceipt && receiptData && (
-        <div className="fixed inset-0 z-[150] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border-3 border-amber-400 rounded-3xl p-6 sm:p-8 max-w-md w-[95%] text-center shadow-[0_0_50px_rgba(245,158,11,0.25)] animate-in zoom-in-95 font-['Cairo',_sans-serif]" dir="rtl">
-            
-            <h3 className="text-amber-300 font-black text-2xl sm:text-3xl mb-4 border-b-2 border-amber-500/40 pb-3">
-              السعر النهائي
-            </h3>
-
-            {/* Banner Illustration */}
-            <div className="bg-gradient-to-r from-amber-950/90 via-sky-950/90 to-amber-950/90 border-2 border-amber-500/50 rounded-2xl p-4 sm:p-5 mb-4 relative overflow-hidden">
-              <div className="text-4xl sm:text-5xl mb-2 flex justify-center items-center gap-3">
-                <span>🌕</span>
-                <span>⚓</span>
-                <span>🏴‍☠️</span>
-              </div>
-              <div className="text-base sm:text-lg font-black text-amber-300">ملاحظات سوق الميناء</div>
-            </div>
-
-            {/* Star Rating */}
-            <div className="flex justify-center gap-2 text-3xl sm:text-4xl mb-4">
-              {[1, 2, 3].map((idx) => (
-                <span
-                  key={idx}
-                  className={idx <= receiptData.stars ? 'text-amber-400 drop-shadow' : 'text-slate-600'}
-                >
-                  {idx <= receiptData.stars ? '⭐' : '★'}
-                </span>
-              ))}
-            </div>
-
-            {/* Receipt Breakdown */}
-            <div className="bg-slate-950/90 border-2 border-slate-800 rounded-2xl p-4 sm:p-5 text-base sm:text-lg flex flex-col gap-3.5 mb-4">
-              <div className="flex justify-between items-center text-slate-200">
-                <span className="font-bold">السعر الإجمالي:</span>
-                <span className="font-black text-amber-300 text-lg sm:text-xl">{receiptData.basePrice.toLocaleString()} ذهب</span>
-              </div>
-              <div className="flex justify-between items-center text-slate-200">
-                <span className="font-bold">صلاحية السمك:</span>
-                <span className="font-black text-rose-400 text-base sm:text-lg">-{receiptData.freshnessPenalty.toLocaleString()} ذهب</span>
-              </div>
-              <div className="flex justify-between items-center text-lg sm:text-xl pt-3 border-t-2 border-slate-800/80 font-black">
-                <span className="text-slate-100">الدخل:</span>
-                <span className="text-emerald-400 text-2xl sm:text-3xl font-black">{receiptData.finalIncome.toLocaleString()} ذهب</span>
-              </div>
-            </div>
-
-            {/* Note box from game port market */}
-            <div className="bg-amber-950/40 border border-amber-500/40 rounded-2xl p-3.5 sm:p-4 text-amber-100 text-xs sm:text-sm font-bold leading-relaxed mb-5 text-center shadow-inner">
-              {receiptData.marketNote || 'تم البيع حسب تسعيرة سوق السمك الحالية.'}
-            </div>
-
-            {/* Main Action Button */}
-            <button 
-              onClick={handleFinalizeSell}
-              className="w-full py-4 bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:brightness-110 text-slate-950 font-black rounded-2xl shadow-xl border-2 border-amber-300 transition-all active:scale-95 text-xl sm:text-2xl"
-            >
-              الرئيسية
-            </button>
-          </div>
-        </div>
+        <FishSaleResultModal
+          receiptData={receiptData}
+          onReturnToStorage={handleFinalizeSell}
+          onReturnToHarbor={handleFinalizeSellAndExit}
+        />
       )}
 
       {/* ------------------ SELL ALL CONFIRMATION MODAL ------------------ */}
@@ -1395,17 +1350,35 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                       onSellFish(fName, numericCount, netItem);
                     });
                   }
+                  const freshnessPct = freshnessMetrics.freshnessPct;
+                  const hasLowPricedFish = Object.keys(displayInventory).some((fName) => {
+                    const q = getFishQuote(fName);
+                    return q.isDynamicMarket && !q.isPeak && !marketWindow.isSurgeActive;
+                  });
+                  const isHighQuality = freshnessPct >= 95;
+                  const outcome: 'win' | 'lose' = isHighQuality && !hasLowPricedFish ? 'win' : 'lose';
+
+                  let marketNote = '';
+                  if (outcome === 'win') {
+                    marketNote = `لقد قمت بصفقة رائعة! تم بيع جميع الأسماك بجودة ${freshnessPct}% وأفضل سعر.`;
+                  } else if (hasLowPricedFish && !isHighQuality) {
+                    marketNote = `لقد بعت بسعر سيء للغاية وسمكك منخفض الصلاحية (${freshnessPct}%، خصم ${sellAllPenalty.toLocaleString()} 🪙).`;
+                  } else if (!isHighQuality) {
+                    marketNote = `سمكك منخفض الصلاحية أو فاسد (${freshnessPct}%، خصم ${sellAllPenalty.toLocaleString()} 🪙) — فعّل بطاقة التجميد لحماية أسماكك!`;
+                  } else {
+                    marketNote = `لقد بعت بأقل سعر! أعلى سعر لجميع الأسماك من 8–9 صباحاً ومن 10–11 مساءً فقط.`;
+                  }
+
                   setReceiptData({
                     fishName: 'جميع أسماك المخزن',
                     amount: totalFishCount,
                     basePrice: grossSellAllValue,
                     freshnessPenalty: sellAllPenalty,
+                    freshnessPct,
                     finalIncome: totalSellAllValue,
-                    stars: freshnessMetrics.freshnessPct >= 70 ? 3 : freshnessMetrics.freshnessPct >= 40 ? 2 : 1,
-                    marketNote:
-                      sellAllPenalty > 0
-                        ? `تم بيع جميع الأسماك بصلاحية ${freshnessMetrics.freshnessPct}% مع خصم ${sellAllPenalty.toLocaleString()} 🪙. فعّل التجميد لحماية أسماكك من التلف!`
-                        : 'تم بيع جميع الأسماك بصلاحية كاملة 100%!',
+                    stars: outcome === 'win' ? 5 : freshnessPct >= 50 && !hasLowPricedFish ? 2 : 1,
+                    outcome,
+                    marketNote,
                   });
                   setShowReceipt(true);
                 }}
