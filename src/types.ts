@@ -61,6 +61,13 @@ export interface ShipTowerUpgradeState {
 
 export type FishStorageUpgradeState = ShipTowerUpgradeState;
 
+export interface FishFreshnessState {
+  anchorTime: number;
+  anchorFreshness: number;
+  isFrozen: boolean;
+  freezeExpiresAt?: number;
+}
+
 export interface ChatMessage {
   id: string;
   sender: string;

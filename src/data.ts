@@ -1166,6 +1166,12 @@ export const CREW_SHOP_ITEMS: CrewMemberSpec[] = [
   },
 ];
 
+export const FISH_FREEZE_CARD_ID = 'freeze_24h';
+export const FISH_FREEZE_CARD_ICON = '/assets/aistudio/IMG-20261218-WA0061_fc050fa9.jpg';
+export const FISH_FREEZE_CARD_GOLD_PRICE = 10_000_000;
+export const FISH_FREEZE_CARD_GEMS_PRICE = 1000;
+export const FISH_FREEZE_CARD_DURATION_MS = 24 * 60 * 60 * 1000;
+
 export interface FishRewardItem {
   fullName: string;
   valPerFish: number;

@@ -11,20 +11,31 @@ import {
   getAllMarketFishQuotes,
   formatMarketPrice,
   getFishUnitPrice,
+  FISH_FREEZE_CARD_ICON,
 } from '../data';
-import { FishStorageUpgradeState } from '../types';
+import { FishStorageUpgradeState, FishFreshnessState } from '../types';
 import { formatFishingCountdown } from '../utils/fishingTimer';
 import { preloadImageBatch } from '../utils/imagePreloader';
+import {
+  computeFishFreshnessMetrics,
+  applyFreshnessToGoldValue,
+  createDefaultFishFreshnessState,
+  activateFishFreezeCard,
+} from '../utils/fishFreshness';
 
 interface FishHouseComponentProps {
   userLevel: number;
   fishStorageUpgrade?: FishStorageUpgradeState | null;
+  fishFreshnessState?: FishFreshnessState | null;
+  freezeCardCount?: number;
   gold: number;
   gems?: number;
   redGems?: number;
   fishInventory: Record<string, number>;
   onUpgrade: () => void;
   onSkipUpgrade?: () => void;
+  onToggleFreezeFish?: () => void;
+  onActivateFreezeCard?: () => void;
   onSellFish: (fishName: string, amount: number, totalGold: number) => void;
   onSellAllFish?: (totalGold: number) => void;
   onClose: () => void;
@@ -171,10 +182,14 @@ const getFishVisualSpec = (name: string) => {
 const FishHouseComponent: React.FC<FishHouseComponentProps> = ({ 
   userLevel, 
   fishStorageUpgrade = null,
+  fishFreshnessState = null,
+  freezeCardCount = 0,
   gold = 0,
   fishInventory = {},
   onUpgrade,
   onSkipUpgrade,
+  onToggleFreezeFish,
+  onActivateFreezeCard,
   onSellFish,
   onSellAllFish,
   onClose
@@ -183,7 +198,9 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
   const [timerNow, setTimerNow] = useState<number>(() => Date.now());
   const [selectedFish, setSelectedFish] = useState<string | null>(null);
   const [sellAmount, setSellAmount] = useState<number>(0);
-  const [isFrozen, setIsFrozen] = useState<boolean>(false);
+  const [localFreshnessState, setLocalFreshnessState] = useState<FishFreshnessState>(() =>
+    createDefaultFishFreshnessState()
+  );
   const [showConfirmUpgrade, setShowConfirmUpgrade] = useState<boolean>(false);
   const [showConfirmSellAll, setShowConfirmSellAll] = useState<boolean>(false);
   const [showMarketBoard, setShowMarketBoard] = useState<boolean>(false);
@@ -229,6 +246,23 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     return Object.values(displayInventory).reduce((sum: number, val: number) => sum + val, 0);
   }, [displayInventory]);
 
+  const effectiveFreshnessState = fishFreshnessState ?? localFreshnessState;
+  const freshnessMetrics = useMemo(
+    () => computeFishFreshnessMetrics(effectiveFreshnessState, totalFishCount, timerNow),
+    [effectiveFreshnessState, totalFishCount, timerNow]
+  );
+  const isFrozen = freshnessMetrics.isFrozen;
+
+  const handleToggleFreeze = () => {
+    if (onActivateFreezeCard) {
+      onActivateFreezeCard();
+    } else if (onToggleFreezeFish) {
+      onToggleFreezeFish();
+    } else {
+      setLocalFreshnessState((prev) => activateFishFreezeCard(prev, totalFishCount, Date.now()));
+    }
+  };
+
   useEffect(() => {
     const urls: string[] = [
       '/backgrounds/warehouse_bg.webp',
@@ -243,12 +277,19 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
   const getFishUnitVal = (name: string) => getFishUnitPrice(name, undefined, timerNow);
 
-  // Total value for selling all fish in storage (recalculates on market window transition)
-  const totalSellAllValue = useMemo(() => {
+  // Total value for selling all fish in storage (recalculates on market window transition & freshness decay)
+  const grossSellAllValue = useMemo(() => {
     return Object.entries(displayInventory).reduce((sum: number, [name, count]) => {
       return sum + Math.round((Number(count) || 0) * getFishUnitPrice(name, undefined, timerNow));
     }, 0);
   }, [displayInventory, marketWindowKey]);
+
+  const sellAllPayout = useMemo(
+    () => applyFreshnessToGoldValue(grossSellAllValue, freshnessMetrics.freshnessPct),
+    [grossSellAllValue, freshnessMetrics.freshnessPct]
+  );
+  const totalSellAllValue = sellAllPayout.netGold;
+  const sellAllPenalty = sellAllPayout.freshnessPenalty;
 
   const selectedQuote = useMemo(() => {
     if (!selectedFish) return null;
@@ -272,7 +313,6 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     const count = displayInventory[fishName] || 0;
     setSelectedFish(fishName);
     setSellAmount(count);
-    setIsFrozen(false);
   };
 
   // Trigger sell process -> opens receipt modal
@@ -281,8 +321,10 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     const quote = getFishQuote(selectedFish);
     const currentPricePerUnit = quote.currentPrice;
     const basePrice = Math.round(sellAmount * currentPricePerUnit);
-    const freshnessPenalty = 0;
-    const finalIncome = basePrice;
+    const { netGold: finalIncome, freshnessPenalty } = applyFreshnessToGoldValue(
+      basePrice,
+      freshnessMetrics.freshnessPct
+    );
 
     let stars = 2;
     let marketNote = 'تم البيع حسب تسعيرة سوق السمك الحالية.';
@@ -295,6 +337,9 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     } else {
       stars = 1;
       marketNote = `بعت بأقل سعر (${formatMarketPrice(currentPricePerUnit)} 🪙). ترتفع جميع الأسماك إلى أعلى سعر (${formatMarketPrice(quote.maxPrice)} 🪙) من 8:00–9:00 صباحاً ومن 10:00–11:00 مساءً فقط.`;
+    }
+    if (freshnessPenalty > 0) {
+      marketNote += ` (تم خصم ${freshnessPenalty.toLocaleString()} 🪙 لانخفاض صلاحية السمك إلى ${freshnessMetrics.freshnessPct}% — استخدم التجميد للحفاظ على السعر الكامل).`;
     }
 
     setReceiptData({
@@ -460,6 +505,101 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               className="px-4 sm:px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm sm:text-base border-2 border-amber-100 shadow-md transition-all active:scale-95 cursor-pointer shrink-0"
             >
               📊 جدول أسعار الأسماك
+            </button>
+          </div>
+
+          {/* 1.6 FISH FRESHNESS & FREEZE CONTROL BAR (-2% EVERY 5 MIN WHEN UNFROZEN) */}
+          <div
+            className={`w-full mb-3 px-4 sm:px-5 py-3 rounded-2xl border-2 flex flex-wrap items-center justify-between gap-3 shadow-lg ${
+              isFrozen
+                ? 'border-cyan-400 bg-cyan-950/75'
+                : freshnessMetrics.freshnessPct >= 70
+                ? 'border-emerald-400/75 bg-slate-900/90'
+                : freshnessMetrics.freshnessPct >= 40
+                ? 'border-amber-400/80 bg-amber-950/65'
+                : 'border-rose-500/85 bg-rose-950/70'
+            }`}
+          >
+            <div className="flex-1 min-w-[230px] flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-black text-sm sm:text-base text-white flex items-center gap-1.5">
+                  <span>{isFrozen ? '❄️' : '🐟'}</span>
+                  <span>صلاحية السمك:</span>
+                  <span
+                    className={`font-black tabular-nums ${
+                      isFrozen
+                        ? 'text-cyan-300'
+                        : freshnessMetrics.freshnessPct >= 70
+                        ? 'text-emerald-300'
+                        : freshnessMetrics.freshnessPct >= 40
+                        ? 'text-amber-300'
+                        : 'text-rose-300'
+                    }`}
+                  >
+                    {freshnessMetrics.freshnessPct}%
+                  </span>
+                </span>
+                <span className="text-xs sm:text-sm font-bold text-sky-100/90">
+                  {isFrozen ? (
+                    freshnessMetrics.freezeRemainingMs > 0 ? (
+                      <span className="flex items-center gap-1.5 flex-wrap">
+                        <span>❄️ مجمد — ينتهي خلال:</span>
+                        <span className="font-mono font-black text-cyan-200 tabular-nums" dir="ltr">
+                          {formatFishingCountdown(freshnessMetrics.freezeRemainingMs)}
+                        </span>
+                      </span>
+                    ) : (
+                      '❄️ مجمد — الصلاحية ثابتة لا تنقص'
+                    )
+                  ) : totalFishCount <= 0 ? (
+                    'ينقص 2% كل 5 دقائق عند وجود أسماك'
+                  ) : freshnessMetrics.freshnessPct <= 0 ? (
+                    '⚠️ انتهت الصلاحية (0%) — استخدم بطاقة التجميد'
+                  ) : (
+                    <span className="flex items-center gap-1.5">
+                      <span>⏳ ينقص 2% خلال:</span>
+                      <span className="font-mono font-black text-amber-300 tabular-nums" dir="ltr">
+                        {formatFishingCountdown(freshnessMetrics.nextDecayInMs)}
+                      </span>
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700/80 p-0.5">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    isFrozen
+                      ? 'bg-gradient-to-r from-cyan-400 to-sky-300'
+                      : freshnessMetrics.freshnessPct >= 70
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-300'
+                      : freshnessMetrics.freshnessPct >= 40
+                      ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
+                      : 'bg-gradient-to-r from-rose-600 to-red-400'
+                  }`}
+                  style={{ width: `${freshnessMetrics.freshnessPct}%` }}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleToggleFreeze}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl font-black text-xs sm:text-sm border-2 shadow-md transition-all active:scale-95 cursor-pointer shrink-0 flex items-center gap-2 ${
+                isFrozen
+                  ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 border-cyan-200 shadow-cyan-500/35'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-300'
+              }`}
+            >
+              <img
+                src={FISH_FREEZE_CARD_ICON}
+                alt="بطاقة التجميد"
+                className="w-7 h-7 rounded-lg object-cover border border-white/60 shrink-0"
+              />
+              <span>
+                {isFrozen
+                  ? `تمديد +24 ساعة (بطاقات: ${freezeCardCount})`
+                  : `تجميد 24 ساعة (بطاقات: ${freezeCardCount})`}
+              </span>
             </button>
           </div>
 
@@ -811,14 +951,24 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                 📊 جدول الأسعار
               </button>
               <button 
-                onClick={() => setIsFrozen(!isFrozen)}
-                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition-all border active:scale-95 shadow-md cursor-pointer ${
+                type="button"
+                onClick={handleToggleFreeze}
+                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black transition-all border active:scale-95 shadow-md cursor-pointer flex items-center gap-1.5 ${
                   isFrozen 
-                    ? 'bg-sky-600 border-sky-300 text-white shadow-sky-500/40' 
+                    ? 'bg-cyan-500 hover:bg-cyan-400 border-cyan-200 text-slate-950 shadow-cyan-500/40' 
                     : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
                 }`}
               >
-                {isFrozen ? '❄️ مجمد 100%' : 'تجميد'}
+                <img
+                  src={FISH_FREEZE_CARD_ICON}
+                  alt=""
+                  className="w-5 h-5 rounded object-cover border border-white/50"
+                />
+                <span>
+                  {isFrozen
+                    ? `مجمد (${freshnessMetrics.freshnessPct}%)`
+                    : `تجميد 24س (${freezeCardCount})`}
+                </span>
               </button>
             </div>
           </div>
@@ -1023,10 +1173,33 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                       {formatFishingCountdown(marketWindow.remainingMs)} ({marketWindow.nextSlotLabel})
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm flex-wrap">
                     <span className="text-slate-900 font-black">صلاحية السمك:</span>
-                    <span className="text-emerald-700 font-black">
-                      {isFrozen ? '100% (مجمد)' : '100%'}
+                    <span
+                      className={`font-black flex items-center gap-2 ${
+                        isFrozen
+                          ? 'text-sky-700'
+                          : freshnessMetrics.freshnessPct >= 70
+                          ? 'text-emerald-700'
+                          : freshnessMetrics.freshnessPct >= 40
+                          ? 'text-amber-700'
+                          : 'text-rose-700'
+                      }`}
+                    >
+                      <span>{freshnessMetrics.freshnessPct}%</span>
+                      {isFrozen ? (
+                        freshnessMetrics.freezeRemainingMs > 0 ? (
+                          <span className="text-sm sm:text-base text-sky-700" dir="ltr">
+                            (❄️ {formatFishingCountdown(freshnessMetrics.freezeRemainingMs)})
+                          </span>
+                        ) : (
+                          <span className="text-sm sm:text-base text-sky-700">(مجمد ❄️)</span>
+                        )
+                      ) : totalFishCount > 0 && freshnessMetrics.freshnessPct > 0 ? (
+                        <span className="text-sm sm:text-base text-slate-700" dir="ltr">
+                          (-2% / {formatFishingCountdown(freshnessMetrics.nextDecayInMs)})
+                        </span>
+                      ) : null}
                     </span>
                   </div>
                 </div>
@@ -1035,34 +1208,47 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
           })()}
 
           {/* Quantity Controls & Earned Gold Display */}
-          <div className="w-full bg-slate-900/98 border-2 border-sky-400/65 rounded-2xl p-5 sm:p-6 my-2.5 shadow-[0_8px_28px_rgba(14,165,233,0.2)]">
-            <div className="flex justify-between items-center gap-3 mb-3.5">
-              <span className="text-lg sm:text-xl font-black text-white drop-shadow">كمية البيع:</span>
-              <span
-                className="text-lg sm:text-xl font-black text-sky-100 bg-sky-950 px-4 sm:px-5 py-2 rounded-xl border-2 border-sky-400/65 tabular-nums shadow-inner"
-                dir="ltr"
-              >
-                {sellAmount.toLocaleString()} / {(displayInventory[selectedFish] || 0).toLocaleString()}
-              </span>
-            </div>
+          {(() => {
+            const selectedGross = Math.round(sellAmount * getFishUnitVal(selectedFish));
+            const selectedPayout = applyFreshnessToGoldValue(selectedGross, freshnessMetrics.freshnessPct);
+            return (
+              <div className="w-full bg-slate-900/98 border-2 border-sky-400/65 rounded-2xl p-5 sm:p-6 my-2.5 shadow-[0_8px_28px_rgba(14,165,233,0.2)]">
+                <div className="flex justify-between items-center gap-3 mb-3.5">
+                  <span className="text-lg sm:text-xl font-black text-white drop-shadow">كمية البيع:</span>
+                  <span
+                    className="text-lg sm:text-xl font-black text-sky-100 bg-sky-950 px-4 sm:px-5 py-2 rounded-xl border-2 border-sky-400/65 tabular-nums shadow-inner"
+                    dir="ltr"
+                  >
+                    {sellAmount.toLocaleString()} / {(displayInventory[selectedFish] || 0).toLocaleString()}
+                  </span>
+                </div>
 
-            <input 
-              type="range"
-              min="1"
-              max={displayInventory[selectedFish] || 1}
-              value={sellAmount}
-              onChange={(e) => setSellAmount(Number(e.target.value))}
-              className="w-full accent-amber-400 cursor-pointer h-4 bg-slate-950 rounded-lg my-3"
-            />
+                <input 
+                  type="range"
+                  min="1"
+                  max={displayInventory[selectedFish] || 1}
+                  value={sellAmount}
+                  onChange={(e) => setSellAmount(Number(e.target.value))}
+                  className="w-full accent-amber-400 cursor-pointer h-4 bg-slate-950 rounded-lg my-3"
+                />
 
-            <div className="flex justify-between items-center mt-3.5 pt-3.5 border-t border-slate-700/80">
-              <span className="text-lg sm:text-xl text-slate-100 font-black">العائد المتوقع:</span>
-              <span className="text-2xl sm:text-3xl font-black text-amber-300 flex items-center gap-2 tabular-nums drop-shadow">
-                <span className="text-2xl sm:text-3xl">🪙</span>
-                <span>{(Math.round(sellAmount * getFishUnitVal(selectedFish))).toLocaleString()}</span>
-              </span>
-            </div>
-          </div>
+                <div className="flex justify-between items-center mt-3.5 pt-3.5 border-t border-slate-700/80 gap-2 flex-wrap">
+                  <div className="flex flex-col">
+                    <span className="text-lg sm:text-xl text-slate-100 font-black">العائد المتوقع:</span>
+                    {selectedPayout.freshnessPenalty > 0 && (
+                      <span className="text-xs sm:text-sm text-rose-400 font-bold">
+                        خصم الصلاحية ({freshnessMetrics.freshnessPct}%): -{selectedPayout.freshnessPenalty.toLocaleString()} 🪙
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-2xl sm:text-3xl font-black text-amber-300 flex items-center gap-2 tabular-nums drop-shadow">
+                    <span className="text-2xl sm:text-3xl">🪙</span>
+                    <span>{selectedPayout.netGold.toLocaleString()}</span>
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Sell Button */}
           <button 
@@ -1113,7 +1299,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               </div>
               <div className="flex justify-between items-center text-slate-200">
                 <span className="font-bold">صلاحية السمك:</span>
-                <span className="font-black text-rose-400 text-base sm:text-lg">-{receiptData.freshnessPenalty} ذهب</span>
+                <span className="font-black text-rose-400 text-base sm:text-lg">-{receiptData.freshnessPenalty.toLocaleString()} ذهب</span>
               </div>
               <div className="flex justify-between items-center text-lg sm:text-xl pt-3 border-t-2 border-slate-800/80 font-black">
                 <span className="text-slate-100">الدخل:</span>
@@ -1158,6 +1344,34 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                 <span>أنواع الأسماك:</span>
                 <span className="font-black text-amber-200 text-lg">{Object.keys(displayInventory).length} أنواع</span>
               </div>
+              <div className="flex justify-between items-center text-slate-300">
+                <span>صلاحية السمك:</span>
+                <span
+                  className={`font-black text-lg ${
+                    isFrozen
+                      ? 'text-cyan-300'
+                      : freshnessMetrics.freshnessPct >= 70
+                      ? 'text-emerald-300'
+                      : freshnessMetrics.freshnessPct >= 40
+                      ? 'text-amber-300'
+                      : 'text-rose-400'
+                  }`}
+                >
+                  {freshnessMetrics.freshnessPct}% {isFrozen ? '❄️ (مجمد)' : ''}
+                </span>
+              </div>
+              {sellAllPenalty > 0 && (
+                <>
+                  <div className="flex justify-between items-center text-slate-300">
+                    <span>السعر قبل الصلاحية:</span>
+                    <span className="font-black text-amber-200 text-lg">{grossSellAllValue.toLocaleString()} 🪙</span>
+                  </div>
+                  <div className="flex justify-between items-center text-rose-400">
+                    <span>خصم صلاحية السمك:</span>
+                    <span className="font-black text-lg">-{sellAllPenalty.toLocaleString()} 🪙</span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between items-center pt-2.5 border-t border-slate-800 text-lg font-black">
                 <span className="text-slate-200">العائد الإجمالي:</span>
                 <span className="text-emerald-400 text-2xl font-black flex items-center gap-1.5">
@@ -1176,16 +1390,22 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                   } else {
                     Object.entries(displayInventory).forEach(([fName, count]) => {
                       const numericCount = Number(count) || 0;
-                      onSellFish(fName, numericCount, Math.round(numericCount * getFishUnitVal(fName)));
+                      const grossItem = Math.round(numericCount * getFishUnitVal(fName));
+                      const netItem = applyFreshnessToGoldValue(grossItem, freshnessMetrics.freshnessPct).netGold;
+                      onSellFish(fName, numericCount, netItem);
                     });
                   }
                   setReceiptData({
                     fishName: 'جميع أسماك المخزن',
                     amount: totalFishCount,
-                    basePrice: totalSellAllValue,
-                    freshnessPenalty: 0,
+                    basePrice: grossSellAllValue,
+                    freshnessPenalty: sellAllPenalty,
                     finalIncome: totalSellAllValue,
-                    stars: 3,
+                    stars: freshnessMetrics.freshnessPct >= 70 ? 3 : freshnessMetrics.freshnessPct >= 40 ? 2 : 1,
+                    marketNote:
+                      sellAllPenalty > 0
+                        ? `تم بيع جميع الأسماك بصلاحية ${freshnessMetrics.freshnessPct}% مع خصم ${sellAllPenalty.toLocaleString()} 🪙. فعّل التجميد لحماية أسماكك من التلف!`
+                        : 'تم بيع جميع الأسماك بصلاحية كاملة 100%!',
                   });
                   setShowReceipt(true);
                 }}

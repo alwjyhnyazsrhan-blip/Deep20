@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { GOLD_COIN_ICON, GEM_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption } from '../data';
+import { GOLD_COIN_ICON, GEM_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_ICON, FISH_FREEZE_CARD_GOLD_PRICE, FISH_FREEZE_CARD_GEMS_PRICE } from '../data';
 import { RECHARGE_CATALOG, CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH, RechargePackageSpec } from '../data/rechargeCatalog';
 import { supabase } from '../supabase';
 import { getLocalSessionId, getOrCreateDeviceId } from '../services/sessionManager';
@@ -11,6 +11,9 @@ import {
 } from '../services/financialTransaction';
 import { preloadImageBatch } from '../utils/imagePreloader';
 import { formatCrewRemainingTime, getCrewExpiryTimestamp, getCrewInventoryQty, getShipCrewExpiryTimestamp, isTimedCrewKey } from '../utils/crewDuration';
+import { FishFreshnessState } from '../types';
+import { computeFishFreshnessMetrics } from '../utils/fishFreshness';
+import { formatFishingCountdown } from '../utils/fishingTimer';
 import {
   ManualTransferConfigDTO,
   ManualTransferOrderDTO,
@@ -56,6 +59,8 @@ interface PirateShopProps {
   timerNow?: number;
   shieldInventory?: Record<string, number>;
   setShieldInventory?: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+  fishFreshnessState?: FishFreshnessState | null;
+  onActivateFreezeCard?: () => void;
   handlePurchase?: (params: {
     category: 'weapon' | 'crew' | 'shield' | 'ship' | 'service' | 'item';
     itemId: string;
@@ -329,6 +334,8 @@ export default function PirateShop({
   timerNow,
   shieldInventory,
   setShieldInventory,
+  fishFreshnessState = null,
+  onActivateFreezeCard,
   handlePurchase,
   buyItem,
   playerId = '',
@@ -568,6 +575,7 @@ export default function PirateShop({
       ...RECHARGE_PACKAGES.map((p) => p.image),
       ...(CARGO_SHIPS_BUNDLE.givesCargoShips || []).map((s) => s.image),
       CARGO_SHIP_FISH.image,
+      FISH_FREEZE_CARD_ICON,
     ].filter((u): u is string => Boolean(u));
     preloadImageBatch(urls, 6, 'high');
   }, []);
@@ -2805,6 +2813,290 @@ export default function PirateShop({
               ))}
             </div>
           </div>
+
+          {/* بطاقة التجميد (تحت الدروع مباشرة في تبويب الطواقم) */}
+          {(() => {
+            const ownedFreezeQty = Number(shieldInventory?.[FISH_FREEZE_CARD_ID] || 0);
+            const nowTs = timerNow || Date.now();
+            const freezeMetrics = computeFishFreshnessMetrics(fishFreshnessState, 1, nowTs);
+            const isFreezeActiveNow = freezeMetrics.isFrozen && freezeMetrics.freezeRemainingMs > 0;
+
+            const buyFreezeWith = (costType: 'gold' | 'gems') => {
+              const price = costType === 'gold' ? FISH_FREEZE_CARD_GOLD_PRICE : FISH_FREEZE_CARD_GEMS_PRICE;
+              const itemName = 'بطاقة التجميد (24 ساعة)';
+              if (handlePurchase) {
+                handlePurchase({
+                  category: 'shield',
+                  itemId: FISH_FREEZE_CARD_ID,
+                  itemName,
+                  costType,
+                  price,
+                });
+              } else if (buyItem) {
+                buyItem({
+                  category: 'shield',
+                  itemId: FISH_FREEZE_CARD_ID,
+                  itemName,
+                  costType,
+                  price,
+                });
+              } else if (costType === 'gold') {
+                if (gold >= price) {
+                  setGold(prev => prev - price);
+                  if (setShieldInventory) {
+                    setShieldInventory(prev => ({
+                      ...prev,
+                      [FISH_FREEZE_CARD_ID]: (prev[FISH_FREEZE_CARD_ID] || 0) + 1,
+                    }));
+                  }
+                  emitToast(`❄️ تم شراء [${itemName}] وإضافتها للمخزن بنجاح!`, 'success');
+                } else {
+                  emitToast(`❌ الذهب غير كافٍ! تحتاج إلى ${price.toLocaleString('en-US')} 🪙 ذهب.`, 'error');
+                }
+              } else {
+                if (gems >= price) {
+                  setGems(prev => prev - price);
+                  if (setShieldInventory) {
+                    setShieldInventory(prev => ({
+                      ...prev,
+                      [FISH_FREEZE_CARD_ID]: (prev[FISH_FREEZE_CARD_ID] || 0) + 1,
+                    }));
+                  }
+                  emitToast(`❄️ تم شراء [${itemName}] وإضافتها للمخزن بنجاح!`, 'success');
+                } else {
+                  emitToast(`❌ الجواهر غير كافية! تحتاج إلى ${price.toLocaleString('en-US')} 💎 جوهرة.`, 'error');
+                }
+              }
+            };
+
+            return (
+              <div style={{ marginTop: '32px' }}>
+                <div
+                  style={{
+                    background: 'linear-gradient(90deg, rgba(124, 45, 18, 0.92), rgba(14, 116, 144, 0.92))',
+                    backdropFilter: 'blur(8px)',
+                    WebkitBackdropFilter: 'blur(8px)',
+                    border: '2px solid rgba(251, 146, 60, 0.85)',
+                    borderRadius: '14px',
+                    padding: '14px 20px',
+                    marginBottom: '20px',
+                    color: '#fef3c7',
+                    fontSize: '18px',
+                    fontWeight: '900',
+                    textAlign: 'center',
+                    boxShadow: '0 4px 18px rgba(194, 65, 12, 0.4)',
+                  }}
+                >
+                  ❄️ بطاقة التجميد – تجميد صلاحية الأسماك (24 ساعة)
+                </div>
+
+                <div
+                  style={{
+                    maxWidth: '520px',
+                    margin: '0 auto',
+                    background: 'linear-gradient(180deg, rgba(124, 45, 18, 0.28) 0%, rgba(12, 24, 42, 0.95) 58%, rgba(6, 12, 24, 0.98) 100%)',
+                    backdropFilter: 'blur(10px)',
+                    WebkitBackdropFilter: 'blur(10px)',
+                    border: isFreezeActiveNow
+                      ? '3px solid #38bdf8'
+                      : '2.5px solid rgba(251, 146, 60, 0.85)',
+                    borderRadius: '20px',
+                    padding: '24px 20px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    textAlign: 'center',
+                    position: 'relative',
+                    boxShadow: isFreezeActiveNow
+                      ? '0 0 28px rgba(56, 189, 248, 0.45)'
+                      : '0 10px 28px rgba(0, 0, 0, 0.75)',
+                  }}
+                >
+                  {/* Owned Quantity Badge */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '14px',
+                      left: '14px',
+                      background: ownedFreezeQty > 0 ? '#16a34a' : 'rgba(15, 23, 42, 0.88)',
+                      color: ownedFreezeQty > 0 ? '#ffffff' : '#fcd34d',
+                      border: ownedFreezeQty > 0 ? '2px solid #4ade80' : '2px solid rgba(251, 191, 36, 0.6)',
+                      borderRadius: '10px',
+                      padding: '4px 12px',
+                      fontSize: '15px',
+                      fontWeight: '900',
+                    }}
+                  >
+                    {ownedFreezeQty > 0 ? `متوفر: ${ownedFreezeQty}x` : 'غير مملوكة'}
+                  </div>
+
+                  {/* Duration Badge */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '14px',
+                      right: '14px',
+                      background: 'rgba(14, 116, 144, 0.92)',
+                      color: '#e0f2fe',
+                      border: '2px solid #38bdf8',
+                      borderRadius: '10px',
+                      padding: '4px 12px',
+                      fontSize: '14px',
+                      fontWeight: '900',
+                    }}
+                  >
+                    ⏱️ 24 ساعة
+                  </div>
+
+                  {/* Attached Freeze Card Image */}
+                  <div
+                    style={{
+                      width: '148px',
+                      height: '148px',
+                      borderRadius: '26px',
+                      overflow: 'hidden',
+                      border: '3px solid #fef3c7',
+                      margin: '30px 0 16px 0',
+                      boxShadow: '0 8px 26px rgba(194, 65, 12, 0.55)',
+                      background: '#b54418',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <img
+                      src={FISH_FREEZE_CARD_ICON}
+                      alt="بطاقة التجميد"
+                      width={148}
+                      height={148}
+                      loading="eager"
+                      decoding="async"
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        display: 'block',
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ fontSize: '23px', fontWeight: '900', color: '#fef3c7', marginBottom: '8px' }}>
+                    بطاقة التجميد
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '16px',
+                      color: '#e2e8f0',
+                      fontWeight: 'bold',
+                      lineHeight: '1.55',
+                      marginBottom: '14px',
+                      maxWidth: '400px',
+                    }}
+                  >
+                    تحفظ صلاحية جميع الأسماك في مخزن السمك وتوقف نقصانها (2% كل 5 دقائق) لمدة 24 ساعة كاملة.
+                  </div>
+
+                  {isFreezeActiveNow && (
+                    <div
+                      style={{
+                        width: '100%',
+                        background: 'rgba(14, 116, 144, 0.32)',
+                        border: '1.5px solid #38bdf8',
+                        borderRadius: '12px',
+                        padding: '8px 12px',
+                        marginBottom: '14px',
+                        color: '#bae6fd',
+                        fontSize: '15px',
+                        fontWeight: '900',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '8px',
+                      }}
+                    >
+                      <span>❄️ التجميد مفعّل حالياً — المتبقي:</span>
+                      <span dir="ltr" style={{ fontFamily: 'monospace', color: '#fef08a', fontSize: '16px' }}>
+                        {formatFishingCountdown(freezeMetrics.freezeRemainingMs)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Twin Purchase Buttons: 10M Gold OR 1,000 Gems */}
+                  <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <button
+                      type="button"
+                      onClick={() => buyFreezeWith('gold')}
+                      style={{
+                        width: '100%',
+                        background: 'linear-gradient(180deg, #fbbf24 0%, #d97706 100%)',
+                        color: '#0f172a',
+                        border: '2px solid #fef08a',
+                        borderRadius: '14px',
+                        padding: '13px 10px',
+                        fontSize: '16px',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        boxShadow: '0 4px 16px rgba(245, 158, 11, 0.45)',
+                      }}
+                    >
+                      <img src={GOLD_COIN_ICON} alt="" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
+                      <span>10 مليون ذهب</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => buyFreezeWith('gems')}
+                      style={{
+                        width: '100%',
+                        background: 'linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%)',
+                        color: '#ffffff',
+                        border: '2px solid #bae6fd',
+                        borderRadius: '14px',
+                        padding: '13px 10px',
+                        fontSize: '16px',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        boxShadow: '0 4px 16px rgba(14, 165, 233, 0.45)',
+                      }}
+                    >
+                      <img src={GEM_ICON} alt="" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
+                      <span>1,000 جوهرة</span>
+                    </button>
+                  </div>
+
+                  {ownedFreezeQty > 0 && onActivateFreezeCard && (
+                    <button
+                      type="button"
+                      onClick={onActivateFreezeCard}
+                      style={{
+                        width: '100%',
+                        marginTop: '12px',
+                        background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+                        color: '#ffffff',
+                        border: '2px solid #86efac',
+                        borderRadius: '14px',
+                        padding: '12px 14px',
+                        fontSize: '16px',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 16px rgba(34, 197, 94, 0.4)',
+                      }}
+                    >
+                      {isFreezeActiveNow
+                        ? '❄️ تمديد التجميد +24 ساعة (استخدام بطاقة)'
+                        : '❄️ تفعيل بطاقة التجميد الآن (24 ساعة)'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
           </div>
         )}
 

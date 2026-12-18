@@ -39,8 +39,17 @@ import {
   subscribeToChats,
   isTransientRealtimeError,
 } from './services/supabaseDb';
-import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, ChatMessage, Tribe, CrewMember, Quest, BattleReport, GlobalNotification, NotificationEventType, TribeJoinRequest, TribeInvitation } from './types';
-import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId } from './data';
+import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, FishFreshnessState, ChatMessage, Tribe, CrewMember, Quest, BattleReport, GlobalNotification, NotificationEventType, TribeJoinRequest, TribeInvitation } from './types';
+import {
+  createDefaultFishFreshnessState,
+  normalizeFishFreshnessState,
+  toggleFishFreezeState,
+  activateFishFreezeCard,
+  applyFishAddedToFreshnessState,
+  applyFishRemovedToFreshnessState,
+  computeFishFreshnessMetrics,
+} from './utils/fishFreshness';
+import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_DURATION_MS } from './data';
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
@@ -695,6 +704,7 @@ export default function App() {
     setAttackLogs([]);
     setSupportGifts([]);
     setFishInventory(DEFAULT_FISH_INVENTORY);
+    setFishFreshnessState(createDefaultFishFreshnessState());
     setDiscoveredFish(DEFAULT_DISCOVERED_FISH);
     setWeapons(DEFAULT_WEAPONS);
     setCrewServices(DEFAULT_CREW_SERVICES);
@@ -710,6 +720,7 @@ export default function App() {
     shipsRef.current = DEFAULT_SHIPS;
     crewRef.current = DEFAULT_CREW;
     fishInventoryRef.current = DEFAULT_FISH_INVENTORY;
+    fishFreshnessStateRef.current = createDefaultFishFreshnessState();
     discoveredFishRef.current = DEFAULT_DISCOVERED_FISH;
     weaponsRef.current = DEFAULT_WEAPONS;
     crewServicesRef.current = DEFAULT_CREW_SERVICES;
@@ -1306,10 +1317,11 @@ export default function App() {
     const maxStorageCap = getFishHouseCapacity(fishStorageLevelRef.current);
     const nextFishInventory: Record<string, number> = { ...(fishInventoryRef.current || {}) };
     const nextDiscoveredFish: Record<string, number> = { ...(discoveredFishRef.current || {}) };
-    let currentStored = Object.values(nextFishInventory).reduce<number>(
+    const previousTotalFish = Object.values(nextFishInventory).reduce<number>(
       (sum, count) => sum + Math.max(0, Number(count) || 0),
       0
     );
+    let currentStored = previousTotalFish;
     let remainingSpace = Math.max(0, maxStorageCap - currentStored);
     let addedTotal = 0;
     let cappedByStorage = false;
@@ -1346,6 +1358,14 @@ export default function App() {
       discoveredFishRef.current = nextDiscoveredFish;
       setFishInventory(nextFishInventory);
       setDiscoveredFish(nextDiscoveredFish);
+      const nextFreshness = applyFishAddedToFreshnessState(
+        fishFreshnessStateRef.current,
+        previousTotalFish,
+        addedTotal,
+        Date.now()
+      );
+      fishFreshnessStateRef.current = nextFreshness;
+      setFishFreshnessState(nextFreshness);
     }
 
     return {
@@ -4777,6 +4797,9 @@ export default function App() {
   const [shipTowerUpgrade, setShipTowerUpgrade] = useState<ShipTowerUpgradeState | null>(null);
   const [fishStorageModal, setFishStorageModal] = useState<boolean>(false);
   const [fishInventory, setFishInventory] = useState<Record<string, number>>(DEFAULT_FISH_INVENTORY);
+  const [fishFreshnessState, setFishFreshnessState] = useState<FishFreshnessState>(() =>
+    createDefaultFishFreshnessState()
+  );
   const [discoveredFish, setDiscoveredFish] = useState<Record<string, number>>(DEFAULT_DISCOVERED_FISH);
   const getTotalFish = useCallback((): number => {
     return Object.values(fishInventory || {}).reduce<number>((sum, count) => sum + Math.max(0, Number(count) || 0), 0);
@@ -4798,6 +4821,7 @@ export default function App() {
   const fishStorageLevelRef = useRef<number>(fishStorageLevel);
   const fishStorageUpgradeRef = useRef<FishStorageUpgradeState | null>(fishStorageUpgrade);
   const fishInventoryRef = useRef<Record<string, number>>(fishInventory);
+  const fishFreshnessStateRef = useRef<FishFreshnessState>(fishFreshnessState);
   const discoveredFishRef = useRef<Record<string, number>>(discoveredFish);
   const weaponsRef = useRef<Record<string, number>>(weapons);
   const crewInventoryRef = useRef<Record<string, number>>(crewInventory);
@@ -4815,6 +4839,7 @@ export default function App() {
   useEffect(() => { fishStorageLevelRef.current = fishStorageLevel; }, [fishStorageLevel]);
   useEffect(() => { fishStorageUpgradeRef.current = fishStorageUpgrade; }, [fishStorageUpgrade]);
   useEffect(() => { fishInventoryRef.current = fishInventory; }, [fishInventory]);
+  useEffect(() => { fishFreshnessStateRef.current = fishFreshnessState; }, [fishFreshnessState]);
   useEffect(() => { discoveredFishRef.current = discoveredFish; }, [discoveredFish]);
   useEffect(() => { weaponsRef.current = weapons; }, [weapons]);
   useEffect(() => { crewInventoryRef.current = crewInventory; }, [crewInventory]);
@@ -5777,7 +5802,7 @@ export default function App() {
     
     // JSON stringify comparison for structured objects/arrays, normalizing undefined/null to defaults
     const arrayKeys = ['ships', 'crew', 'quests', 'battleReports', 'attackLogs', 'supportGifts', 'friends', 'friendRequests'];
-    const objectKeys = ['fishInventory', 'discoveredFish', 'weapons', 'crewServices', 'crewInventory', 'crewExpirations', 'shieldInventory', 'settings', 'harborSign', 'shipTowerUpgrade', 'fishStorageUpgrade', 'lastTribeMonsterByTribe', 'lastGoldDonateByTribe'];
+    const objectKeys = ['fishInventory', 'fishFreshnessState', 'discoveredFish', 'weapons', 'crewServices', 'crewInventory', 'crewExpirations', 'shieldInventory', 'settings', 'harborSign', 'shipTowerUpgrade', 'fishStorageUpgrade', 'lastTribeMonsterByTribe', 'lastGoldDonateByTribe'];
     for (const key of arrayKeys) {
       const valA = Array.isArray(a[key]) ? a[key] : [];
       const valB = Array.isArray(b[key]) ? b[key] : [];
@@ -5821,6 +5846,7 @@ export default function App() {
       attackLogs: attackLogs.slice(0, 30),
       supportGifts: supportGifts.slice(0, 30),
       fishInventory,
+      fishFreshnessState,
       discoveredFish,
       weapons,
       crewServices,
@@ -6029,6 +6055,16 @@ export default function App() {
     } else if (isInitial) {
       fishInventoryRef.current = DEFAULT_FISH_INVENTORY;
       setFishInventory(DEFAULT_FISH_INVENTORY);
+    }
+
+    if (data.fishFreshnessState && typeof data.fishFreshnessState === 'object') {
+      const normalizedFreshness = normalizeFishFreshnessState(data.fishFreshnessState);
+      fishFreshnessStateRef.current = normalizedFreshness;
+      setFishFreshnessState(normalizedFreshness);
+    } else if (isInitial) {
+      const defaultFreshness = createDefaultFishFreshnessState();
+      fishFreshnessStateRef.current = defaultFreshness;
+      setFishFreshnessState(defaultFreshness);
     }
 
     if (data.discoveredFish && typeof data.discoveredFish === 'object') {
@@ -6461,6 +6497,7 @@ export default function App() {
         if (!Array.isArray(data.quests) || data.quests.length === 0) backfill.quests = DEFAULT_QUESTS;
         if (!data.weapons) backfill.weapons = DEFAULT_WEAPONS;
         if (!data.fishInventory) backfill.fishInventory = DEFAULT_FISH_INVENTORY;
+        if (!data.fishFreshnessState) backfill.fishFreshnessState = createDefaultFishFreshnessState();
         if (!data.discoveredFish) backfill.discoveredFish = DEFAULT_DISCOVERED_FISH;
         if (!data.crewServices) backfill.crewServices = DEFAULT_CREW_SERVICES;
         if (!data.crewInventory) backfill.crewInventory = DEFAULT_CREW_INVENTORY;
@@ -6534,6 +6571,7 @@ export default function App() {
             attackLogs: [],
             supportGifts: [],
             fishInventory: DEFAULT_FISH_INVENTORY,
+            fishFreshnessState: createDefaultFishFreshnessState(),
             discoveredFish: DEFAULT_DISCOVERED_FISH,
             weapons: DEFAULT_WEAPONS,
             crewServices: DEFAULT_CREW_SERVICES,
@@ -6770,7 +6808,7 @@ export default function App() {
   }, [
     username, avatar, server, pirateClass, gold, gems, exp, redGems,
     fishStorageLevel, fishStorageUpgrade, shipTowerLevel, shipTowerUpgrade, ships, crew, quests, battleReports,
-    attackLogs, supportGifts, fishInventory, discoveredFish, weapons, crewServices,
+    attackLogs, supportGifts, fishInventory, fishFreshnessState, discoveredFish, weapons, crewServices,
     crewInventory, crewExpirations, shieldInventory, portDestroyed, blackDeathHits, activeAd, harborSign, friends, friendRequests,
     tribeId, tribeName, tribes, bgTheme, profileTheme,
     language, showDeathBanners, showAttackNotifications, showChestNotifications,
@@ -6892,7 +6930,7 @@ export default function App() {
   }, [
     username, avatar, server, pirateClass, gold, gems, exp, redGems,
     fishStorageLevel, fishStorageUpgrade, shipTowerLevel, shipTowerUpgrade, ships, crew, quests, battleReports,
-    attackLogs, supportGifts, fishInventory, discoveredFish, weapons, crewServices,
+    attackLogs, supportGifts, fishInventory, fishFreshnessState, discoveredFish, weapons, crewServices,
     crewInventory, crewExpirations, shieldInventory, portDestroyed, blackDeathHits, activeAd, harborSign, friends, friendRequests,
     tribeId, tribeName, tribes, bgTheme, profileTheme,
     language, showDeathBanners, showAttackNotifications, showChestNotifications,
@@ -9109,6 +9147,18 @@ export default function App() {
         fishInventoryRef.current = workingFishInventory;
         setFishInventory(workingFishInventory);
         dbPatch.fishInventory = workingFishInventory;
+        const remainingAfterSteal = Object.values(workingFishInventory).reduce<number>(
+          (sum, count) => sum + Math.max(0, Number(count) || 0),
+          0
+        );
+        const nextFreshness = applyFishRemovedToFreshnessState(
+          fishFreshnessStateRef.current,
+          remainingAfterSteal,
+          Date.now()
+        );
+        fishFreshnessStateRef.current = nextFreshness;
+        setFishFreshnessState(nextFreshness);
+        dbPatch.fishFreshnessState = nextFreshness;
       }
       if (adChanged && workingActiveAd) {
         setActiveAd(workingActiveAd);
@@ -9140,7 +9190,9 @@ export default function App() {
         gold: workingGold,
         gems: workingGems,
         redGems: workingRedGems,
-        ...(fishInventoryChanged ? { fishInventory: workingFishInventory } : {}),
+        ...(fishInventoryChanged
+          ? { fishInventory: workingFishInventory, fishFreshnessState: fishFreshnessStateRef.current }
+          : {}),
         activeAd: workingActiveAd,
         harborSign: workingHarborSign,
       };
@@ -10536,6 +10588,15 @@ export default function App() {
             return nextInv;
           });
 
+          const nextFreshness = applyFishAddedToFreshnessState(
+            fishFreshnessStateRef.current,
+            currentStoredTotal,
+            acceptedAmount,
+            Date.now()
+          );
+          fishFreshnessStateRef.current = nextFreshness;
+          setFishFreshnessState(nextFreshness);
+
           const pokedexId = resolvePokedexFishId(fishInfo.fullName, selectedShip.level);
           if (pokedexId) {
             const wasLocked = (Number(discoveredFishRef.current?.[pokedexId]) || 0) <= 0;
@@ -10690,6 +10751,16 @@ export default function App() {
         fishInventoryRef.current = nextInv;
         return nextInv;
       });
+      if (totalFittingFish > 0) {
+        const nextFreshness = applyFishAddedToFreshnessState(
+          fishFreshnessStateRef.current,
+          currentStoredTotal,
+          totalFittingFish,
+          now
+        );
+        fishFreshnessStateRef.current = nextFreshness;
+        setFishFreshnessState(nextFreshness);
+      }
     }
 
     if (Object.keys(discoveredUpdates).length > 0) {
@@ -12225,8 +12296,8 @@ export default function App() {
       }
     }
 
-    // C) عناصر الدروع
-    if (category === 'shield' || itemId.startsWith('shield_')) {
+    // C) عناصر الدروع وبطاقة التجميد
+    if (category === 'shield' || itemId.startsWith('shield_') || itemId === FISH_FREEZE_CARD_ID) {
       const curShieldQty = liveShieldInventory[itemId] || 0;
       updatedShieldInventory[itemId] = curShieldQty + quantity;
     }
@@ -12277,6 +12348,58 @@ export default function App() {
   };
 
   const buyItem = handlePurchase;
+
+  const handleActivateFreezeCard = () => {
+    if (!isNetworkOnline()) {
+      notifyOfflineBlocked('تفعيل بطاقة التجميد');
+      return;
+    }
+    const liveShields = shieldInventoryRef.current || {};
+    const ownedQty = Number(liveShields[FISH_FREEZE_CARD_ID] || 0);
+    if (ownedQty <= 0) {
+      showToast(
+        '⚠️ لا تمتلك بطاقة التجميد! يمكنك شراؤها من المتجر ← تبويب الطواقم ← تحت الدروع (10 مليون ذهب أو 1,000 جوهرة).',
+        'error'
+      );
+      return;
+    }
+    const liveTotalFish = Object.values(fishInventoryRef.current || {}).reduce<number>(
+      (sum, count) => sum + Math.max(0, Number(count) || 0),
+      0
+    );
+    const nowMs = Date.now();
+    const prevMetrics = computeFishFreshnessMetrics(fishFreshnessStateRef.current, liveTotalFish, nowMs);
+    const wasAlreadyFrozen = prevMetrics.isFrozen && prevMetrics.freezeRemainingMs > 0;
+    const nextFreshness = activateFishFreezeCard(
+      fishFreshnessStateRef.current,
+      liveTotalFish,
+      nowMs,
+      FISH_FREEZE_CARD_DURATION_MS
+    );
+    const nextShields: Record<string, number> = {
+      ...liveShields,
+      [FISH_FREEZE_CARD_ID]: Math.max(0, ownedQty - 1),
+    };
+
+    dispatchOptimisticFinancialTransaction({
+      shieldInventory: nextShields,
+      fishFreshnessState: nextFreshness,
+      reason: 'تفعيل بطاقة التجميد (24 ساعة)',
+      onOptimisticApply: () => {
+        shieldInventoryRef.current = nextShields;
+        fishFreshnessStateRef.current = nextFreshness;
+        setShieldInventory(nextShields);
+        setFishFreshnessState(nextFreshness);
+        const nextMetrics = computeFishFreshnessMetrics(nextFreshness, liveTotalFish, nowMs);
+        showToast(
+          wasAlreadyFrozen
+            ? `❄️ تم تمديد تجميد مخزن السمك +24 ساعة إضافية! الصلاحية ثابتة عند ${nextMetrics.freshnessPct}%.`
+            : `❄️ تم تفعيل بطاقة التجميد لمدة 24 ساعة! تم تثبيت صلاحية السمك عند ${nextMetrics.freshnessPct}%.`,
+          'success'
+        );
+      },
+    });
+  };
 
   const buyWeaponItem = async (itemId: string, costType: 'gold' | 'blueGems', costValue: number, quantity: number = 1) => {
     const spec = WEAPONS_DATA.find(w => w.key === itemId || w.id === itemId);
@@ -16389,6 +16512,8 @@ export default function App() {
           }}
           shieldInventory={shieldInventory}
           setShieldInventory={setShieldInventory}
+          fishFreshnessState={fishFreshnessState}
+          onActivateFreezeCard={handleActivateFreezeCard}
           discoveredFish={discoveredFish}
           handlePurchase={handlePurchase}
           initialTab={inventoryInitialTab}
@@ -16468,6 +16593,8 @@ export default function App() {
           timerNow={timerNow}
           shieldInventory={shieldInventory}
           setShieldInventory={setShieldInventory}
+          fishFreshnessState={fishFreshnessState}
+          onActivateFreezeCard={handleActivateFreezeCard}
           ships={ships}
           setShips={setShips}
           bgTheme={bgTheme}
@@ -23540,11 +23667,57 @@ export default function App() {
         <FishHouseComponent 
           userLevel={fishStorageLevel} 
           fishStorageUpgrade={fishStorageUpgrade}
+          fishFreshnessState={fishFreshnessState}
+          freezeCardCount={Number(shieldInventory[FISH_FREEZE_CARD_ID] || 0)}
           gold={gold}
           gems={gems}
           redGems={redGems}
           fishInventory={fishInventory}
           onClose={() => setFishStorageModal(false)}
+          onActivateFreezeCard={handleActivateFreezeCard}
+          onToggleFreezeFish={() => {
+            const liveTotalFish = Object.values(fishInventoryRef.current || {}).reduce<number>(
+              (sum, count) => sum + Math.max(0, Number(count) || 0),
+              0
+            );
+            const nowMs = Date.now();
+            const nextFreshness = toggleFishFreezeState(
+              fishFreshnessStateRef.current,
+              liveTotalFish,
+              nowMs
+            );
+            fishFreshnessStateRef.current = nextFreshness;
+            setFishFreshnessState(nextFreshness);
+
+            const activeUid = auth.currentUser?.uid;
+            if (activeUid && isLoadedFromFirebase.current && !isDeletingAccount.current && !isSessionTerminated.current) {
+              runSerializedUserDocOp(activeUid, () =>
+                upsertUserDoc(
+                  activeUid,
+                  {
+                    fishFreshnessState: nextFreshness,
+                    updatedAt: new Date().toISOString(),
+                  },
+                  { mustExist: true }
+                )
+              )
+                .then(() => {
+                  if (lastDbData.current) {
+                    lastDbData.current = { ...lastDbData.current, fishFreshnessState: nextFreshness };
+                  }
+                })
+                .catch((err) => {
+                  console.warn('[FishFreshness Freeze Save Error]:', err);
+                });
+            }
+
+            const metrics = computeFishFreshnessMetrics(nextFreshness, liveTotalFish, nowMs);
+            if (nextFreshness.isFrozen) {
+              showToast(`❄️ تم تجميد مخزن السمك! تم تثبيت الصلاحية عند ${metrics.freshnessPct}%.`, 'success');
+            } else {
+              showToast(`☀️ تم إيقاف التجميد! ستنقص صلاحية السمك 2% كل 5 دقائق (الحالية: ${metrics.freshnessPct}%).`, 'info');
+            }
+          }}
           onUpgrade={() => {
             if (!isNetworkOnline()) {
               notifyOfflineBlocked('ترقية بيت السمك');
@@ -23649,16 +23822,28 @@ export default function App() {
             } else {
               delete nextInv[fishName];
             }
+            const remainingTotal = Object.values(nextInv).reduce<number>(
+              (sum, count) => sum + Math.max(0, Number(count) || 0),
+              0
+            );
+            const nextFreshness = applyFishRemovedToFreshnessState(
+              fishFreshnessStateRef.current,
+              remainingTotal,
+              Date.now()
+            );
             const nextGold = goldRef.current + totalEarned;
 
             dispatchOptimisticFinancialTransaction({
               goldDelta: totalEarned,
               fishInventory: nextInv,
+              fishFreshnessState: nextFreshness,
               reason: `بيع ${amount.toLocaleString()} من سمك ${fishName}`,
               onOptimisticApply: () => {
                 fishInventoryRef.current = nextInv;
+                fishFreshnessStateRef.current = nextFreshness;
                 goldRef.current = nextGold;
                 setFishInventory(nextInv);
+                setFishFreshnessState(nextFreshness);
                 setGold(nextGold);
                 window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
                   detail: { x: window.innerWidth / 2, y: window.innerHeight / 2, type: 'gold-gain', count: 30 }
@@ -23674,15 +23859,23 @@ export default function App() {
             }
 
             const emptyInv: Record<string, number> = {};
+            const nextFreshness = applyFishRemovedToFreshnessState(
+              fishFreshnessStateRef.current,
+              0,
+              Date.now()
+            );
             const nextGold = goldRef.current + totalEarned;
             dispatchOptimisticFinancialTransaction({
               goldDelta: totalEarned,
               fishInventory: emptyInv,
+              fishFreshnessState: nextFreshness,
               reason: `بيع كل الأسماك بالمخزن بمبلغ ${totalEarned.toLocaleString()} ذهب`,
               onOptimisticApply: () => {
                 fishInventoryRef.current = emptyInv;
+                fishFreshnessStateRef.current = nextFreshness;
                 goldRef.current = nextGold;
                 setFishInventory(emptyInv);
+                setFishFreshnessState(nextFreshness);
                 setGold(nextGold);
                 window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
                   detail: { x: window.innerWidth / 2, y: window.innerHeight / 2, type: 'gold-gain', count: 40 }

@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { GOLD_COIN_ICON, WAREHOUSE_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, WEAPONS_DATA, CREW_SHOP_ITEMS, FLEET_POKEDEX_CATALOG, FleetPokedexFish, getLiveFishMarketQuote, formatMarketPrice } from '../data';
+import { GOLD_COIN_ICON, WAREHOUSE_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, WEAPONS_DATA, CREW_SHOP_ITEMS, FLEET_POKEDEX_CATALOG, FleetPokedexFish, getLiveFishMarketQuote, formatMarketPrice, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_ICON } from '../data';
 import { formatCrewRemainingTime, getCrewExpiryTimestamp, getCrewInventoryQty, isTimedCrewKey, normalizeTimedCrewKey } from '../utils/crewDuration';
+import { FishFreshnessState } from '../types';
+import { computeFishFreshnessMetrics } from '../utils/fishFreshness';
+import { formatFishingCountdown } from '../utils/fishingTimer';
 
 interface InventoryComponentProps {
   gold: number;
@@ -18,6 +21,8 @@ interface InventoryComponentProps {
   onActivateCrewItem?: (id: string, name: string) => void;
   shieldInventory?: Record<string, number>;
   setShieldInventory?: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+  fishFreshnessState?: FishFreshnessState | null;
+  onActivateFreezeCard?: () => void;
   discoveredFish?: Record<string, number>;
   handlePurchase?: (params: {
     category: 'weapon' | 'crew' | 'shield' | 'ship' | 'service' | 'item';
@@ -55,6 +60,8 @@ export default function InventoryComponent({
   onActivateCrewItem,
   shieldInventory: propShieldInventory,
   setShieldInventory: propSetShieldInventory,
+  fishFreshnessState = null,
+  onActivateFreezeCard,
   discoveredFish = {},
   handlePurchase,
   initialTab = 'crew',
@@ -1716,6 +1723,121 @@ export default function InventoryComponent({
                 </div>
               ))}
             </div>
+
+            {/* Freeze Card Section */}
+            {(() => {
+              const freezeQty = shieldInventory[FISH_FREEZE_CARD_ID] || 0;
+              const nowTs = timerNow || Date.now();
+              const freezeMetrics = computeFishFreshnessMetrics(fishFreshnessState, 1, nowTs);
+              const isFreezeActiveNow = freezeMetrics.isFrozen && freezeMetrics.freezeRemainingMs > 0;
+              return (
+                <div style={{ marginTop: '24px' }}>
+                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#bae6fd', marginBottom: '16px', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>
+                    ❄️ بطاقة التجميد (24 ساعة)
+                  </div>
+                  <div
+                    style={{
+                      maxWidth: '420px',
+                      background: 'linear-gradient(to bottom, rgba(124, 45, 18, 0.35), #0a142c)',
+                      border: isFreezeActiveNow ? '2.5px solid #38bdf8' : '2px solid rgba(251, 146, 60, 0.7)',
+                      borderRadius: '20px',
+                      padding: '24px 20px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                      position: 'relative',
+                      boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '12px',
+                        left: '12px',
+                        background: freezeQty > 0 ? '#16a34a' : 'rgba(239, 68, 68, 0.3)',
+                        color: freezeQty > 0 ? '#ffffff' : '#fca5a5',
+                        border: freezeQty > 0 ? '1.5px solid #4ade80' : '1.5px solid #ef4444',
+                        borderRadius: '10px',
+                        fontSize: '15px',
+                        fontWeight: '900',
+                        padding: '4px 12px',
+                      }}
+                    >
+                      {freezeQty > 0 ? `${freezeQty}x متوفر` : 'لا تمتلك'}
+                    </div>
+                    <div
+                      style={{
+                        width: '112px',
+                        height: '112px',
+                        borderRadius: '22px',
+                        overflow: 'hidden',
+                        border: '3px solid #fef3c7',
+                        margin: '20px 0 14px 0',
+                        boxShadow: '0 6px 20px rgba(194, 65, 12, 0.45)',
+                      }}
+                    >
+                      <img
+                        src={FISH_FREEZE_CARD_ICON}
+                        alt="بطاقة التجميد"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    </div>
+                    <div style={{ fontSize: '21px', fontWeight: '900', color: '#fef3c7', marginBottom: '6px' }}>
+                      بطاقة التجميد (24 ساعة)
+                    </div>
+                    <div style={{ fontSize: '15px', color: '#cbd5e1', marginBottom: '12px', lineHeight: '1.5' }}>
+                      توقف نقصان صلاحية الأسماك (2% كل 5 دقائق) لمدة 24 ساعة كاملة.
+                    </div>
+                    {isFreezeActiveNow && (
+                      <div
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: '10px',
+                          background: 'rgba(14, 116, 144, 0.3)',
+                          border: '1px solid #38bdf8',
+                          color: '#bae6fd',
+                          fontWeight: '900',
+                          fontSize: '14px',
+                          marginBottom: '12px',
+                        }}
+                      >
+                        ⏳ مفعّلة حالياً: <span dir="ltr" style={{ fontFamily: 'monospace', color: '#fef08a' }}>{formatFishingCountdown(freezeMetrics.freezeRemainingMs)}</span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onActivateFreezeCard) {
+                          onActivateFreezeCard();
+                        } else if (freezeQty <= 0) {
+                          showToast('⚠️ لا تمتلك بطاقة التجميد! اشترها من تبويب الطواقم تحت الدروع في المتجر.');
+                        }
+                      }}
+                      disabled={freezeQty <= 0}
+                      style={{
+                        width: '100%',
+                        padding: '12px 0',
+                        borderRadius: '12px',
+                        border: 'none',
+                        background: freezeQty > 0 ? 'linear-gradient(to bottom, #0284c7, #0369a1)' : '#334155',
+                        color: freezeQty > 0 ? '#ffffff' : '#94a3b8',
+                        fontWeight: '900',
+                        fontSize: '16px',
+                        cursor: freezeQty > 0 ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      {freezeQty > 0
+                        ? isFreezeActiveNow
+                          ? 'تمديد التجميد +24 ساعة ❄️'
+                          : 'تفعيل التجميد (24 ساعة) ❄️'
+                        : 'غير متوفر'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 

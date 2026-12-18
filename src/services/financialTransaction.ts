@@ -1,7 +1,7 @@
 import { auth } from '../firebase';
 import { OperationType, handleSupabaseError } from '../supabase';
 import { getUserDoc, upsertUserDoc } from './supabaseDb';
-import { ShipState, CrewMember, ShipTowerUpgradeState, FishStorageUpgradeState } from '../types';
+import { ShipState, CrewMember, ShipTowerUpgradeState, FishStorageUpgradeState, FishFreshnessState } from '../types';
 import { getOrCreateDeviceId } from './sessionManager';
 
 /**
@@ -130,6 +130,8 @@ export interface FinancialTransactionParams {
   shieldInventory?: Record<string, number>;
   /** Updated fish inventory */
   fishInventory?: Record<string, number>;
+  /** Updated fish freshness & freeze state */
+  fishFreshnessState?: FishFreshnessState;
   /** Updated ship tower level */
   shipTowerLevel?: number;
   /** Active or cleared ship tower upgrade timer */
@@ -245,6 +247,7 @@ export const executeFinancialTransaction = async (
 
             if (params.ships !== undefined) committedFields.ships = params.ships;
             if (params.fishInventory !== undefined) committedFields.fishInventory = params.fishInventory;
+            if (params.fishFreshnessState !== undefined) committedFields.fishFreshnessState = params.fishFreshnessState;
             if (typeof params.shipTowerLevel === 'number') committedFields.shipTowerLevel = params.shipTowerLevel;
             if (params.shipTowerUpgrade !== undefined) committedFields.shipTowerUpgrade = params.shipTowerUpgrade;
             if (typeof params.fishStorageLevel === 'number') committedFields.fishStorageLevel = params.fishStorageLevel;
