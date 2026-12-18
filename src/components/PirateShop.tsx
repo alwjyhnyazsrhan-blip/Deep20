@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { GOLD_COIN_ICON, GEM_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_ICON, FISH_FREEZE_CARD_GOLD_PRICE, FISH_FREEZE_CARD_GEMS_PRICE } from '../data';
+import { GOLD_COIN_ICON, GEM_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption, DEFAULT_BG_THEME, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_ICON, FISH_FREEZE_CARD_GOLD_PRICE, FISH_FREEZE_CARD_GEMS_PRICE } from '../data';
 import { RECHARGE_CATALOG, CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH, RechargePackageSpec } from '../data/rechargeCatalog';
 import { supabase } from '../supabase';
 import { getLocalSessionId, getOrCreateDeviceId } from '../services/sessionManager';
@@ -799,7 +799,7 @@ export default function PirateShop({
 
 
   const buyBackground = (bg: HarborBackgroundOption) => {
-    const activeBgId = HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) ? bgTheme : 'classic';
+    const activeBgId = HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) ? bgTheme : DEFAULT_BG_THEME;
     if (activeBgId === bg.id) {
       emitToast(`ℹ️ خلفية [${bg.title}] مجهزة حالياً بالفعل.`, 'info');
       return;
@@ -3152,7 +3152,7 @@ export default function PirateShop({
             >
               {HARBOR_BACKGROUNDS.map((bg) => {
                 const isEquipped =
-                  bgTheme === bg.id || (!HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) && bg.id === 'classic');
+                  bgTheme === bg.id || (!HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) && bg.id === DEFAULT_BG_THEME);
                 return (
                   <div
                     key={bg.id}

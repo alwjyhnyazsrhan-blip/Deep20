@@ -107,6 +107,16 @@ const PIRATE_FORTRESS_HOTSPOTS: FireHotspot[] = [
   { nx: 0.19, ny: 0.76, scale: 0.80, waterReflectY: 0.84, waterReflectSpan: 0.11, waterReflectWidth: 0.18 },
 ];
 
+const PIRATE_BAY_HOTSPOTS: FireHotspot[] = [
+  // Main watchtower & wooden village huts on upper-left shore
+  { nx: 0.28, ny: 0.25, scale: 1.15, waterReflectY: 0.36, waterReflectSpan: 0.18, waterReflectWidth: 0.22 },
+  { nx: 0.11, ny: 0.27, scale: 0.90, waterReflectY: 0.39, waterReflectSpan: 0.14, waterReflectWidth: 0.16 },
+  // Secondary bay watchtower
+  { nx: 0.54, ny: 0.25, scale: 0.88, waterReflectY: 0.34, waterReflectSpan: 0.16, waterReflectWidth: 0.16 },
+  // Foreground wooden pier & pirate flag on lower-left beach
+  { nx: 0.22, ny: 0.78, scale: 0.85, waterReflectY: 0.84, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
+];
+
 /**
  * Photorealistic harbor-wide burning atmosphere:
  * - Back canvas (zIndex 6): real-time shimmering fire reflections on water, shoreline volumetric smoke plumes,
@@ -115,7 +125,7 @@ const PIRATE_FORTRESS_HOTSPOTS: FireHotspot[] = [
  *   that float cleanly in front of buildings and ships for genuine 3D depth.
  */
 export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
-  bgTheme = 'classic',
+  bgTheme = 'pirate_bay',
   lowGraphics = false,
 }) => {
   const backCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -131,7 +141,12 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
     if (!bCtx || !fCtx) return;
 
     const sprites = getFireNoiseSprites();
-    const hotspots = bgTheme === 'pirate_fortress' ? PIRATE_FORTRESS_HOTSPOTS : CLASSIC_HOTSPOTS;
+    const hotspots =
+      bgTheme === 'classic'
+        ? CLASSIC_HOTSPOTS
+        : bgTheme === 'pirate_fortress'
+        ? PIRATE_FORTRESS_HOTSPOTS
+        : PIRATE_BAY_HOTSPOTS;
 
     // Work at a crisp but mobile-friendly logical resolution scaled to cover the harbor container
     let W = 640;

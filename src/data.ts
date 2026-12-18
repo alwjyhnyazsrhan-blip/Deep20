@@ -1,4 +1,5 @@
 import { getLiveFishMarketQuote } from './utils/fishMarket';
+import pirateBayNoShipsImg from './assets/images/pirate_bay_no_ships_1797621587356.jpg';
 
 export {
   getMarketWindowInfo,
@@ -57,15 +58,26 @@ export interface HarborBackgroundOption {
   rarity: string;
 }
 
+export const DEFAULT_BG_THEME = 'pirate_bay';
+
 export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
   {
-    id: 'classic',
-    title: 'الميناء الكلاسيكي (الافتراضية) ⚓',
-    subtitle: 'خلفية الميناء الأصلية مع حركة الأمواج البحرية',
-    image: '/backgrounds/harbor_main.webp',
+    id: 'pirate_bay',
+    title: 'خليج القراصنة الذهبي (الرئيسية) 🏴‍☠️',
+    subtitle: 'الميناء الرئيسي مع القرية الخشبية وأسطول السفن على الشاطئ الأزرق',
+    image: pirateBayNoShipsImg,
     priceGold: 0,
     isFree: true,
     rarity: 'أساسية',
+  },
+  {
+    id: 'classic',
+    title: 'الميناء الكلاسيكي ⚓',
+    subtitle: 'خلفية الميناء الكلاسيكية مع حركة الأمواج البحرية',
+    image: '/backgrounds/harbor_main.webp',
+    priceGold: 0,
+    isFree: true,
+    rarity: 'كلاسيكية',
   },
   {
     id: 'pirate_fortress',
@@ -78,11 +90,11 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
   },
 ];
 
-export const VALID_BG_THEMES = ['classic', 'pirate_fortress', 'destroyed'];
+export const VALID_BG_THEMES = ['pirate_bay', 'classic', 'pirate_fortress', 'destroyed'];
 
 export const getHarborBackgroundUrl = (bgTheme?: string): string => {
   const found = HARBOR_BACKGROUNDS.find((bg) => bg.id === bgTheme);
-  return found ? found.image : '/backgrounds/harbor_main.webp';
+  return found ? found.image : pirateBayNoShipsImg;
 };
 
 export interface HarborSpotCoord {
@@ -98,6 +110,27 @@ export interface HarborThemeLayout {
   docks: Record<string, HarborSpotCoord>;
   fishSpots: Record<string, HarborSpotCoord>;
 }
+
+const PIRATE_BAY_HARBOR_LAYOUT: HarborThemeLayout = {
+  fishHouse: { left: '5%', top: '21%' },
+  shipTowerOwn: { left: '42%', top: '18.5%' },
+  shipTowerVisited: { left: '42%', top: '18.5%' },
+  woodenSign: { left: '26%', top: '27%' },
+  docks: {
+    s1: { l: '26%', t: '32%' },
+    s2: { l: '24%', t: '47%' },
+    s3: { l: '23%', t: '62%' },
+    s4: { l: '25%', t: '74%' },
+    s5: { l: '27%', t: '79%' },
+  },
+  fishSpots: {
+    s1: { l: '57%', t: '32%' },
+    s2: { l: '56%', t: '47%' },
+    s3: { l: '55%', t: '62%' },
+    s4: { l: '55%', t: '74%' },
+    s5: { l: '54%', t: '79%' },
+  },
+};
 
 const CLASSIC_HARBOR_LAYOUT: HarborThemeLayout = {
   fishHouse: { left: '8%', top: '36%' },
@@ -145,10 +178,13 @@ export const getHarborThemeLayout = (
   bgTheme?: string,
   _portDestroyed?: boolean
 ): HarborThemeLayout => {
+  if (bgTheme === 'classic') {
+    return CLASSIC_HARBOR_LAYOUT;
+  }
   if (bgTheme === 'pirate_fortress') {
     return PIRATE_FORTRESS_HARBOR_LAYOUT;
   }
-  return CLASSIC_HARBOR_LAYOUT;
+  return PIRATE_BAY_HARBOR_LAYOUT;
 };
 
 export const FISH_HOUSE_CAPACITY_BY_LEVEL: Record<number, number> = {

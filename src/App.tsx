@@ -49,7 +49,7 @@ import {
   applyFishRemovedToFreshnessState,
   computeFishFreshnessMetrics,
 } from './utils/fishFreshness';
-import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getShipEnergyCatchStats, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_DURATION_MS } from './data';
+import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getShipEnergyCatchStats, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, DEFAULT_BG_THEME, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_DURATION_MS } from './data';
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
@@ -617,9 +617,9 @@ export default function App() {
   const DEFAULT_FISH_STORAGE_LEVEL = 1;
   const DEFAULT_SHIP_TOWER_LEVEL = 1;
   const DEFAULT_SHIPS: ShipState[] = [
-    { id: 's1', name: 'قارب', status: 'docked', left: '27%', top: '41%', scaleX: 1, moving: false, exists: true, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-    { id: 's2', name: 'قارب', status: 'docked', left: '26%', top: '53%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
-    { id: 's3', name: 'قارب', status: 'docked', left: '29%', top: '65%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
+    { id: 's1', name: 'قارب', status: 'docked', left: '26%', top: '32%', scaleX: 1, moving: false, exists: true, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
+    { id: 's2', name: 'قارب', status: 'docked', left: '24%', top: '47%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' },
+    { id: 's3', name: 'قارب', status: 'docked', left: '23%', top: '62%', scaleX: 1, moving: false, exists: false, crewPower: 0, hasNetUpgrade: false, hasEngineUpgrade: false, level: 1, hook: 50, cargo: 500, heart: 500, maxHeart: 500, energySyncedToCargo: true, durationStr: '4د', power: 10, armor: 10, fishTypes: ['هامور'], imgEmoji: '🛶' }
   ];
   const DEFAULT_CREW: CrewMember[] = [
     { id: 'c1', name: 'القبطان صخر', role: 'قبطان البحار', power: 30, cost: 150, avatar: '👨‍✈️', hired: false },
@@ -752,7 +752,7 @@ export default function App() {
     lastTribeMonsterByTribeRef.current = {};
     lastGoldDonateByTribeRef.current = {};
     setLastGoldDonateByTribe({});
-    setBgTheme('classic');
+    setBgTheme(DEFAULT_BG_THEME);
     setProfileTheme('default');
     setUsername('');
     setAvatar('☠️');
@@ -1040,7 +1040,7 @@ export default function App() {
   const [payingItem, setPayingItem] = useState<any | null>(null);
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
   const [paymentStep, setPaymentStep] = useState<'details' | 'loading' | 'success'>('details');
-  const [bgTheme, setBgTheme] = useState<string>('classic');
+  const [bgTheme, setBgTheme] = useState<string>(DEFAULT_BG_THEME);
   const [profileTheme, setProfileTheme] = useState<string>('default');
 
   // --- Crew Services ---
@@ -5982,7 +5982,7 @@ export default function App() {
       const incomingBgTheme =
         data.bgTheme && VALID_BG_THEMES.includes(data.bgTheme)
           ? data.bgTheme
-          : (isInitial ? 'classic' : bgThemeRef.current);
+          : (isInitial ? DEFAULT_BG_THEME : bgThemeRef.current);
       const incomingDestroyed =
         typeof data.portDestroyed === 'boolean'
           ? data.portDestroyed
@@ -6213,7 +6213,7 @@ export default function App() {
     if (data.bgTheme && VALID_BG_THEMES.includes(data.bgTheme)) {
       setBgTheme(data.bgTheme);
     } else if (isInitial) {
-      setBgTheme('classic');
+      setBgTheme(DEFAULT_BG_THEME);
     }
 
     if (typeof data.profileTheme === 'string' && data.profileTheme) {
@@ -6585,7 +6585,7 @@ export default function App() {
             portDestroyed: false,
             activeAd: null,
             harborSign: null,
-            bgTheme: 'classic',
+            bgTheme: DEFAULT_BG_THEME,
             profileTheme: 'default',
             createdAt: nowIso,
             updatedAt: nowIso
@@ -16124,8 +16124,8 @@ export default function App() {
                             style={{
                               position: 'absolute',
                               top: '58%',
-                              left: '83%',
-                              width: 'calc(var(--ship-render-width) * 0.45)',
+                              left: '74%',
+                              width: 'calc(var(--ship-render-width) * 0.42)',
                               zIndex: 3,
                               pointerEvents: 'none',
                             }}
@@ -19762,7 +19762,7 @@ export default function App() {
             }}
           >
             {/* Real animated water background video - served from local offline cache Blob URL */}
-            {!inspectedPlayer.portDestroyed && (!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
+            {!inspectedPlayer.portDestroyed && inspectedPlayer.bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
               <video
                 src={bgVideoSrc}
                 playsInline
@@ -21559,7 +21559,7 @@ export default function App() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px', textAlign: 'right' }}>
                       {HARBOR_BACKGROUNDS.map((bg) => {
                         const isEquipped =
-                          bgTheme === bg.id || (!HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) && bg.id === 'classic');
+                          bgTheme === bg.id || (!HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) && bg.id === DEFAULT_BG_THEME);
                         return (
                           <button
                             key={bg.id}

@@ -295,7 +295,7 @@ export default function RegisterScreen({
             tribeId: '',
             tribeName: '',
             portDestroyed: false,
-            bgTheme: 'classic',
+            bgTheme: 'pirate_bay',
             profileTheme: 'default',
             createdAt: nowIso,
             updatedAt: nowIso,
