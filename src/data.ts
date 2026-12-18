@@ -1,3 +1,15 @@
+import { getLiveFishMarketQuote } from './utils/fishMarket';
+
+export {
+  getMarketWindowInfo,
+  getFishPriceBounds,
+  getLiveFishMarketQuote,
+  getAllMarketFishQuotes,
+  formatMarketPrice,
+  FISH_MARKET_SPECS,
+} from './utils/fishMarket';
+export type { FishMarketQuote, MarketWindowInfo, FishPriceBounds } from './utils/fishMarket';
+
 export interface ShopShipSpec {
   level: number;
   name: string;
@@ -1230,6 +1242,9 @@ export const FISH_REWARD_DATA: Record<string, FishRewardItem> = {
   'سلطعون': { fullName: 'سلطعون 🦀', valPerFish: 11, emoji: '🦀', image: '/fish/crab.png' },
   'السلطعون': { fullName: 'سلطعون 🦀', valPerFish: 11, emoji: '🦀', image: '/fish/crab.png' },
 
+  // المستوى 11-12
+  'أبو منشار': { fullName: 'أبو منشار 🦈', valPerFish: 12, emoji: '🦈', image: '/fish/shaeri.png' },
+  'ابو منشار': { fullName: 'أبو منشار 🦈', valPerFish: 12, emoji: '🦈', image: '/fish/shaeri.png' },
   // المستوى 12
   'سلمون بحري': { fullName: 'سلمون بحري 🐟', valPerFish: 13, emoji: '🐟', image: '/fish/sea_salmon.png' },
   'السلمون البحري': { fullName: 'سلمون بحري 🐟', valPerFish: 13, emoji: '🐟', image: '/fish/sea_salmon.png' },
@@ -1318,6 +1333,7 @@ export const FISH_REWARD_DATA: Record<string, FishRewardItem> = {
   // المستوى 30
   'تمساح البحر': { fullName: 'تمساح البحر 🐊', valPerFish: 30, emoji: '🐊', image: '/fish/sea_crocodile.png' },
   'تنين الأرض': { fullName: 'تنين الأرض 🦎', valPerFish: 31, emoji: '🦎', image: '/fish/land_dragon.png' },
+  'تنين البحر': { fullName: 'تنين البحر 🐉', valPerFish: 31, emoji: '🐉', image: '/fish/land_dragon.png' },
 
   // الغواصات (32-37)
   'سمكة الشيطان البحري': { fullName: 'سمكة الشيطان البحري 🦈', valPerFish: 32, emoji: '🦈', image: '/fish/sea_devil_ray.png' },
@@ -1410,7 +1426,7 @@ const LOW_LEVEL_SHARED_FISH: Record<string, { valPerFish: number; fullName: stri
   'دولفين': { fullName: 'دولفين (10 🪙) 🐬', valPerFish: 10, emoji: '🐬', image: '/fish/dolphinfish_9.png' },
 };
 
-export const getFishRewardForShip = (fishName: string, shipLevel?: number): FishRewardItem => {
+export const getFishRewardForShip = (fishName: string, shipLevel?: number, nowMs: number = Date.now()): FishRewardItem => {
   const trimmed = (fishName || '').trim();
   const noAl = trimmed.replace(/^ال/, '').trim();
   if (trimmed.includes('الوحش العملاق')) {
@@ -1419,19 +1435,28 @@ export const getFishRewardForShip = (fishName: string, shipLevel?: number): Fish
   if (typeof shipLevel === 'number' && shipLevel >= 32) {
     return rollSubmarineFishCatch(shipLevel);
   }
+  const liveQuote = getLiveFishMarketQuote(trimmed, shipLevel, nowMs);
   if (typeof shipLevel === 'number' && shipLevel >= 1 && shipLevel <= 10 && LOW_LEVEL_SHARED_FISH[noAl]) {
-    return LOW_LEVEL_SHARED_FISH[noAl];
+    return {
+      ...LOW_LEVEL_SHARED_FISH[noAl],
+      valPerFish: liveQuote.currentPrice,
+    };
   }
   const base = FISH_REWARD_DATA[trimmed] || FISH_REWARD_DATA[noAl] || FISH_REWARD_DATA[`ال${noAl}`];
-  if (base) return base;
+  if (base) {
+    return {
+      ...base,
+      valPerFish: liveQuote.isDynamicMarket ? liveQuote.currentPrice : base.valPerFish,
+    };
+  }
   return {
     fullName: `${trimmed || 'هامور'} 🐟`,
-    valPerFish: 1,
+    valPerFish: liveQuote.currentPrice || 1,
     emoji: '🐟',
   };
 };
 
-export const getFishUnitPrice = (fishName: string, shipLevel?: number): number => {
+export const getFishUnitPrice = (fishName: string, shipLevel?: number, nowMs: number = Date.now()): number => {
   const trimmed = (fishName || '').trim();
   if (trimmed.includes('الوحش العملاق')) {
     return FISH_REWARD_DATA['سمكة الوحش العملاق'].valPerFish;
@@ -1440,12 +1465,16 @@ export const getFishUnitPrice = (fishName: string, shipLevel?: number): number =
     const subInfo = getSubmarineFishInfo(shipLevel);
     if (subInfo) return subInfo.minPrice;
   }
+  const liveQuote = getLiveFishMarketQuote(trimmed, shipLevel, nowMs);
+  if (liveQuote.isDynamicMarket) {
+    return liveQuote.currentPrice;
+  }
   const noAl = trimmed.replace(/^ال/, '').trim();
   if (typeof shipLevel === 'number' && shipLevel >= 1 && shipLevel <= 10 && LOW_LEVEL_SHARED_FISH[noAl]) {
     return LOW_LEVEL_SHARED_FISH[noAl].valPerFish;
   }
   const base = FISH_REWARD_DATA[trimmed] || FISH_REWARD_DATA[noAl] || FISH_REWARD_DATA[`ال${noAl}`];
-  return base?.valPerFish ?? 1;
+  return base?.valPerFish ?? liveQuote.currentPrice ?? 1;
 };
 
 export const getFishImageUrl = (fishName?: string, shipLevel?: number): string | undefined => {

@@ -10277,7 +10277,7 @@ export default function App() {
       ? Math.max(0, Math.min(fullCapacity, Math.floor(fullCapacity * catchRatio)))
       : fullCapacity;
     const unitPrice = fishInfo.valPerFish;
-    const totalValue = totalAmount * unitPrice;
+    const totalValue = Math.round(totalAmount * unitPrice);
 
     let fullExpReward = Math.floor(5 + Math.random() * 5);
     if (isGuidedActive) {
@@ -10562,7 +10562,7 @@ export default function App() {
             setRewardFish({
               name: fishInfo.fullName,
               amount: acceptedAmount,
-              value: acceptedAmount * catchData.unitPrice,
+              value: Math.round(acceptedAmount * catchData.unitPrice),
               unitPrice: catchData.unitPrice,
               baseCapacity: catchData.baseCapacity,
               luckDoubled: isLuckActive,
@@ -23949,7 +23949,7 @@ export default function App() {
                       const fPrice = subFishInfo
                         ? subFishInfo.priceLabel
                         : `${unitP} ذهب`;
-                      const tripGold = unitP * effectiveCap;
+                      const tripGold = Math.round(unitP * effectiveCap);
                       return (
                         <div
                           key={idx}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { GOLD_COIN_ICON, WAREHOUSE_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, WEAPONS_DATA, CREW_SHOP_ITEMS, FLEET_POKEDEX_CATALOG, FleetPokedexFish } from '../data';
+import { GOLD_COIN_ICON, WAREHOUSE_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, WEAPONS_DATA, CREW_SHOP_ITEMS, FLEET_POKEDEX_CATALOG, FleetPokedexFish, getLiveFishMarketQuote, formatMarketPrice } from '../data';
 import { formatCrewRemainingTime, getCrewExpiryTimestamp, getCrewInventoryQty, isTimedCrewKey, normalizeTimedCrewKey } from '../utils/crewDuration';
 
 interface InventoryComponentProps {
@@ -108,11 +108,16 @@ export default function InventoryComponent({
   const [invCrewBuyMultipliers, setInvCrewBuyMultipliers] = useState<Record<string, number>>({});
   const [globalInvCrewMultiplier, setGlobalInvCrewMultiplier] = useState<number>(1);
 
-  // Pokedex / Discovery Log synced with Fleet Warehouse species and player catches
-  const pokedexData: PokedexFish[] = FLEET_POKEDEX_CATALOG.map((fish) => {
+  // Pokedex / Discovery Log synced with Fleet Warehouse species and live twice-daily market prices
+  const pokedexData: (PokedexFish & { minPrice: number; maxPrice: number; isDynamicMarket: boolean })[] = FLEET_POKEDEX_CATALOG.map((fish) => {
     const caughtCount = Math.max(0, Number(discoveredFish?.[fish.id]) || 0);
+    const quote = getLiveFishMarketQuote(fish.name, fish.minLevel);
     return {
       ...fish,
+      priceGold: quote.isDynamicMarket ? quote.currentPrice : fish.priceGold,
+      minPrice: quote.minPrice,
+      maxPrice: quote.maxPrice,
+      isDynamicMarket: quote.isDynamicMarket,
       caughtCount,
       isDiscovered: caughtCount > 0,
     };
@@ -121,7 +126,7 @@ export default function InventoryComponent({
   // Pokedex filter & search (only المكتشفة tab toggle + all by default)
   const [pokedexFilter, setPokedexFilter] = useState<'all' | 'discovered'>('all');
   const [pokedexSearch, setPokedexSearch] = useState('');
-  const [selectedFishModal, setSelectedFishModal] = useState<PokedexFish | null>(null);
+  const [selectedFishModal, setSelectedFishModal] = useState<(PokedexFish & { minPrice: number; maxPrice: number; isDynamicMarket: boolean }) | null>(null);
 
   const showToast = (_msg: string) => {
     setToastMessage(null);
@@ -2035,7 +2040,7 @@ export default function InventoryComponent({
                       }}
                     >
                       {isDisc
-                        ? `🪙 ${fish.priceGold.toLocaleString()} ذهب`
+                        ? `🪙 ${formatMarketPrice(fish.priceGold)} ذهب${fish.isDynamicMarket ? ` (${formatMarketPrice(fish.minPrice)}–${formatMarketPrice(fish.maxPrice)})` : ''}`
                         : '🔒 القيمة مجهولة'}
                     </div>
 
@@ -2208,10 +2213,15 @@ export default function InventoryComponent({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '15px', marginBottom: '20px' }}>
               <div style={{ background: '#0f172a', padding: '12px', borderRadius: '12px', border: '1.5px solid #334155' }}>
-                <span style={{ color: '#94a3b8', display: 'block', fontSize: '14px', marginBottom: '4px' }}>سعر القطعة</span>
+                <span style={{ color: '#94a3b8', display: 'block', fontSize: '14px', marginBottom: '4px' }}>سعر القطعة الحالي</span>
                 <strong style={{ color: selectedFishModal.isDiscovered ? '#fde047' : '#94a3b8', fontSize: '18px' }}>
-                  {selectedFishModal.isDiscovered ? `🪙 ${selectedFishModal.priceGold.toLocaleString()} ذهب` : '🔒 مجهول'}
+                  {selectedFishModal.isDiscovered ? `🪙 ${formatMarketPrice(selectedFishModal.priceGold)} ذهب` : '🔒 مجهول'}
                 </strong>
+                {selectedFishModal.isDiscovered && selectedFishModal.isDynamicMarket && (
+                  <div style={{ color: '#38bdf8', fontSize: '12px', fontWeight: 'bold', marginTop: '4px' }}>
+                    أقل: {formatMarketPrice(selectedFishModal.minPrice)} | أعلى: {formatMarketPrice(selectedFishModal.maxPrice)} (تحديث 8ص / 10م)
+                  </div>
+                )}
               </div>
               <div style={{ background: '#0f172a', padding: '12px', borderRadius: '12px', border: '1.5px solid #334155' }}>
                 <span style={{ color: '#94a3b8', display: 'block', fontSize: '14px', marginBottom: '4px' }}>الكمية المصطادة</span>
