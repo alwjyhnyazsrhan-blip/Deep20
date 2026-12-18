@@ -2892,16 +2892,17 @@ export default function PirateShop({
 
                 <div
                   style={{
-                    maxWidth: '520px',
+                    maxWidth: '900px',
+                    width: '100%',
                     margin: '0 auto',
-                    background: 'linear-gradient(180deg, rgba(124, 45, 18, 0.28) 0%, rgba(12, 24, 42, 0.95) 58%, rgba(6, 12, 24, 0.98) 100%)',
+                    background: 'linear-gradient(180deg, rgba(124, 45, 18, 0.28) 0%, rgba(12, 24, 42, 0.96) 58%, rgba(6, 12, 24, 0.99) 100%)',
                     backdropFilter: 'blur(10px)',
                     WebkitBackdropFilter: 'blur(10px)',
                     border: isFreezeActiveNow
                       ? '3px solid #38bdf8'
                       : '2.5px solid rgba(251, 146, 60, 0.85)',
-                    borderRadius: '20px',
-                    padding: '24px 20px',
+                    borderRadius: '24px',
+                    padding: '32px 30px',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -2916,14 +2917,14 @@ export default function PirateShop({
                   <div
                     style={{
                       position: 'absolute',
-                      top: '14px',
-                      left: '14px',
+                      top: '16px',
+                      left: '16px',
                       background: ownedFreezeQty > 0 ? '#16a34a' : 'rgba(15, 23, 42, 0.88)',
                       color: ownedFreezeQty > 0 ? '#ffffff' : '#fcd34d',
                       border: ownedFreezeQty > 0 ? '2px solid #4ade80' : '2px solid rgba(251, 191, 36, 0.6)',
                       borderRadius: '10px',
-                      padding: '4px 12px',
-                      fontSize: '15px',
+                      padding: '5px 14px',
+                      fontSize: '17px',
                       fontWeight: '900',
                     }}
                   >
@@ -2934,14 +2935,14 @@ export default function PirateShop({
                   <div
                     style={{
                       position: 'absolute',
-                      top: '14px',
-                      right: '14px',
+                      top: '16px',
+                      right: '16px',
                       background: 'rgba(14, 116, 144, 0.92)',
                       color: '#e0f2fe',
                       border: '2px solid #38bdf8',
                       borderRadius: '10px',
-                      padding: '4px 12px',
-                      fontSize: '14px',
+                      padding: '5px 14px',
+                      fontSize: '16px',
                       fontWeight: '900',
                     }}
                   >
@@ -2951,12 +2952,12 @@ export default function PirateShop({
                   {/* Attached Freeze Card Image */}
                   <div
                     style={{
-                      width: '148px',
-                      height: '148px',
-                      borderRadius: '26px',
+                      width: '160px',
+                      height: '160px',
+                      borderRadius: '28px',
                       overflow: 'hidden',
                       border: '3px solid #fef3c7',
-                      margin: '30px 0 16px 0',
+                      margin: '30px 0 18px 0',
                       boxShadow: '0 8px 26px rgba(194, 65, 12, 0.55)',
                       background: '#b54418',
                       flexShrink: 0,
@@ -2965,8 +2966,8 @@ export default function PirateShop({
                     <img
                       src={FISH_FREEZE_CARD_ICON}
                       alt="بطاقة التجميد"
-                      width={148}
-                      height={148}
+                      width={160}
+                      height={160}
                       loading="eager"
                       decoding="async"
                       style={{
@@ -2978,70 +2979,87 @@ export default function PirateShop({
                     />
                   </div>
 
-                  <div style={{ fontSize: '23px', fontWeight: '900', color: '#fef3c7', marginBottom: '8px' }}>
+                  <div style={{ fontSize: '30px', fontWeight: '900', color: '#fef3c7', marginBottom: '12px', textShadow: '0 2px 6px rgba(0,0,0,0.8)' }}>
                     بطاقة التجميد
                   </div>
+
+                  {/* Enlarged & High-Contrast Description */}
                   <div
                     style={{
-                      fontSize: '16px',
-                      color: '#e2e8f0',
-                      fontWeight: 'bold',
-                      lineHeight: '1.55',
-                      marginBottom: '14px',
-                      maxWidth: '400px',
+                      fontSize: '28px',
+                      color: '#ffffff',
+                      fontWeight: '800',
+                      lineHeight: '1.6',
+                      marginBottom: '24px',
+                      maxWidth: '800px',
+                      textShadow: '0 2px 6px rgba(0, 0, 0, 0.85)',
                     }}
                   >
                     تحفظ صلاحية جميع الأسماك في مخزن السمك وتوقف نقصانها (2% كل 5 دقائق) لمدة 24 ساعة كاملة.
                   </div>
 
+                  {/* Enlarged & High-Contrast Active Freeze Timer Bar */}
                   {isFreezeActiveNow && (
                     <div
                       style={{
                         width: '100%',
-                        background: 'rgba(14, 116, 144, 0.32)',
-                        border: '1.5px solid #38bdf8',
-                        borderRadius: '12px',
-                        padding: '8px 12px',
-                        marginBottom: '14px',
-                        color: '#bae6fd',
-                        fontSize: '15px',
+                        background: 'rgba(12, 74, 110, 0.78)',
+                        border: '3px solid #38bdf8',
+                        borderRadius: '18px',
+                        padding: '18px 22px',
+                        marginBottom: '24px',
+                        color: '#e0f2fe',
+                        fontSize: '27px',
                         fontWeight: '900',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '8px',
+                        flexWrap: 'wrap',
+                        gap: '14px',
+                        boxShadow: '0 0 24px rgba(56, 189, 248, 0.4), inset 0 1px 0 rgba(255,255,255,0.2)',
+                        textShadow: '0 2px 4px rgba(0, 0, 0, 0.75)',
                       }}
                     >
                       <span>❄️ التجميد مفعّل حالياً — المتبقي:</span>
-                      <span dir="ltr" style={{ fontFamily: 'monospace', color: '#fef08a', fontSize: '16px' }}>
+                      <span
+                        dir="ltr"
+                        style={{
+                          fontFamily: 'monospace',
+                          color: '#fef08a',
+                          fontSize: '33px',
+                          fontWeight: '900',
+                          letterSpacing: '0.5px',
+                          textShadow: '0 2px 6px rgba(0, 0, 0, 0.9)',
+                        }}
+                      >
                         {formatFishingCountdown(freezeMetrics.freezeRemainingMs)}
                       </span>
                     </div>
                   )}
 
-                  {/* Twin Purchase Buttons: 10M Gold OR 1,000 Gems */}
-                  <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  {/* Enlarged Twin Purchase Buttons: 10M Gold OR 1,000 Gems */}
+                  <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
                     <button
                       type="button"
                       onClick={() => buyFreezeWith('gold')}
                       style={{
                         width: '100%',
-                        background: 'linear-gradient(180deg, #fbbf24 0%, #d97706 100%)',
+                        background: 'linear-gradient(180deg, #fcd34d 0%, #f59e0b 55%, #d97706 100%)',
                         color: '#0f172a',
-                        border: '2px solid #fef08a',
-                        borderRadius: '14px',
-                        padding: '13px 10px',
-                        fontSize: '16px',
+                        border: '3px solid #fef9c3',
+                        borderRadius: '18px',
+                        padding: '24px 16px',
+                        fontSize: '28px',
                         fontWeight: '900',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '6px',
-                        boxShadow: '0 4px 16px rgba(245, 158, 11, 0.45)',
+                        gap: '12px',
+                        boxShadow: '0 6px 22px rgba(245, 158, 11, 0.52)',
                       }}
                     >
-                      <img src={GOLD_COIN_ICON} alt="" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
+                      <img src={GOLD_COIN_ICON} alt="" style={{ width: '38px', height: '38px', objectFit: 'contain' }} />
                       <span>10 مليون ذهب</span>
                     </button>
 
@@ -3050,22 +3068,23 @@ export default function PirateShop({
                       onClick={() => buyFreezeWith('gems')}
                       style={{
                         width: '100%',
-                        background: 'linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%)',
+                        background: 'linear-gradient(180deg, #38bdf8 0%, #0284c7 55%, #0369a1 100%)',
                         color: '#ffffff',
-                        border: '2px solid #bae6fd',
-                        borderRadius: '14px',
-                        padding: '13px 10px',
-                        fontSize: '16px',
+                        border: '3px solid #e0f2fe',
+                        borderRadius: '18px',
+                        padding: '24px 16px',
+                        fontSize: '28px',
                         fontWeight: '900',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '6px',
-                        boxShadow: '0 4px 16px rgba(14, 165, 233, 0.45)',
+                        gap: '12px',
+                        textShadow: '0 2px 4px rgba(0, 0, 0, 0.65)',
+                        boxShadow: '0 6px 22px rgba(14, 165, 233, 0.52)',
                       }}
                     >
-                      <img src={GEM_ICON} alt="" style={{ width: '20px', height: '20px', objectFit: 'contain' }} />
+                      <img src={GEM_ICON} alt="" style={{ width: '38px', height: '38px', objectFit: 'contain' }} />
                       <span>1,000 جوهرة</span>
                     </button>
                   </div>
@@ -3076,16 +3095,17 @@ export default function PirateShop({
                       onClick={onActivateFreezeCard}
                       style={{
                         width: '100%',
-                        marginTop: '12px',
+                        marginTop: '18px',
                         background: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
                         color: '#ffffff',
-                        border: '2px solid #86efac',
-                        borderRadius: '14px',
-                        padding: '12px 14px',
-                        fontSize: '16px',
+                        border: '3px solid #86efac',
+                        borderRadius: '18px',
+                        padding: '20px 18px',
+                        fontSize: '25px',
                         fontWeight: '900',
                         cursor: 'pointer',
-                        boxShadow: '0 4px 16px rgba(34, 197, 94, 0.4)',
+                        textShadow: '0 2px 4px rgba(0, 0, 0, 0.55)',
+                        boxShadow: '0 6px 22px rgba(34, 197, 94, 0.45)',
                       }}
                     >
                       {isFreezeActiveNow
