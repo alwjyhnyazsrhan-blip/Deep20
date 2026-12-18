@@ -3577,15 +3577,15 @@ export default function PirateShop({
             onClick={(e) => e.stopPropagation()}
             style={{
               background: 'linear-gradient(180deg, #0f172a 0%, #070d1a 100%)',
-              border: '3px solid #eab308',
-              borderRadius: '26px',
-              maxWidth: '880px',
+              border: '3.5px solid #facc15',
+              borderRadius: '28px',
+              maxWidth: '960px',
               width: '100%',
-              maxHeight: '92vh',
+              maxHeight: '94vh',
               overflowY: 'auto',
-              padding: '28px 30px',
+              padding: '32px 34px',
               color: '#fff',
-              boxShadow: '0 26px 65px rgba(0,0,0,0.95), 0 0 28px rgba(234, 179, 8, 0.2)',
+              boxShadow: '0 26px 65px rgba(0,0,0,0.95), 0 0 32px rgba(250, 204, 21, 0.25)',
               position: 'relative',
               fontFamily: 'Cairo, sans-serif',
             }}
@@ -3598,15 +3598,15 @@ export default function PirateShop({
                 aria-label="إغلاق"
                 style={{
                   position: 'absolute',
-                  top: '18px',
-                  left: '18px',
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '14px',
-                  background: 'rgba(30, 41, 59, 0.95)',
-                  border: '2px solid rgba(250, 204, 21, 0.65)',
+                  top: '20px',
+                  left: '20px',
+                  width: '56px',
+                  height: '56px',
+                  borderRadius: '16px',
+                  background: 'rgba(30, 41, 59, 0.98)',
+                  border: '2.5px solid rgba(250, 204, 21, 0.75)',
                   color: '#fde047',
-                  fontSize: '24px',
+                  fontSize: '28px',
                   fontWeight: '900',
                   cursor: 'pointer',
                   display: 'flex',
@@ -3621,31 +3621,31 @@ export default function PirateShop({
             {/* Package Summary Header */}
             <div
               style={{
-                background: 'rgba(30, 41, 59, 0.9)',
-                border: '2px solid rgba(250, 204, 21, 0.5)',
-                borderRadius: '18px',
-                padding: '20px 24px',
-                marginBottom: '20px',
-                paddingLeft: '78px',
+                background: 'rgba(30, 41, 59, 0.94)',
+                border: '2.5px solid rgba(250, 204, 21, 0.6)',
+                borderRadius: '20px',
+                padding: '22px 26px',
+                marginBottom: '22px',
+                paddingLeft: '88px',
               }}
             >
-              <div style={{ fontSize: '26px', fontWeight: '900', color: '#fde047', lineHeight: 1.35 }}>
+              <div style={{ fontSize: '31px', fontWeight: '900', color: '#fef08a', lineHeight: 1.35 }}>
                 {payingItem.title}
               </div>
-              <div style={{ fontSize: '19px', fontWeight: '700', color: '#e0f2fe', marginTop: '8px', lineHeight: 1.55 }}>
+              <div style={{ fontSize: '23px', fontWeight: '800', color: '#f0f9ff', marginTop: '10px', lineHeight: 1.6 }}>
                 {payingItem.id === CARGO_SHIPS_BUNDLE.id
                   ? `تشمل 3 سفن شحن + ${payingItem.givesGems.toLocaleString()} جوهرة 💎 وكامل الطواقم — تُضاف بعد التحقق واعتماد الطلب`
                   : `ستحصل على ${payingItem.givesGems.toLocaleString()} جوهرة 💎 بعد التحقق من التحويل واعتماد الطلب`}
               </div>
-              <strong style={{ color: '#34d399', display: 'block', marginTop: '10px', fontSize: '24px', fontWeight: '900' }}>
+              <strong style={{ color: '#4ade80', display: 'block', marginTop: '12px', fontSize: '29px', fontWeight: '900' }}>
                 المبلغ المطلوب تحويله: {payingItem.price} ر.س
               </strong>
             </div>
 
             {transferStep === 'error' && (
-              <div style={{ textAlign: 'center', padding: '16px 0' }}>
-                <span style={{ fontSize: '52px', display: 'block', marginBottom: '12px' }}>⚠️</span>
-                <p style={{ fontSize: '20px', fontWeight: '700', color: '#fecaca', lineHeight: 1.7, marginBottom: '22px' }}>
+              <div style={{ textAlign: 'center', padding: '20px 0' }}>
+                <span style={{ fontSize: '58px', display: 'block', marginBottom: '14px' }}>⚠️</span>
+                <p style={{ fontSize: '24px', fontWeight: '800', color: '#fecaca', lineHeight: 1.7, marginBottom: '24px' }}>
                   {transferError || 'تعذر متابعة الطلب.'}
                 </p>
                 <button
@@ -3656,10 +3656,10 @@ export default function PirateShop({
                     background: '#475569',
                     color: '#fff',
                     border: 'none',
-                    borderRadius: '14px',
-                    padding: '16px',
+                    borderRadius: '16px',
+                    padding: '18px',
                     fontWeight: '900',
-                    fontSize: '20px',
+                    fontSize: '24px',
                     cursor: 'pointer',
                     fontFamily: 'Cairo, sans-serif',
                   }}
@@ -3670,38 +3670,38 @@ export default function PirateShop({
             )}
 
             {(transferStep === 'form' || transferStep === 'submitting') && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
                 {/* Client Bank / Wallet Transfer Details Box */}
                 <div
                   style={{
-                    background: 'rgba(8, 22, 42, 0.95)',
-                    border: '2px solid rgba(56, 189, 248, 0.6)',
-                    borderRadius: '18px',
-                    padding: '20px',
+                    background: 'rgba(8, 22, 42, 0.97)',
+                    border: '2.5px solid rgba(56, 189, 248, 0.7)',
+                    borderRadius: '20px',
+                    padding: '22px 24px',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '12px',
+                    gap: '14px',
                   }}
                 >
-                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#7dd3fc', marginBottom: '2px' }}>
+                  <div style={{ fontSize: '27px', fontWeight: '900', color: '#7dd3fc', marginBottom: '4px' }}>
                     🏦 بيانات التحويل المباشر لحساب العميل
                   </div>
 
                   {transferConfigLoading && !transferConfig ? (
-                    <div style={{ fontSize: '18px', color: '#cbd5e1', fontWeight: '700' }}>⏳ جاري تحميل بيانات الحساب...</div>
+                    <div style={{ fontSize: '22px', color: '#e2e8f0', fontWeight: '800' }}>⏳ جاري تحميل بيانات الحساب...</div>
                   ) : transferConfigError && !transferConfig ? (
                     <div
                       style={{
-                        background: 'rgba(127, 29, 29, 0.5)',
+                        background: 'rgba(127, 29, 29, 0.55)',
                         border: '2px solid #f87171',
-                        borderRadius: '14px',
-                        padding: '14px 16px',
+                        borderRadius: '16px',
+                        padding: '16px 18px',
                         color: '#fecaca',
-                        fontSize: '18px',
-                        fontWeight: '700',
+                        fontSize: '21px',
+                        fontWeight: '800',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '12px',
+                        gap: '14px',
                       }}
                     >
                       <span>⚠️ {transferConfigError}</span>
@@ -3710,13 +3710,13 @@ export default function PirateShop({
                         onClick={() => void loadTransferConfig()}
                         style={{
                           alignSelf: 'flex-start',
-                          background: 'rgba(255,255,255,0.14)',
-                          border: '1.5px solid rgba(255,255,255,0.35)',
-                          borderRadius: '10px',
+                          background: 'rgba(255,255,255,0.16)',
+                          border: '2px solid rgba(255,255,255,0.45)',
+                          borderRadius: '12px',
                           color: '#fff',
-                          padding: '9px 18px',
-                          fontSize: '17px',
-                          fontWeight: '800',
+                          padding: '11px 22px',
+                          fontSize: '20px',
+                          fontWeight: '900',
                           cursor: 'pointer',
                           fontFamily: 'Cairo, sans-serif',
                         }}
@@ -3741,27 +3741,27 @@ export default function PirateShop({
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              gap: '12px',
-                              background: 'rgba(2, 6, 23, 0.78)',
-                              border: '1px solid rgba(56, 189, 248, 0.28)',
-                              borderRadius: '12px',
-                              padding: '12px 16px',
+                              gap: '14px',
+                              background: 'rgba(2, 6, 23, 0.85)',
+                              border: '1.5px solid rgba(56, 189, 248, 0.4)',
+                              borderRadius: '14px',
+                              padding: '14px 18px',
                               flexWrap: 'wrap',
                             }}
                           >
                             <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ fontSize: '16px', fontWeight: '700', color: '#cbd5e1', marginBottom: '2px' }}>
+                              <div style={{ fontSize: '20px', fontWeight: '800', color: '#e2e8f0', marginBottom: '4px' }}>
                                 {item.label}
                               </div>
                               <div
                                 style={{
-                                  fontSize: '21px',
+                                  fontSize: item.ltr ? '27px' : '26px',
                                   fontWeight: '900',
                                   color: '#ffffff',
                                   direction: item.ltr ? 'ltr' : 'rtl',
                                   textAlign: item.ltr ? 'left' : 'right',
                                   wordBreak: 'break-all',
-                                  letterSpacing: item.ltr ? '0.4px' : 'normal',
+                                  letterSpacing: item.ltr ? '0.6px' : 'normal',
                                 }}
                               >
                                 {item.value}
@@ -3774,13 +3774,13 @@ export default function PirateShop({
                                 style={{
                                   background:
                                     copiedField === item.key
-                                      ? 'rgba(16, 185, 129, 0.28)'
-                                      : 'rgba(56, 189, 248, 0.2)',
-                                  border: `1.5px solid ${copiedField === item.key ? '#34d399' : '#38bdf8'}`,
-                                  color: copiedField === item.key ? '#6ee7b7' : '#bae6fd',
-                                  borderRadius: '10px',
-                                  padding: '10px 18px',
-                                  fontSize: '17px',
+                                      ? 'rgba(16, 185, 129, 0.32)'
+                                      : 'rgba(56, 189, 248, 0.24)',
+                                  border: `2px solid ${copiedField === item.key ? '#34d399' : '#38bdf8'}`,
+                                  color: copiedField === item.key ? '#6ee7b7' : '#e0f2fe',
+                                  borderRadius: '12px',
+                                  padding: '12px 24px',
+                                  fontSize: '22px',
                                   fontWeight: '900',
                                   cursor: 'pointer',
                                   whiteSpace: 'nowrap',
@@ -3796,13 +3796,13 @@ export default function PirateShop({
                       {transferConfig?.instructions && (
                         <div
                           style={{
-                            fontSize: '18px',
-                            fontWeight: '700',
+                            fontSize: '22px',
+                            fontWeight: '800',
                             color: '#fef08a',
-                            background: 'rgba(245, 158, 11, 0.14)',
-                            border: '1.5px solid rgba(251, 191, 36, 0.45)',
-                            borderRadius: '12px',
-                            padding: '12px 16px',
+                            background: 'rgba(245, 158, 11, 0.16)',
+                            border: '2px solid rgba(251, 191, 36, 0.55)',
+                            borderRadius: '14px',
+                            padding: '16px 20px',
                             lineHeight: 1.65,
                           }}
                         >
@@ -3814,8 +3814,8 @@ export default function PirateShop({
                 </div>
 
                 {/* Transfer Submission Form */}
-                <form onSubmit={handleSubmitTransferOrder} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '19px', fontWeight: '900', color: '#f1f5f9' }}>
+                <form onSubmit={handleSubmitTransferOrder} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '24px', fontWeight: '900', color: '#ffffff' }}>
                     <span>رقم المرجع / العملية (اختياري)</span>
                     <input
                       type="text"
@@ -3826,12 +3826,12 @@ export default function PirateShop({
                       placeholder="مثال: TRF-98451230 (اختياري)"
                       style={{
                         width: '100%',
-                        padding: '14px 16px',
-                        borderRadius: '12px',
-                        border: '1.5px solid rgba(148, 163, 184, 0.5)',
-                        background: 'rgba(2, 6, 23, 0.94)',
+                        padding: '18px 20px',
+                        borderRadius: '14px',
+                        border: '2px solid rgba(148, 163, 184, 0.65)',
+                        background: 'rgba(15, 23, 42, 0.96)',
                         color: '#ffffff',
-                        fontSize: '20px',
+                        fontSize: '24px',
                         fontWeight: '800',
                         direction: 'ltr',
                         textAlign: 'left',
@@ -3841,7 +3841,7 @@ export default function PirateShop({
                     />
                   </label>
 
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '19px', fontWeight: '900', color: '#f1f5f9' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '24px', fontWeight: '900', color: '#ffffff' }}>
                     <span>اسم صاحب الحساب المحوّل منه (اختياري)</span>
                     <input
                       type="text"
@@ -3852,20 +3852,20 @@ export default function PirateShop({
                       placeholder="مثال: أحمد محمد"
                       style={{
                         width: '100%',
-                        padding: '14px 16px',
-                        borderRadius: '12px',
-                        border: '1.5px solid rgba(148, 163, 184, 0.5)',
-                        background: 'rgba(2, 6, 23, 0.94)',
+                        padding: '18px 20px',
+                        borderRadius: '14px',
+                        border: '2px solid rgba(148, 163, 184, 0.65)',
+                        background: 'rgba(15, 23, 42, 0.96)',
                         color: '#ffffff',
-                        fontSize: '20px',
-                        fontWeight: '700',
+                        fontSize: '24px',
+                        fontWeight: '800',
                         fontFamily: 'Cairo, sans-serif',
                         boxSizing: 'border-box',
                       }}
                     />
                   </label>
 
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '19px', fontWeight: '900', color: '#f1f5f9' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '24px', fontWeight: '900', color: '#ffffff' }}>
                     <span>ملاحظة أو إثبات التحويل (اختياري)</span>
                     <textarea
                       rows={2}
@@ -3876,13 +3876,13 @@ export default function PirateShop({
                       placeholder="مثال: تم التحويل من بنك الراجحي الساعة 8:30 مساءً أو رابط إيصال التحويل"
                       style={{
                         width: '100%',
-                        padding: '14px 16px',
-                        borderRadius: '12px',
-                        border: '1.5px solid rgba(148, 163, 184, 0.5)',
-                        background: 'rgba(2, 6, 23, 0.94)',
+                        padding: '18px 20px',
+                        borderRadius: '14px',
+                        border: '2px solid rgba(148, 163, 184, 0.65)',
+                        background: 'rgba(15, 23, 42, 0.96)',
                         color: '#ffffff',
-                        fontSize: '19px',
-                        fontWeight: '700',
+                        fontSize: '23px',
+                        fontWeight: '800',
                         fontFamily: 'Cairo, sans-serif',
                         boxSizing: 'border-box',
                         resize: 'vertical',
@@ -3891,8 +3891,8 @@ export default function PirateShop({
                   </label>
 
                   {/* Mandatory Receipt Image Upload Field */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <span style={{ fontSize: '19px', fontWeight: '900', color: '#f1f5f9' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <span style={{ fontSize: '24px', fontWeight: '900', color: '#ffffff' }}>
                       صورة إيصال التحويل * (مطلوب — بحد أقصى 4MB)
                     </span>
                     <input
@@ -3905,15 +3905,15 @@ export default function PirateShop({
                     />
                     <div
                       style={{
-                        background: 'rgba(2, 6, 23, 0.85)',
+                        background: 'rgba(15, 23, 42, 0.9)',
                         border: receiptDataUrl
-                          ? '2px solid rgba(52, 211, 153, 0.65)'
-                          : '2px dashed rgba(251, 191, 36, 0.65)',
-                        borderRadius: '14px',
-                        padding: '14px 16px',
+                          ? '2.5px solid rgba(52, 211, 153, 0.75)'
+                          : '2.5px dashed rgba(251, 191, 36, 0.75)',
+                        borderRadius: '16px',
+                        padding: '18px 20px',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '12px',
+                        gap: '14px',
                       }}
                     >
                       <div
@@ -3921,7 +3921,7 @@ export default function PirateShop({
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          gap: '10px',
+                          gap: '12px',
                           flexWrap: 'wrap',
                         }}
                       >
@@ -3930,12 +3930,12 @@ export default function PirateShop({
                           disabled={transferStep === 'submitting' || receiptReading}
                           onClick={() => receiptInputRef.current?.click()}
                           style={{
-                            background: 'rgba(56, 189, 248, 0.18)',
-                            border: '1.5px solid #38bdf8',
-                            color: '#bae6fd',
-                            borderRadius: '10px',
-                            padding: '10px 18px',
-                            fontSize: '18px',
+                            background: 'rgba(56, 189, 248, 0.24)',
+                            border: '2px solid #38bdf8',
+                            color: '#e0f2fe',
+                            borderRadius: '12px',
+                            padding: '14px 24px',
+                            fontSize: '22px',
                             fontWeight: '900',
                             cursor: 'pointer',
                             fontFamily: 'Cairo, sans-serif',
@@ -3949,8 +3949,8 @@ export default function PirateShop({
                         </button>
 
                         {receiptFileName ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '16px', color: '#6ee7b7', fontWeight: '800', direction: 'ltr' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '20px', color: '#6ee7b7', fontWeight: '900', direction: 'ltr' }}>
                               {receiptFileName} ({Math.max(1, Math.round(receiptFileSize / 1024))} KB)
                             </span>
                             <button
@@ -3958,13 +3958,13 @@ export default function PirateShop({
                               disabled={transferStep === 'submitting'}
                               onClick={clearReceiptSelection}
                               style={{
-                                background: 'rgba(239, 68, 68, 0.18)',
-                                border: '1px solid rgba(248, 113, 113, 0.6)',
-                                color: '#fca5a5',
-                                borderRadius: '8px',
-                                padding: '6px 12px',
-                                fontSize: '15px',
-                                fontWeight: '800',
+                                background: 'rgba(239, 68, 68, 0.22)',
+                                border: '1.5px solid rgba(248, 113, 113, 0.75)',
+                                color: '#fecaca',
+                                borderRadius: '10px',
+                                padding: '8px 16px',
+                                fontSize: '19px',
+                                fontWeight: '900',
                                 cursor: 'pointer',
                                 fontFamily: 'Cairo, sans-serif',
                               }}
@@ -3973,7 +3973,7 @@ export default function PirateShop({
                             </button>
                           </div>
                         ) : (
-                          <span style={{ fontSize: '16px', color: '#fde68a', fontWeight: '700' }}>
+                          <span style={{ fontSize: '20px', color: '#fef08a', fontWeight: '800' }}>
                             JPG / PNG / WEBP — مطلوب
                           </span>
                         )}
@@ -3982,10 +3982,10 @@ export default function PirateShop({
                       {receiptDataUrl && (
                         <div
                           style={{
-                            background: 'rgba(15, 23, 42, 0.85)',
-                            border: '1px solid rgba(148, 163, 184, 0.25)',
-                            borderRadius: '10px',
-                            padding: '8px',
+                            background: 'rgba(2, 6, 23, 0.9)',
+                            border: '1.5px solid rgba(148, 163, 184, 0.35)',
+                            borderRadius: '12px',
+                            padding: '10px',
                             display: 'flex',
                             justifyContent: 'center',
                           }}
@@ -3995,8 +3995,8 @@ export default function PirateShop({
                             alt="معاينة صورة إيصال التحويل"
                             style={{
                               maxWidth: '100%',
-                              maxHeight: '220px',
-                              borderRadius: '8px',
+                              maxHeight: '280px',
+                              borderRadius: '10px',
                               objectFit: 'contain',
                             }}
                           />
@@ -4008,13 +4008,13 @@ export default function PirateShop({
                   {transferError && (
                     <div
                       style={{
-                        background: 'rgba(127, 29, 29, 0.55)',
+                        background: 'rgba(127, 29, 29, 0.6)',
                         border: '2px solid #f87171',
-                        borderRadius: '12px',
-                        padding: '14px 16px',
+                        borderRadius: '14px',
+                        padding: '16px 20px',
                         color: '#fecaca',
-                        fontSize: '18px',
-                        fontWeight: '800',
+                        fontSize: '22px',
+                        fontWeight: '900',
                         lineHeight: 1.6,
                       }}
                     >
@@ -4024,20 +4024,20 @@ export default function PirateShop({
 
                   <div
                     style={{
-                      fontSize: '17px',
-                      fontWeight: '700',
-                      color: '#cbd5e1',
+                      fontSize: '21px',
+                      fontWeight: '800',
+                      color: '#f1f5f9',
                       lineHeight: 1.65,
-                      background: 'rgba(15, 23, 42, 0.85)',
-                      border: '1px solid rgba(148, 163, 184, 0.25)',
-                      borderRadius: '12px',
-                      padding: '12px 16px',
+                      background: 'rgba(15, 23, 42, 0.92)',
+                      border: '1.5px solid rgba(148, 163, 184, 0.35)',
+                      borderRadius: '14px',
+                      padding: '16px 20px',
                     }}
                   >
                     ⏳ عند الإرسال يُسجَّل الطلب بحالة <strong style={{ color: '#fde68a' }}>قيد المراجعة</strong> فقط، ولا تُضاف الجواهر أو السفن إلا بعد التحقق من التحويل واعتماد الطلب من الإدارة.
                   </div>
 
-                  <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>
+                  <div style={{ display: 'flex', gap: '14px', marginTop: '6px' }}>
                     <button
                       type="submit"
                       disabled={transferStep === 'submitting'}
@@ -4045,15 +4045,15 @@ export default function PirateShop({
                         flex: 1,
                         background: 'linear-gradient(180deg, #10b981 0%, #059669 100%)',
                         color: '#fff',
-                        border: '2px solid #6ee7b7',
-                        borderRadius: '14px',
-                        padding: '16px 20px',
+                        border: '2.5px solid #6ee7b7',
+                        borderRadius: '16px',
+                        padding: '20px 24px',
                         fontWeight: '900',
-                        fontSize: '22px',
+                        fontSize: '26px',
                         cursor: transferStep === 'submitting' ? 'wait' : 'pointer',
                         opacity: transferStep === 'submitting' ? 0.75 : 1,
                         fontFamily: 'Cairo, sans-serif',
-                        boxShadow: '0 6px 18px rgba(16, 185, 129, 0.35)',
+                        boxShadow: '0 6px 20px rgba(16, 185, 129, 0.4)',
                       }}
                     >
                       {transferStep === 'submitting'
@@ -4067,11 +4067,11 @@ export default function PirateShop({
                       style={{
                         background: '#334155',
                         color: '#fff',
-                        border: '1.5px solid rgba(148, 163, 184, 0.4)',
-                        borderRadius: '14px',
-                        padding: '16px 24px',
-                        fontWeight: '800',
-                        fontSize: '19px',
+                        border: '2px solid rgba(148, 163, 184, 0.5)',
+                        borderRadius: '16px',
+                        padding: '20px 30px',
+                        fontWeight: '900',
+                        fontSize: '23px',
                         cursor: 'pointer',
                         fontFamily: 'Cairo, sans-serif',
                       }}
@@ -4084,59 +4084,59 @@ export default function PirateShop({
             )}
 
             {transferStep === 'submitted' && submittedOrder && (
-              <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '16px', padding: '8px 0' }}>
-                <div style={{ fontSize: '54px' }}>⏳</div>
-                <strong style={{ fontSize: '25px', fontWeight: '900', color: '#fde047' }}>
+              <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '18px', padding: '12px 0' }}>
+                <div style={{ fontSize: '60px' }}>⏳</div>
+                <strong style={{ fontSize: '30px', fontWeight: '900', color: '#fef08a' }}>
                   تم استلام طلب التحويل — قيد المراجعة
                 </strong>
-                <p style={{ margin: 0, fontSize: '19px', fontWeight: '600', color: '#e2e8f0', lineHeight: 1.7 }}>
+                <p style={{ margin: 0, fontSize: '23px', fontWeight: '700', color: '#f1f5f9', lineHeight: 1.7 }}>
                   تم تسجيل طلبك بنجاح بحالة <strong style={{ color: '#fde68a' }}>قيد المراجعة (pending)</strong>. لم تُضف أي جواهر أو سفن بعد؛ ستتم الإضافة تلقائياً لحسابك فور مطابقة التحويل واعتماد الطلب من الإدارة.
                 </p>
 
                 <div
                   style={{
-                    background: 'rgba(15, 23, 42, 0.94)',
-                    border: '2px solid rgba(251, 191, 36, 0.55)',
-                    borderRadius: '16px',
-                    padding: '18px 20px',
+                    background: 'rgba(15, 23, 42, 0.96)',
+                    border: '2.5px solid rgba(251, 191, 36, 0.65)',
+                    borderRadius: '18px',
+                    padding: '22px 24px',
                     textAlign: 'right',
-                    fontSize: '19px',
+                    fontSize: '23px',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '10px',
+                    gap: '12px',
                   }}
                 >
                   <div>
-                    <span style={{ color: '#cbd5e1' }}>رقم الطلب: </span>
+                    <span style={{ color: '#e2e8f0' }}>رقم الطلب: </span>
                     <strong style={{ color: '#fff', direction: 'ltr', display: 'inline-block' }}>
                       {submittedOrder.id}
                     </strong>
                   </div>
                   <div>
-                    <span style={{ color: '#cbd5e1' }}>رقم المرجع: </span>
+                    <span style={{ color: '#e2e8f0' }}>رقم المرجع: </span>
                     <strong style={{ color: '#38bdf8', direction: 'ltr', display: 'inline-block' }}>
                       {submittedOrder.referenceNumber || 'غير مرفق (الاعتماد عبر الإيصال)'}
                     </strong>
                   </div>
                   <div>
-                    <span style={{ color: '#cbd5e1' }}>القيمة المعتمدة من الخادم: </span>
-                    <strong style={{ color: '#34d399' }}>
+                    <span style={{ color: '#e2e8f0' }}>القيمة المعتمدة من الخادم: </span>
+                    <strong style={{ color: '#4ade80' }}>
                       {submittedOrder.amountSar} ر.س ({submittedOrder.givesGems.toLocaleString()} 💎)
                     </strong>
                   </div>
                   <div>
-                    <span style={{ color: '#cbd5e1' }}>الحالة الحالية: </span>
+                    <span style={{ color: '#e2e8f0' }}>الحالة الحالية: </span>
                     <strong style={{ color: '#fde68a' }}>⏳ قيد المراجعة</strong>
                   </div>
                   {submittedOrder.receiptUrl && (
                     <div>
-                      <span style={{ color: '#cbd5e1' }}>إيصال التحويل: </span>
+                      <span style={{ color: '#e2e8f0' }}>إيصال التحويل: </span>
                       <strong style={{ color: '#6ee7b7' }}>🧾 تم إرفاق صورة الإيصال بنجاح</strong>
                     </div>
                   )}
                 </div>
 
-                <div style={{ display: 'flex', gap: '12px', marginTop: '6px' }}>
+                <div style={{ display: 'flex', gap: '14px', marginTop: '8px' }}>
                   <button
                     type="button"
                     onClick={() => {
@@ -4147,11 +4147,11 @@ export default function PirateShop({
                       flex: 1,
                       background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
                       color: '#fff',
-                      border: '2px solid #38bdf8',
-                      borderRadius: '14px',
-                      padding: '15px',
+                      border: '2.5px solid #38bdf8',
+                      borderRadius: '16px',
+                      padding: '18px',
                       fontWeight: '900',
-                      fontSize: '20px',
+                      fontSize: '24px',
                       cursor: 'pointer',
                       fontFamily: 'Cairo, sans-serif',
                     }}
@@ -4164,11 +4164,11 @@ export default function PirateShop({
                     style={{
                       background: '#334155',
                       color: '#fff',
-                      border: '1.5px solid rgba(148, 163, 184, 0.4)',
-                      borderRadius: '14px',
-                      padding: '15px 24px',
-                      fontWeight: '800',
-                      fontSize: '19px',
+                      border: '2px solid rgba(148, 163, 184, 0.5)',
+                      borderRadius: '16px',
+                      padding: '18px 30px',
+                      fontWeight: '900',
+                      fontSize: '23px',
                       cursor: 'pointer',
                       fontFamily: 'Cairo, sans-serif',
                     }}
