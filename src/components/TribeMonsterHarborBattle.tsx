@@ -157,7 +157,8 @@ export const TRIBE_MONSTER_HARBOR_BG_SRC = '/assets/aistudio/IMG-20261205-WA0017
 const TRIBE_MONSTER_SPRITE_SRC = '/assets/aistudio/IMG-20261205-WA0016_a3267eb3.jpg';
 
 export const TRIBE_MONSTER_SOLO_MAX_HP = 1_100_000;
-export const TRIBE_MONSTER_SOLO_STRIKE_DAMAGE = 5_000;
+export const TRIBE_MONSTER_SOLO_STRIKE_DAMAGE = 1_000;
+export const TRIBE_MONSTER_HITS_PER_COUNTERATTACK = 2;
 
 export const TRIBE_MONSTER_SOLO_REWARDS = [
   { key: 'atomicBomb', label: 'قنبلة الموت الأسود', qty: 2, icon: WEAPON_ATOMIC_BOMB_ICON, accent: '#f87171' },
@@ -299,6 +300,7 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
   const [monsterHitPopups, setMonsterHitPopups] = useState<MonsterHitPopup[]>([]);
   const [weaponEffects, setWeaponEffects] = useState<MonsterWeaponVisualEffect[]>([]);
   const [playerAttackCount, setPlayerAttackCount] = useState<number>(0);
+  const [hitsUntilCounter, setHitsUntilCounter] = useState<number>(TRIBE_MONSTER_HITS_PER_COUNTERATTACK);
   const [sessionTribePoints, setSessionTribePoints] = useState<number>(0);
   const [victoryPlayerPoints, setVictoryPlayerPoints] = useState<number>(TRIBE_MONSTER_SOLO_PLAYER_POINTS);
 
@@ -322,6 +324,13 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
   const battleOutcomeRef = useRef<'active' | 'victory' | 'defeat'>('active');
   const monsterPosRef = useRef<{ x: number; y: number }>({ x: 74, y: 60 });
   const playerAttackCountRef = useRef<number>(0);
+  const hitsSinceMonsterAttackRef = useRef<number>(0);
+  const pendingMonsterStrikesRef = useRef<number>(0);
+  const isMonsterStrikingRef = useRef<boolean>(false);
+  const isOpenRef = useRef<boolean>(isOpen);
+  isOpenRef.current = isOpen;
+  const isRepairModalOpenRef = useRef<boolean>(isRepairModalOpen);
+  isRepairModalOpenRef.current = isRepairModalOpen;
   const initialRoundWeaponPtsRef = useRef<number>(0);
   const sessionWeaponPointsRef = useRef<number>(0);
   const attackLockRef = useRef<number>(0);
@@ -391,6 +400,10 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
       setShowAttackLogDropdown(false);
       setPlayerAttackCount(0);
       playerAttackCountRef.current = 0;
+      hitsSinceMonsterAttackRef.current = 0;
+      pendingMonsterStrikesRef.current = 0;
+      isMonsterStrikingRef.current = false;
+      setHitsUntilCounter(TRIBE_MONSTER_HITS_PER_COUNTERATTACK);
       initialRoundWeaponPtsRef.current = 0;
       sessionWeaponPointsRef.current = 0;
       return;
@@ -429,6 +442,10 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
       setWeaponEffects([]);
       setPlayerAttackCount(0);
       playerAttackCountRef.current = 0;
+      hitsSinceMonsterAttackRef.current = 0;
+      pendingMonsterStrikesRef.current = 0;
+      isMonsterStrikingRef.current = false;
+      setHitsUntilCounter(TRIBE_MONSTER_HITS_PER_COUNTERATTACK);
       const myUidAtOpen = (currentUserIdRef.current || '').trim();
       initialRoundWeaponPtsRef.current = myUidAtOpen
         ? Math.max(0, Number(activeShared?.currentRoundWeaponPoints?.[myUidAtOpen] || 0))
@@ -555,157 +572,194 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
       setMonsterAction('idle');
       playerAttackCountRef.current = 0;
       setPlayerAttackCount(0);
+      hitsSinceMonsterAttackRef.current = 0;
+      pendingMonsterStrikesRef.current = 0;
+      isMonsterStrikingRef.current = false;
+      setHitsUntilCounter(TRIBE_MONSTER_HITS_PER_COUNTERATTACK);
     }
   }, [isOpen, battleOutcome, selectedShip, shipCurHeart]);
 
-  // Monster counterattack loop: starts after player ship arrives and lands at least 1 attack
-  // Full living cycle: coil back & raise claws -> pounce across water onto the ship -> dual claw slash -> spring back!
-  const hasAttackedMonsterOnce = playerAttackCount >= 1;
-  useEffect(() => {
-    if (!isOpen || !shipArrived || battleOutcome !== 'active' || !hasAttackedMonsterOnce || isRepairModalOpen) return;
+  // Monster counterattack system: triggers exactly 1 strike after every 2 hits received from the player
+  const triggerNextMonsterCounterattack = useCallback(() => {
+    if (
+      isMonsterStrikingRef.current ||
+      pendingMonsterStrikesRef.current <= 0 ||
+      !isOpenRef.current ||
+      battleOutcomeRef.current !== 'active' ||
+      monsterHpRef.current <= 0 ||
+      isRepairModalOpenRef.current
+    ) {
+      return;
+    }
 
-    let cancelled = false;
-    let cycleTimer: number | null = null;
-
-    const runMonsterStrikeCycle = () => {
-      if (cancelled || battleOutcomeRef.current !== 'active' || monsterHpRef.current <= 0) return;
-
-      const liveShips = shipsRef.current || [];
-      const targetIdx = liveShips.findIndex(
-        (s: any) => s?.exists !== false && s?.id === selectedShipIdRef.current
-      );
-      if (targetIdx < 0) {
-        battleOutcomeRef.current = 'defeat';
-        setBattleOutcome('defeat');
-        setMonsterAction('idle');
-        playWaterPlungeSound();
-        setShowOutcomeModal(true);
-        return;
-      }
-
-      const normTarget = normalizeShipEnergyToCargo(liveShips[targetIdx], false);
-      const maxH = getShipMaxHeart(normTarget);
-      const curH = typeof normTarget.heart === 'number' ? Math.min(normTarget.heart, maxH) : maxH;
-      if (curH <= 0) {
-        battleOutcomeRef.current = 'defeat';
-        setBattleOutcome('defeat');
-        setMonsterAction('idle');
-        playWaterPlungeSound();
-        setShowOutcomeModal(true);
-        return;
-      }
-
-      // Phase 1: Stalk/creep slightly forward & coil back with raised arms and glowing claws
-      setMonsterFacing(-1);
-      setMonsterAction('windup');
-      const coilX = 66;
-      const coilY = 59;
-      monsterPosRef.current = { x: coilX, y: coilY };
-      setMonsterPos({ x: coilX, y: coilY });
+    const liveShips = shipsRef.current || [];
+    const targetIdx = liveShips.findIndex(
+      (s: any) => s?.exists !== false && s?.id === selectedShipIdRef.current
+    );
+    if (targetIdx < 0) {
+      pendingMonsterStrikesRef.current = 0;
+      battleOutcomeRef.current = 'defeat';
+      setBattleOutcome('defeat');
+      setMonsterAction('idle');
       playWaterPlungeSound();
+      setShowOutcomeModal(true);
+      return;
+    }
 
-      cycleTimer = window.setTimeout(() => {
-        if (cancelled || battleOutcomeRef.current !== 'active' || monsterHpRef.current <= 0) return;
+    const normTarget = normalizeShipEnergyToCargo(liveShips[targetIdx], false);
+    const maxH = getShipMaxHeart(normTarget);
+    const curH = typeof normTarget.heart === 'number' ? Math.min(normTarget.heart, maxH) : maxH;
+    if (curH <= 0) {
+      pendingMonsterStrikesRef.current = 0;
+      battleOutcomeRef.current = 'defeat';
+      setBattleOutcome('defeat');
+      setMonsterAction('idle');
+      playWaterPlungeSound();
+      setShowOutcomeModal(true);
+      return;
+    }
 
-        // Phase 2: Surge & pounce right onto the ship with lunging claws!
-        const pounceX = 35;
-        const pounceY = 65;
-        monsterPosRef.current = { x: pounceX, y: pounceY };
-        setMonsterPos({ x: pounceX, y: pounceY });
-        setMonsterFacing(-1);
-        setMonsterAction('strike');
+    isMonsterStrikingRef.current = true;
+    pendingMonsterStrikesRef.current = Math.max(0, pendingMonsterStrikesRef.current - 1);
 
-        cycleTimer = window.setTimeout(() => {
-          if (cancelled || battleOutcomeRef.current !== 'active' || monsterHpRef.current <= 0) return;
+    // Phase 1: Stalk/creep forward & coil back with raised arms and glowing claws
+    setMonsterFacing(-1);
+    setMonsterAction('windup');
+    const coilX = 66;
+    const coilY = 59;
+    monsterPosRef.current = { x: coilX, y: coilY };
+    setMonsterPos({ x: coilX, y: coilY });
+    playWaterPlungeSound();
 
-          const latestShips = shipsRef.current || [];
-          const idx = latestShips.findIndex(
-            (s: any) => s?.exists !== false && s?.id === selectedShipIdRef.current
-          );
-          if (idx < 0) return;
+    scheduleTimer(() => {
+      if (!isOpenRef.current || battleOutcomeRef.current !== 'active' || monsterHpRef.current <= 0 || isRepairModalOpenRef.current) {
+        isMonsterStrikingRef.current = false;
+        return;
+      }
 
-          const latestNorm = normalizeShipEnergyToCargo(latestShips[idx], false);
-          const latestMaxH = getShipMaxHeart(latestNorm);
-          const latestCurH =
-            typeof latestNorm.heart === 'number' ? Math.min(latestNorm.heart, latestMaxH) : latestMaxH;
+      // Phase 2: Surge & pounce right onto the ship with lunging claws
+      const pounceX = 35;
+      const pounceY = 65;
+      monsterPosRef.current = { x: pounceX, y: pounceY };
+      setMonsterPos({ x: pounceX, y: pounceY });
+      setMonsterFacing(-1);
+      setMonsterAction('strike');
 
-          const strikeDamage = TRIBE_MONSTER_SOLO_STRIKE_DAMAGE; // 5,000 damage
-          const newHeart = Math.max(0, latestCurH - strikeDamage);
-          const destroyed = newHeart <= 0;
+      scheduleTimer(() => {
+        if (!isOpenRef.current || battleOutcomeRef.current !== 'active' || monsterHpRef.current <= 0 || isRepairModalOpenRef.current) {
+          isMonsterStrikingRef.current = false;
+          return;
+        }
 
-          const updatedShips = latestShips.map((s: any, i: number) => {
-            const norm = normalizeShipEnergyToCargo(s, false);
-            const mH = getShipMaxHeart(norm);
-            if (i === idx) {
-              return {
-                ...norm,
-                maxHeart: mH,
-                heart: newHeart,
-                energySyncedToCargo: true,
-                ...(destroyed ? { moving: false, status: 'docked' } : {}),
-              };
-            }
-            return norm;
-          });
+        const latestShips = shipsRef.current || [];
+        const idx = latestShips.findIndex(
+          (s: any) => s?.exists !== false && s?.id === selectedShipIdRef.current
+        );
+        if (idx < 0) {
+          isMonsterStrikingRef.current = false;
+          return;
+        }
 
-          shipsRef.current = updatedShips;
-          setShips(updatedShips);
-          onShipDamagedRef.current?.(selectedShipIdRef.current, strikeDamage, updatedShips);
+        const latestNorm = normalizeShipEnergyToCargo(latestShips[idx], false);
+        const latestMaxH = getShipMaxHeart(latestNorm);
+        const latestCurH =
+          typeof latestNorm.heart === 'number' ? Math.min(latestNorm.heart, latestMaxH) : latestMaxH;
 
-          setIsShipShaking(true);
-          setShipStrikeVisual({
-            id: Date.now(),
-            damage: strikeDamage,
-            shipDestroyed: destroyed,
-          });
-          playMediumRocketExplosionSound();
+        const strikeDamage = TRIBE_MONSTER_SOLO_STRIKE_DAMAGE; // 1,000 damage
+        const newHeart = Math.max(0, latestCurH - strikeDamage);
+        const destroyed = newHeart <= 0;
 
+        const updatedShips = latestShips.map((s: any, i: number) => {
+          const norm = normalizeShipEnergyToCargo(s, false);
+          const mH = getShipMaxHeart(norm);
+          if (i === idx) {
+            return {
+              ...norm,
+              maxHeart: mH,
+              heart: newHeart,
+              energySyncedToCargo: true,
+              ...(destroyed ? { moving: false, status: 'docked' } : {}),
+            };
+          }
+          return norm;
+        });
+
+        shipsRef.current = updatedShips;
+        setShips(updatedShips);
+        onShipDamagedRef.current?.(selectedShipIdRef.current, strikeDamage, updatedShips);
+
+        setIsShipShaking(true);
+        setShipStrikeVisual({
+          id: Date.now(),
+          damage: strikeDamage,
+          shipDestroyed: destroyed,
+        });
+        playMediumRocketExplosionSound();
+
+        scheduleTimer(() => {
+          setIsShipShaking(false);
+        }, 420);
+
+        scheduleTimer(() => {
+          setShipStrikeVisual(null);
+        }, 1350);
+
+        if (destroyed) {
+          pendingMonsterStrikesRef.current = 0;
+          hitsSinceMonsterAttackRef.current = 0;
+          setHitsUntilCounter(TRIBE_MONSTER_HITS_PER_COUNTERATTACK);
+          isMonsterStrikingRef.current = false;
+          battleOutcomeRef.current = 'defeat';
+          setBattleOutcome('defeat');
+          setMonsterAction('idle');
+          monsterPosRef.current = { x: 64, y: 60 };
+          setMonsterPos({ x: 64, y: 60 });
+          playWaterPlungeSound();
           scheduleTimer(() => {
-            if (!cancelled) setIsShipShaking(false);
-          }, 420);
+            setShowOutcomeModal(true);
+          }, 950);
+          return;
+        }
 
-          scheduleTimer(() => {
-            if (!cancelled) setShipStrikeVisual(null);
-          }, 1350);
+        // Spring back into water stance after the single counterattack
+        scheduleTimer(() => {
+          if (isOpenRef.current && battleOutcomeRef.current === 'active' && monsterHpRef.current > 0) {
+            setMonsterAction('recoil');
+            monsterPosRef.current = { x: 68, y: 60 };
+            setMonsterPos({ x: 68, y: 60 });
+          }
+        }, 220);
 
-          if (destroyed) {
-            battleOutcomeRef.current = 'defeat';
-            setBattleOutcome('defeat');
-            setMonsterAction('idle');
-            monsterPosRef.current = { x: 64, y: 60 };
-            setMonsterPos({ x: 64, y: 60 });
-            playWaterPlungeSound();
-            scheduleTimer(() => {
-              if (!cancelled) setShowOutcomeModal(true);
-            }, 950);
+        // Return to idle stance (or execute the next queued strike if the player landed 2 more hits meanwhile)
+        scheduleTimer(() => {
+          isMonsterStrikingRef.current = false;
+          if (!isOpenRef.current || battleOutcomeRef.current !== 'active' || monsterHpRef.current <= 0) {
             return;
           }
+          if (pendingMonsterStrikesRef.current > 0 && !isRepairModalOpenRef.current) {
+            triggerNextMonsterCounterattack();
+          } else {
+            setMonsterAction('idle');
+            monsterPosRef.current = { x: 74, y: 60 };
+            setMonsterPos({ x: 74, y: 60 });
+          }
+        }, 620);
+      }, 220);
+    }, 250);
+  }, [shipsRef, setShips, scheduleTimer]);
 
-          // Spring back into water stance during the 1-second pause between strikes
-          scheduleTimer(() => {
-            if (!cancelled && battleOutcomeRef.current === 'active' && monsterHpRef.current > 0) {
-              setMonsterAction('recoil');
-              monsterPosRef.current = { x: 68, y: 60 };
-              setMonsterPos({ x: 68, y: 60 });
-            }
-          }, 220);
-
-          // Wait 1.5 seconds (1500ms) before starting the next strike cycle
-          cycleTimer = window.setTimeout(() => {
-            if (cancelled || battleOutcomeRef.current !== 'active' || monsterHpRef.current <= 0) return;
-            runMonsterStrikeCycle();
-          }, 1500);
-        }, 220);
-      }, 250);
-    };
-
-    cycleTimer = window.setTimeout(runMonsterStrikeCycle, 250);
-
-    return () => {
-      cancelled = true;
-      if (cycleTimer !== null) window.clearTimeout(cycleTimer);
-    };
-  }, [isOpen, shipArrived, battleOutcome, hasAttackedMonsterOnce, isRepairModalOpen, shipsRef, setShips, scheduleTimer]);
+  // If the repair modal closes while a counterattack was queued, resume it safely
+  useEffect(() => {
+    if (
+      isOpen &&
+      !isRepairModalOpen &&
+      battleOutcome === 'active' &&
+      pendingMonsterStrikesRef.current > 0 &&
+      !isMonsterStrikingRef.current
+    ) {
+      triggerNextMonsterCounterattack();
+    }
+  }, [isOpen, isRepairModalOpen, battleOutcome, triggerNextMonsterCounterattack]);
 
   const applyWeaponDamageToMonster = useCallback(
     (weapon: MonsterWeaponOption) => {
@@ -760,6 +814,9 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
       }
 
       if (isKill) {
+        pendingMonsterStrikesRef.current = 0;
+        hitsSinceMonsterAttackRef.current = 0;
+        setHitsUntilCounter(TRIBE_MONSTER_HITS_PER_COUNTERATTACK);
         const existingRoundAttackers = Array.isArray(sharedMonsterRef.current?.currentRoundAttackerIds)
           ? sharedMonsterRef.current!.currentRoundAttackerIds!
           : [];
@@ -791,9 +848,23 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
         scheduleTimer(() => {
           setShowOutcomeModal(true);
         }, 1050);
+      } else {
+        // Trigger 1 monster counterattack after every 2 hits it receives
+        const nextHitsSinceAttack = hitsSinceMonsterAttackRef.current + 1;
+        if (nextHitsSinceAttack >= TRIBE_MONSTER_HITS_PER_COUNTERATTACK) {
+          hitsSinceMonsterAttackRef.current = 0;
+          setHitsUntilCounter(TRIBE_MONSTER_HITS_PER_COUNTERATTACK);
+          pendingMonsterStrikesRef.current += 1;
+          scheduleTimer(() => {
+            triggerNextMonsterCounterattack();
+          }, 180);
+        } else {
+          hitsSinceMonsterAttackRef.current = nextHitsSinceAttack;
+          setHitsUntilCounter(TRIBE_MONSTER_HITS_PER_COUNTERATTACK - nextHitsSinceAttack);
+        }
       }
     },
-    [scheduleTimer]
+    [scheduleTimer, triggerNextMonsterCounterattack]
   );
 
   const handleFireWeapon = useCallback(
@@ -2024,7 +2095,7 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
                     ? `⛵ تتحرك سفينتك [${selectedShip?.name || 'السفينة'}] الآن إلى ميناء وحش القبيلة...`
                     : shipStrikeVisual
                     ? `🔱 يضرب وحش القبيلة سفينتك بضرر (-${TRIBE_MONSTER_SOLO_STRIKE_DAMAGE.toLocaleString('en-US')})!`
-                    : `⚔️ ضرر وحش القبيلة: ${TRIBE_MONSTER_SOLO_STRIKE_DAMAGE.toLocaleString('en-US')} • اقصفه بالأسلحة من الأسفل!`}
+                    : `⚔️ ضرر وحش القبيلة: ${TRIBE_MONSTER_SOLO_STRIKE_DAMAGE.toLocaleString('en-US')} • يهاجم بعد كل ضربتين (المتبقي: ${hitsUntilCounter})`}
                 </div>
               </div>
             </div>

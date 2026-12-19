@@ -4349,7 +4349,7 @@ export default function TribeView({
                           وحش القبيلة
                         </div>
                         <div style={{ fontSize: '24px', fontWeight: '800', color: '#bae6fd', marginTop: '4px' }}>
-                          وحش المستوى {currentTribeMonster.level} • هُزم {currentTribeMonster.defeatsCount} مرات • ضرر هجومه 5,000
+                          وحش المستوى {currentTribeMonster.level} • هُزم {currentTribeMonster.defeatsCount} مرات • ضرر هجومه 1,000 (يهاجم بعد كل ضربتين)
                         </div>
                         <div style={{ fontSize: '20px', fontWeight: '800', color: '#fde047', marginTop: '4px' }}>
                           ⛵ يمكن لكل عضو إرسال سفينة واحدة لمهاجمة وحش القبيلة في ميناء الوحش
@@ -4640,7 +4640,7 @@ export default function TribeView({
                       </div>
 
                       <div style={{ fontSize: '20px', fontWeight: '800', color: '#bae6fd' }}>
-                        ستتحرك السفينة المختارة وحدها إلى ميناء وحش القبيلة (ضرر الوحش: 5,000 لكل ضربة).
+                        ستتحرك السفينة المختارة وحدها إلى ميناء وحش القبيلة (ضرر الوحش: 1,000 بعد كل ضربتين).
                       </div>
 
                       {lockedRoundShipId && (
