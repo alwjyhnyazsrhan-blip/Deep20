@@ -8,7 +8,9 @@ import {
   getFishHouseSkipGemCost,
   getLiveFishMarketQuote,
   getMarketWindowInfo,
+  getSubmarineMarketWindowInfo,
   getAllMarketFishQuotes,
+  getSubmarineMarketFishQuotes,
   formatMarketPrice,
   getFishUnitPrice,
   FISH_FREEZE_CARD_ICON,
@@ -219,6 +221,8 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
   const marketWindow = useMemo(() => getMarketWindowInfo(timerNow, 6), [timerNow]);
   const marketWindowKey = marketWindow.windowKey;
+  const submarineWindow = useMemo(() => getSubmarineMarketWindowInfo(timerNow, 6), [timerNow]);
+  const submarineWindowKey = submarineWindow.windowKey;
 
   const [receiptData, setReceiptData] = useState<FishSaleReceiptData | null>(null);
 
@@ -287,7 +291,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
   const selectedQuote = useMemo(() => {
     if (!selectedFish) return null;
     return getLiveFishMarketQuote(selectedFish, undefined, timerNow, 15);
-  }, [selectedFish, marketWindowKey]);
+  }, [selectedFish, marketWindowKey, submarineWindowKey]);
 
   const allMarketQuotes = useMemo(() => {
     if (!showMarketBoard) return [];
@@ -300,6 +304,19 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
         (item.shipLevelHint !== undefined && String(item.shipLevelHint).includes(q))
     );
   }, [showMarketBoard, marketWindowKey, marketSearch]);
+
+  const submarineMarketQuotes = useMemo(() => {
+    if (!showMarketBoard) return [];
+    const list = getSubmarineMarketFishQuotes(timerNow);
+    const q = marketSearch.trim();
+    if (!q) return list;
+    return list.filter(
+      (item) =>
+        item.name.includes(q) ||
+        item.tierLabel.includes(q) ||
+        (item.shipLevelHint !== undefined && String(item.shipLevelHint).includes(q))
+    );
+  }, [showMarketBoard, submarineWindowKey, marketSearch]);
 
   // Handle clicking on a fish card to open Market Detail view
   const handleSelectFish = (fishName: string) => {
@@ -321,7 +338,10 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     );
 
     const isHighQuality = freshnessPct >= 95;
-    const isLowPrice = quote.isDynamicMarket && !quote.isPeak && !marketWindow.isSurgeActive;
+    const isSurgeNow = quote.isSubmarineMarket
+      ? submarineWindow.isSurgeActive
+      : marketWindow.isSurgeActive;
+    const isLowPrice = quote.isDynamicMarket && !quote.isPeak && !isSurgeNow;
     const outcome: 'win' | 'lose' = isHighQuality && !isLowPrice ? 'win' : 'lose';
 
     let stars = 1;
@@ -331,6 +351,8 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
       stars = 5;
       marketNote = !quote.isDynamicMarket
         ? `لقد قمت بصفقة رائعة! جودة ${freshnessPct}% وبالسعر الكامل (${formatMarketPrice(currentPricePerUnit)} 🪙).`
+        : quote.isSubmarineMarket
+        ? `لقد قمت بصفقة رائعة! جودة ${freshnessPct}% وأعلى سعر لسمك الغواصات (${formatMarketPrice(currentPricePerUnit)} 🪙) خلال ساعة الخميس.`
         : `لقد قمت بصفقة رائعة! جودة ${freshnessPct}% وأعلى سعر (${formatMarketPrice(currentPricePerUnit)} 🪙) خلال ساعة الذروة.`;
     } else if (isLowPrice && !isHighQuality) {
       stars = 1;
@@ -340,7 +362,9 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
       marketNote = `سمكك منخفض الصلاحية أو فاسد (${freshnessPct}%، خصم ${freshnessPenalty.toLocaleString()} 🪙) — فعّل بطاقة التجميد للحفاظ على جودة 95–100%!`;
     } else {
       stars = 1;
-      marketNote = `لقد بعت بأقل سعر (${formatMarketPrice(currentPricePerUnit)} 🪙)! ترتفع الأسعار إلى (${formatMarketPrice(quote.maxPrice)} 🪙) من 8–9 صباحاً ومن 10–11 مساءً فقط.`;
+      marketNote = quote.isSubmarineMarket
+        ? `لقد بعت بأقل سعر (${formatMarketPrice(currentPricePerUnit)} 🪙)! يرتفع سعر سمك الغواصات إلى (${formatMarketPrice(quote.maxPrice)} 🪙) كل خميس من 9–10 مساءً فقط.`
+        : `لقد بعت بأقل سعر (${formatMarketPrice(currentPricePerUnit)} 🪙)! ترتفع الأسعار إلى (${formatMarketPrice(quote.maxPrice)} 🪙) من 8–9 صباحاً ومن 10–11 مساءً فقط.`;
     }
 
     setReceiptData({
@@ -504,6 +528,16 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                 <span>⏳ {marketWindow.nextActionLabel} خلال:</span>
                 <span className="font-mono font-black text-amber-300 text-sm sm:text-base tabular-nums" dir="ltr">
                   {formatFishingCountdown(marketWindow.remainingMs)}
+                </span>
+              </div>
+              <div className="text-[11px] sm:text-xs font-extrabold flex items-center gap-2 flex-wrap pt-1 mt-0.5 border-t border-white/10">
+                <span className={submarineWindow.isSurgeActive ? 'text-emerald-300' : 'text-cyan-200'}>
+                  {submarineWindow.isSurgeActive
+                    ? '🤿 ذروة سمك الغواصات فعّالة الآن (9–10 م)!'
+                    : '🤿 ارتفاع سمك الغواصات: كل خميس 9:00 – 10:00 مساءً (ساعة واحدة)'}
+                </span>
+                <span className="font-mono font-black text-cyan-300 tabular-nums" dir="ltr">
+                  ({formatFishingCountdown(submarineWindow.remainingMs)})
                 </span>
               </div>
             </div>
@@ -939,17 +973,31 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
           {/* Status Row — Live Surge Window & Market Table Trigger */}
           <div className="w-full flex items-center justify-between gap-2 my-2.5 text-base font-extrabold flex-wrap">
-            <div
-              className={`border px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black ${
-                marketWindow.isSurgeActive
-                  ? 'bg-amber-950/90 border-amber-400 text-amber-200'
-                  : 'bg-sky-950/95 border-sky-400/50 text-sky-200'
-              }`}
-            >
-              {marketWindow.isSurgeActive
-                ? '🔥 ساعة الذروة (أعلى سعر): 8–9 ص و 10–11 م'
-                : `📉 ${marketWindow.slotLabel} • أعلى سعر: 8–9 ص و 10–11 م`}
-            </div>
+            {selectedQuote?.isSubmarineMarket ? (
+              <div
+                className={`border px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black ${
+                  submarineWindow.isSurgeActive
+                    ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
+                    : 'bg-indigo-950/95 border-indigo-400/60 text-cyan-200'
+                }`}
+              >
+                {submarineWindow.isSurgeActive
+                  ? '🤿 ذروة سمك الغواصات فعّالة الآن (الخميس 9–10 م)!'
+                  : '🤿 سمك الغواصات يرتفع كل خميس 9:00 – 10:00 مساءً فقط'}
+              </div>
+            ) : (
+              <div
+                className={`border px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black ${
+                  marketWindow.isSurgeActive
+                    ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                    : 'bg-sky-950/95 border-sky-400/50 text-sky-200'
+                }`}
+              >
+                {marketWindow.isSurgeActive
+                  ? '🔥 ساعة الذروة (أعلى سعر): 8–9 ص و 10–11 م'
+                  : `📉 ${marketWindow.slotLabel} • أعلى سعر: 8–9 ص و 10–11 م`}
+              </div>
+            )}
 
             <div className="flex items-center gap-2">
               <button
@@ -1177,9 +1225,13 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm">
-                    <span className="text-slate-900 font-black">الصفقة التالية:</span>
+                    <span className="text-slate-900 font-black">
+                      {selectedQuote.isSubmarineMarket ? 'موعد الارتفاع القادم:' : 'الصفقة التالية:'}
+                    </span>
                     <span className="text-sky-700 font-black tabular-nums" dir="ltr">
-                      {formatFishingCountdown(marketWindow.remainingMs)} ({marketWindow.nextSlotLabel})
+                      {selectedQuote.isSubmarineMarket
+                        ? `${formatFishingCountdown(submarineWindow.remainingMs)} (${submarineWindow.nextSlotLabel})`
+                        : `${formatFishingCountdown(marketWindow.remainingMs)} (${marketWindow.nextSlotLabel})`}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm flex-wrap">
@@ -1353,7 +1405,10 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                   const freshnessPct = freshnessMetrics.freshnessPct;
                   const hasLowPricedFish = Object.keys(displayInventory).some((fName) => {
                     const q = getFishQuote(fName);
-                    return q.isDynamicMarket && !q.isPeak && !marketWindow.isSurgeActive;
+                    const isSurgeNow = q.isSubmarineMarket
+                      ? submarineWindow.isSurgeActive
+                      : marketWindow.isSurgeActive;
+                    return q.isDynamicMarket && !q.isPeak && !isSurgeNow;
                   });
                   const isHighQuality = freshnessPct >= 95;
                   const outcome: 'win' | 'lose' = isHighQuality && !hasLowPricedFish ? 'win' : 'lose';
@@ -1366,7 +1421,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                   } else if (!isHighQuality) {
                     marketNote = `سمكك منخفض الصلاحية أو فاسد (${freshnessPct}%، خصم ${sellAllPenalty.toLocaleString()} 🪙) — فعّل بطاقة التجميد لحماية أسماكك!`;
                   } else {
-                    marketNote = `لقد بعت بأقل سعر! أعلى سعر لجميع الأسماك من 8–9 صباحاً ومن 10–11 مساءً فقط.`;
+                    marketNote = `لقد بعت بأقل سعر! ترتفع الأسماك العادية من 8–9 ص و 10–11 م، وترتفع أسماك الغواصات كل خميس 9–10 م فقط.`;
                   }
 
                   setReceiptData({
@@ -1507,18 +1562,126 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               </div>
             </div>
 
+            {/* Submarine Thursday Weekly Surge Banner */}
+            <div
+              className={`rounded-2xl px-4 py-3 mb-3.5 border-2 flex flex-wrap items-center justify-between gap-2 transition-all ${
+                submarineWindow.isSurgeActive
+                  ? 'bg-emerald-950/80 border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                  : 'bg-indigo-950/75 border-cyan-400/60'
+              }`}
+            >
+              <div className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-cyan-200 font-black text-sm sm:text-base">
+                    🤿 نظام ارتفاع سعر سمك الغواصات: كل خميس من 9:00 إلى 10:00 مساءً (ساعة واحدة فقط)
+                  </span>
+                  {submarineWindow.isSurgeActive && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-xs font-black">
+                      مرتفع الآن
+                    </span>
+                  )}
+                </div>
+                <div className="text-slate-200 font-bold text-xs sm:text-sm">
+                  أقل ارتفاع يبدأ من 21 ⭐ وأعلى ارتفاع يصل إلى 36 • باقي أيام الأسبوع: أقل سعر
+                </div>
+              </div>
+              <div className="flex flex-col items-end">
+                <span className="text-[11px] font-bold text-cyan-200">{submarineWindow.nextActionLabel}</span>
+                <span className="font-mono font-black text-amber-300 text-base sm:text-lg tabular-nums" dir="ltr">
+                  {formatFishingCountdown(submarineWindow.remainingMs)}
+                </span>
+              </div>
+            </div>
+
             {/* Large Search Input */}
             <input
               type="text"
               value={marketSearch}
               onChange={(e) => setMarketSearch(e.target.value)}
-              placeholder="🔍 ابحث باسم السمكة أو رقم المستوى (مثل: هامور، قرش، 25)..."
+              placeholder="🔍 ابحث باسم السمكة أو رقم المستوى (مثل: هامور، قرش، الحوت الصيني، 25)..."
               className="w-full mb-3.5 px-4 sm:px-5 py-3 sm:py-3.5 rounded-2xl bg-slate-900 border-2 border-sky-400/50 text-white text-base sm:text-lg font-bold placeholder:text-slate-400 focus:outline-none focus:border-amber-400 shadow-inner"
             />
 
             {/* Large Spacious Table */}
             <div className="flex-1 overflow-y-auto pr-1 space-y-2.5">
-              {/* Sticky Column Headers */}
+              {/* Dedicated Submarine Fish Section */}
+              {submarineMarketQuotes.length > 0 && (
+                <div className="mb-4 space-y-2">
+                  <div className="px-4 py-2 rounded-xl bg-gradient-to-l from-indigo-900/90 to-cyan-950/90 border-2 border-cyan-400/60 flex items-center justify-between gap-2">
+                    <span className="text-amber-300 font-black text-sm sm:text-lg">
+                      🤿 أسعار سمك الغواصات (الذروة: كل خميس 9:00 – 10:00 م)
+                    </span>
+                    <span className="text-xs font-extrabold text-cyan-200">
+                      {submarineWindow.isSurgeActive ? '🔥 أعلى سعر الآن' : '📉 أقل سعر حالياً'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-12 gap-2 sm:gap-3 px-3 sm:px-5 py-2.5 rounded-2xl bg-slate-900 border border-cyan-500/40 text-xs sm:text-sm font-black text-cyan-200">
+                    <div className="col-span-5">نوع السمكة / المستوى</div>
+                    <div className="col-span-2 text-center text-emerald-300">أقل سعر</div>
+                    <div className="col-span-2 text-center text-rose-300">أعلى سعر</div>
+                    <div className="col-span-3 text-center text-amber-300">السعر الآن</div>
+                  </div>
+                  {submarineMarketQuotes.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`grid grid-cols-12 gap-2 sm:gap-3 items-center px-3 sm:px-5 py-3 rounded-2xl border-2 transition-colors ${
+                        item.isPeak
+                          ? 'bg-gradient-to-l from-emerald-950/65 via-slate-900 to-indigo-950/65 border-emerald-400/80'
+                          : 'bg-indigo-950/40 border-cyan-500/35'
+                      }`}
+                    >
+                      <div className="col-span-5 flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-slate-950 border border-cyan-400/45 flex items-center justify-center shrink-0 p-1 overflow-hidden">
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            loading="lazy"
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <div className="min-w-0 flex flex-col">
+                          <span className="text-white font-black text-sm sm:text-lg leading-snug truncate">
+                            {item.name}
+                          </span>
+                          <span className="text-xs sm:text-sm font-bold text-amber-300">
+                            {item.tierLabel}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="col-span-2 flex justify-center">
+                        <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-emerald-950/75 border border-emerald-500/40 text-emerald-300 font-black text-sm sm:text-lg tabular-nums">
+                          {formatMarketPrice(item.minPrice)}
+                        </span>
+                      </div>
+                      <div className="col-span-2 flex justify-center">
+                        <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-rose-950/75 border border-rose-500/40 text-rose-300 font-black text-sm sm:text-lg tabular-nums">
+                          {formatMarketPrice(item.maxPrice)}
+                        </span>
+                      </div>
+                      <div className="col-span-3 flex flex-col items-center justify-center gap-0.5">
+                        <span
+                          className={`px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-xl font-black text-base sm:text-xl tabular-nums border ${
+                            item.isPeak
+                              ? 'bg-emerald-400 text-slate-950 border-emerald-200 shadow-md'
+                              : 'bg-slate-950 text-cyan-200 border-cyan-500/40'
+                          }`}
+                        >
+                          {formatMarketPrice(item.currentPrice)} 🪙
+                        </span>
+                        <span
+                          className={`text-[11px] sm:text-xs font-black ${
+                            item.isPeak ? 'text-emerald-300' : 'text-slate-400'
+                          }`}
+                        >
+                          {item.isPeak ? '🔥 أعلى سعر' : 'أقل سعر'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Regular Ships Fish Section Header */}
               <div className="sticky top-0 z-10 grid grid-cols-12 gap-2 sm:gap-3 px-3 sm:px-5 py-3 rounded-2xl bg-slate-900 border-2 border-sky-500/40 text-xs sm:text-base font-black text-sky-200 shadow-md">
                 <div className="col-span-5">نوع السمكة</div>
                 <div className="col-span-2 text-center text-rose-300">أقل سعر</div>

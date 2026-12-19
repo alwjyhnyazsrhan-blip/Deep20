@@ -24220,9 +24220,7 @@ export default function App() {
                   <div className="flex flex-wrap gap-3">
                     {fishList.map((fName, idx) => {
                       const fImg = subFishInfo?.image || getFishImageUrl(fName, detailIsCargo ? undefined : shipLvl);
-                      const unitP = subFishInfo
-                        ? subFishInfo.minPrice
-                        : getFishUnitPrice(fName, detailIsCargo ? undefined : shipLvl);
+                      const unitP = getFishUnitPrice(fName, detailIsCargo ? undefined : shipLvl);
                       const fPrice = subFishInfo
                         ? subFishInfo.priceLabel
                         : `${unitP} ذهب`;

@@ -115,8 +115,8 @@ export default function InventoryComponent({
   const [invCrewBuyMultipliers, setInvCrewBuyMultipliers] = useState<Record<string, number>>({});
   const [globalInvCrewMultiplier, setGlobalInvCrewMultiplier] = useState<number>(1);
 
-  // Pokedex / Discovery Log synced with Fleet Warehouse species and live twice-daily market prices
-  const pokedexData: (PokedexFish & { minPrice: number; maxPrice: number; isDynamicMarket: boolean })[] = FLEET_POKEDEX_CATALOG.map((fish) => {
+  // Pokedex / Discovery Log synced with Fleet Warehouse species and live market prices
+  const pokedexData: (PokedexFish & { minPrice: number; maxPrice: number; isDynamicMarket: boolean; isSubmarineMarket?: boolean })[] = FLEET_POKEDEX_CATALOG.map((fish) => {
     const caughtCount = Math.max(0, Number(discoveredFish?.[fish.id]) || 0);
     const quote = getLiveFishMarketQuote(fish.name, fish.minLevel);
     return {
@@ -125,6 +125,7 @@ export default function InventoryComponent({
       minPrice: quote.minPrice,
       maxPrice: quote.maxPrice,
       isDynamicMarket: quote.isDynamicMarket,
+      isSubmarineMarket: quote.isSubmarineMarket,
       caughtCount,
       isDiscovered: caughtCount > 0,
     };
@@ -133,7 +134,7 @@ export default function InventoryComponent({
   // Pokedex filter & search (only المكتشفة tab toggle + all by default)
   const [pokedexFilter, setPokedexFilter] = useState<'all' | 'discovered'>('all');
   const [pokedexSearch, setPokedexSearch] = useState('');
-  const [selectedFishModal, setSelectedFishModal] = useState<(PokedexFish & { minPrice: number; maxPrice: number; isDynamicMarket: boolean }) | null>(null);
+  const [selectedFishModal, setSelectedFishModal] = useState<(PokedexFish & { minPrice: number; maxPrice: number; isDynamicMarket: boolean; isSubmarineMarket?: boolean }) | null>(null);
 
   const showToast = (_msg: string) => {
     setToastMessage(null);
@@ -2341,7 +2342,10 @@ export default function InventoryComponent({
                 </strong>
                 {selectedFishModal.isDiscovered && selectedFishModal.isDynamicMarket && (
                   <div style={{ color: '#38bdf8', fontSize: '12px', fontWeight: 'bold', marginTop: '4px' }}>
-                    أقل: {formatMarketPrice(selectedFishModal.minPrice)} | أعلى: {formatMarketPrice(selectedFishModal.maxPrice)} (أعلى سعر: 8–9 ص و 10–11 م)
+                    أقل: {formatMarketPrice(selectedFishModal.minPrice)} | أعلى: {formatMarketPrice(selectedFishModal.maxPrice)}{' '}
+                    {selectedFishModal.isSubmarineMarket
+                      ? '(أعلى سعر: كل خميس 9–10 م)'
+                      : '(أعلى سعر: 8–9 ص و 10–11 م)'}
                   </div>
                 )}
               </div>

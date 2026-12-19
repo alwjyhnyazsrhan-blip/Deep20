@@ -5,6 +5,7 @@ export interface FishPriceBounds {
   maxPrice: number;
   shipLevelHint?: number;
   isDynamicMarket: boolean;
+  isSubmarineMarket?: boolean;
 }
 
 export interface MarketWindowSlot {
@@ -50,9 +51,48 @@ export interface FishMarketQuote {
   isPeak: boolean;
   isBottom: boolean;
   isDynamicMarket: boolean;
+  isSubmarineMarket?: boolean;
   surgePercent: number;
   history: FishMarketHistoryPoint[];
 }
+
+export interface SubmarineMarketSlot {
+  windowKey: string;
+  isSurgeWindow: boolean;
+  dateStr: string;
+  slotLabel: string;
+  shortLabel: string;
+  startAtMs: number;
+  endAtMs: number;
+}
+
+export interface SubmarineMarketWindowInfo extends SubmarineMarketSlot {
+  isSurgeActive: boolean;
+  nextUpdateAtMs: number;
+  remainingMs: number;
+  nextSlotLabel: string;
+  nextActionLabel: string;
+  recentSlots: SubmarineMarketSlot[];
+}
+
+export interface SubmarineFishMarketSpec {
+  id: string;
+  tierLabel: string;
+  name: string;
+  shipLevel: number;
+  minPrice: number;
+  maxPrice: number;
+  image: string;
+}
+
+export const SUBMARINE_FISH_MARKET_SPECS: SubmarineFishMarketSpec[] = [
+  { id: 'sub_lvl32', tierLabel: 'المستوى 0', name: 'سمكة الشيطان البحري', shipLevel: 32, minPrice: 21, maxPrice: 32, image: '/fish/sea_devil_ray.png' },
+  { id: 'sub_lvl33', tierLabel: 'المستوى 1', name: 'سمكة الشيطان البحري', shipLevel: 33, minPrice: 22, maxPrice: 33, image: '/fish/sea_devil_ray.png' },
+  { id: 'sub_lvl34', tierLabel: 'المستوى 2', name: 'سمكة الشيطان البحري', shipLevel: 34, minPrice: 22, maxPrice: 34, image: '/fish/sea_devil_ray.png' },
+  { id: 'sub_lvl35', tierLabel: 'المستوى 3', name: 'سمكة الأعماق', shipLevel: 35, minPrice: 23, maxPrice: 35, image: '/fish/deep_sea_fish.png' },
+  { id: 'sub_lvl36', tierLabel: 'المستوى 4', name: 'سمكة الأعماق', shipLevel: 36, minPrice: 23, maxPrice: 35, image: '/fish/deep_sea_fish.png' },
+  { id: 'sub_lvl37', tierLabel: 'MAX', name: 'الحوت الصيني', shipLevel: 37, minPrice: 23, maxPrice: 36, image: '/fish/chinese_whale.png' },
+];
 
 export const FISH_MARKET_SCHEDULE_HOURS: readonly [8, 9, 22, 23] = [8, 9, 22, 23];
 
@@ -284,8 +324,127 @@ export const getMarketWindowInfo = (nowMs: number = Date.now(), historyCount = 6
   };
 };
 
-// All dynamic fish hit exact maxPrice during 08:00-09:00 and 22:00-23:00, and return to minPrice otherwise
-const rollWindowPrice = (slot: MarketWindowSlot, bounds: FishPriceBounds): number => {
+export const getSubmarineMarketWindowInfo = (
+  nowMs: number = Date.now(),
+  historyCount = 6
+): SubmarineMarketWindowInfo => {
+  const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const localNow = new Date(safeNow);
+  const year = localNow.getFullYear();
+  const month = localNow.getMonth();
+  const day = localNow.getDate();
+  const dayOfWeek = localNow.getDay(); // 4 = Thursday
+  const hour = localNow.getHours();
+
+  const isThursdaySurge = dayOfWeek === 4 && hour === 21;
+
+  // Compute the Thursday 21:00 -> 22:00 slot covering or most recently preceding safeNow
+  const daysSinceThursday = (dayOfWeek - 4 + 7) % 7;
+  let lastThuDayOffset = -daysSinceThursday;
+  if (dayOfWeek === 4 && hour < 21) {
+    lastThuDayOffset = -7;
+  }
+
+  const lastThuStartMs = localWallToEpochMs(year, month, day + lastThuDayOffset, 21);
+  const lastThuEndMs = localWallToEpochMs(year, month, day + lastThuDayOffset, 22);
+  const nextThuStartMs = localWallToEpochMs(year, month, day + lastThuDayOffset + 7, 21);
+
+  const buildSubSlot = (startAtMs: number, endAtMs: number, isSurgeWindow: boolean): SubmarineMarketSlot => {
+    const startLocal = new Date(startAtMs);
+    const dateStr = formatLocalDate(startLocal);
+    return {
+      windowKey: `sub_${dateStr}_${isSurgeWindow ? 'peak' : 'low'}`,
+      isSurgeWindow,
+      dateStr,
+      slotLabel: isSurgeWindow
+        ? 'ساعة ذروة الغواصات (الخميس 9:00 – 10:00 م)'
+        : 'السعر الأساسي للغواصات (الذروة كل خميس 9:00 – 10:00 م)',
+      shortLabel: isSurgeWindow ? 'خميس 9م' : 'عادي',
+      startAtMs,
+      endAtMs,
+    };
+  };
+
+  const currentSlot = isThursdaySurge
+    ? buildSubSlot(lastThuStartMs, lastThuEndMs, true)
+    : buildSubSlot(lastThuEndMs, nextThuStartMs, false);
+
+  // Build alternating history of prior Thursday surge windows & non-surge periods for chart clarity
+  const recentSlots: SubmarineMarketSlot[] = [];
+  const totalSlots = Math.max(2, historyCount);
+  let cursorThuStart = new Date(lastThuStartMs);
+  if (isThursdaySurge) {
+    recentSlots.push(currentSlot);
+    while (recentSlots.length < totalSlots) {
+      const prevThuStartMs = localWallToEpochMs(
+        cursorThuStart.getFullYear(),
+        cursorThuStart.getMonth(),
+        cursorThuStart.getDate() - 7,
+        21
+      );
+      const prevThuEndMs = localWallToEpochMs(
+        cursorThuStart.getFullYear(),
+        cursorThuStart.getMonth(),
+        cursorThuStart.getDate() - 7,
+        22
+      );
+      const currStartMs = cursorThuStart.getTime();
+      recentSlots.unshift(buildSubSlot(prevThuEndMs, currStartMs, false));
+      if (recentSlots.length < totalSlots) {
+        recentSlots.unshift(buildSubSlot(prevThuStartMs, prevThuEndMs, true));
+      }
+      cursorThuStart = new Date(prevThuStartMs);
+    }
+  } else {
+    recentSlots.push(currentSlot);
+    while (recentSlots.length < totalSlots) {
+      const thuStartMs = cursorThuStart.getTime();
+      const thuEndMs = localWallToEpochMs(
+        cursorThuStart.getFullYear(),
+        cursorThuStart.getMonth(),
+        cursorThuStart.getDate(),
+        22
+      );
+      recentSlots.unshift(buildSubSlot(thuStartMs, thuEndMs, true));
+      const prevThuEndMs = localWallToEpochMs(
+        cursorThuStart.getFullYear(),
+        cursorThuStart.getMonth(),
+        cursorThuStart.getDate() - 7,
+        22
+      );
+      if (recentSlots.length < totalSlots) {
+        recentSlots.unshift(buildSubSlot(prevThuEndMs, thuStartMs, false));
+      }
+      cursorThuStart = new Date(
+        localWallToEpochMs(
+          cursorThuStart.getFullYear(),
+          cursorThuStart.getMonth(),
+          cursorThuStart.getDate() - 7,
+          21
+        )
+      );
+    }
+  }
+
+  const nextUpdateAtMs = isThursdaySurge ? lastThuEndMs : nextThuStartMs;
+  const remainingMs = Math.max(0, nextUpdateAtMs - safeNow);
+
+  return {
+    ...currentSlot,
+    isSurgeActive: isThursdaySurge,
+    nextUpdateAtMs,
+    remainingMs,
+    nextSlotLabel: isThursdaySurge ? 'الخميس 10:00 م' : 'الخميس 9:00 م',
+    nextActionLabel: isThursdaySurge
+      ? 'عودة إلى أقل سعر الساعة 10:00 مساءً'
+      : 'ارتفاع سمك الغواصات كل خميس 9:00 مساءً',
+    recentSlots: recentSlots.slice(-totalSlots),
+  };
+};
+
+// Dynamic regular fish hit exact maxPrice during 08:00-09:00 and 22:00-23:00, and return to minPrice otherwise;
+// Submarine fish hit exact maxPrice only on Thursdays 21:00-22:00 local time.
+const rollWindowPrice = (slot: { isSurgeWindow: boolean }, bounds: FishPriceBounds): number => {
   if (!bounds.isDynamicMarket || bounds.maxPrice <= bounds.minPrice) {
     return bounds.minPrice;
   }
@@ -305,37 +464,48 @@ export const getFishPriceBounds = (fishName: string, shipLevel?: number): FishPr
   const inlinePriceMatch = raw.match(/\((\d+(?:\.\d+)?)\s*🪙?\)/);
   const inlinePrice = inlinePriceMatch ? Number(inlinePriceMatch[1]) : undefined;
 
-  // Submarine fixed upgrade tier fish (levels 32..37)
+  // Submarine upgrade tier fish (levels 32..37) — surge once weekly on Thursdays 21:00-22:00
   if (
     (typeof shipLevel === 'number' && shipLevel >= 32) ||
     raw.includes('الشيطان البحري') ||
     raw.includes('سمكة الأعماق') ||
     raw.includes('الحوت الصيني')
   ) {
-    let subPrice = 32;
-    let subName = 'سمكة الشيطان البحري';
-    if (inlinePrice && inlinePrice >= 32 && inlinePrice <= 36) {
-      subPrice = inlinePrice;
-    } else if (typeof shipLevel === 'number' && shipLevel >= 32) {
-      if (shipLevel === 32) subPrice = 32;
-      else if (shipLevel === 33) subPrice = 33;
-      else if (shipLevel === 34) subPrice = 34;
-      else if (shipLevel === 35 || shipLevel === 36) subPrice = 35;
-      else subPrice = 36;
-    } else if (raw.includes('سمكة الأعماق')) {
-      subPrice = 35;
-      subName = 'سمكة الأعماق';
-    } else if (raw.includes('الحوت الصيني')) {
-      subPrice = 36;
-      subName = 'الحوت الصيني';
+    let matchedSpec: SubmarineFishMarketSpec | undefined;
+
+    if (typeof shipLevel === 'number' && shipLevel >= 32) {
+      const clampedLevel = Math.max(32, Math.min(37, shipLevel));
+      matchedSpec = SUBMARINE_FISH_MARKET_SPECS.find((s) => s.shipLevel === clampedLevel);
     }
+
+    if (!matchedSpec && inlinePrice !== undefined) {
+      matchedSpec = SUBMARINE_FISH_MARKET_SPECS.find(
+        (s) => s.maxPrice === inlinePrice || s.minPrice === inlinePrice
+      );
+      if (inlinePrice === 35 && raw.includes('سمكة الأعماق')) {
+        matchedSpec = SUBMARINE_FISH_MARKET_SPECS.find((s) => s.shipLevel === 35);
+      }
+    }
+
+    if (!matchedSpec) {
+      if (raw.includes('الحوت الصيني')) {
+        matchedSpec = SUBMARINE_FISH_MARKET_SPECS.find((s) => s.shipLevel === 37);
+      } else if (raw.includes('سمكة الأعماق')) {
+        matchedSpec = SUBMARINE_FISH_MARKET_SPECS.find((s) => s.shipLevel === 35);
+      } else {
+        matchedSpec = SUBMARINE_FISH_MARKET_SPECS.find((s) => s.shipLevel === 32);
+      }
+    }
+
+    const spec = matchedSpec || SUBMARINE_FISH_MARKET_SPECS[0];
     return {
-      id: `sub_${subName}_${subPrice}`,
-      name: subName,
-      minPrice: subPrice,
-      maxPrice: subPrice,
-      shipLevelHint: shipLevel,
-      isDynamicMarket: false,
+      id: spec.id,
+      name: spec.name,
+      minPrice: spec.minPrice,
+      maxPrice: spec.maxPrice,
+      shipLevelHint: spec.shipLevel,
+      isDynamicMarket: true,
+      isSubmarineMarket: true,
     };
   }
 
@@ -416,14 +586,16 @@ export const getLiveFishMarketQuote = (
   historyCount: number = 6
 ): FishMarketQuote => {
   const bounds = getFishPriceBounds(fishName, shipLevel);
-  const windowInfo = getMarketWindowInfo(nowMs, historyCount);
+  const recentSlots = bounds.isSubmarineMarket
+    ? getSubmarineMarketWindowInfo(nowMs, historyCount).recentSlots
+    : getMarketWindowInfo(nowMs, historyCount).recentSlots;
 
-  const history: FishMarketHistoryPoint[] = windowInfo.recentSlots.map((slot, idx) => ({
+  const history: FishMarketHistoryPoint[] = recentSlots.map((slot, idx) => ({
     windowKey: slot.windowKey,
     label: slot.slotLabel,
     shortLabel: slot.shortLabel,
     price: rollWindowPrice(slot, bounds),
-    isCurrent: idx === windowInfo.recentSlots.length - 1,
+    isCurrent: idx === recentSlots.length - 1,
   }));
 
   const currentPrice = history[history.length - 1]?.price ?? bounds.maxPrice;
@@ -460,9 +632,20 @@ export const getLiveFishMarketQuote = (
     isPeak,
     isBottom,
     isDynamicMarket: bounds.isDynamicMarket,
+    isSubmarineMarket: bounds.isSubmarineMarket,
     surgePercent,
     history,
   };
+};
+
+export const getSubmarineMarketFishQuotes = (
+  nowMs: number = Date.now()
+): Array<FishMarketQuote & { tierLabel: string; image: string }> => {
+  return SUBMARINE_FISH_MARKET_SPECS.map((spec) => ({
+    ...getLiveFishMarketQuote(spec.name, spec.shipLevel, nowMs),
+    tierLabel: spec.tierLabel,
+    image: spec.image,
+  }));
 };
 
 export const getAllMarketFishQuotes = (nowMs: number = Date.now()): FishMarketQuote[] => {

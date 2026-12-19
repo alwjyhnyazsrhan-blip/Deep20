@@ -317,7 +317,7 @@ export const SubmarineUpgradeModal: React.FC<SubmarineUpgradeModalProps> = ({
                         سعر القطعة: {currentFishInfo.priceLabel}
                       </div>
                       <div className="text-[11px] text-emerald-300 font-bold mt-0.5">
-                        أعلى سعر للقطعة الواحدة: {currentFishInfo.maxPrice} ذهب
+                        أقل سعر: {currentFishInfo.minPrice} ذهب | أعلى سعر: {currentFishInfo.maxPrice} ذهب (كل خميس 9–10 م)
                       </div>
                     </div>
                   </div>
