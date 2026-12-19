@@ -4637,6 +4637,64 @@ export default function App() {
     }, 350);
   };
 
+  // --- Direct Visit to Attacker's Harbor from War Log (without marking raid as avenged) ---
+  const handleVisitPlayerFromWarLog = async (playerName: string, playerIdOverride?: string) => {
+    setShowWarLogModal(false);
+    handleDismissNotification();
+    setIncomingAttackAlert(null);
+
+    const resolvedId = resolveCanonicalUid(playerIdOverride);
+    const cleanName = (playerName || '').trim().toLowerCase();
+    let target = resolvedId
+      ? realPlayers.find(p => p.id === resolvedId || p.userId === resolvedId)
+      : undefined;
+
+    if (!target && resolvedId) {
+      try {
+        const directDoc = await getUserDoc(resolvedId);
+        if (directDoc) {
+          target = { id: directDoc.id || resolvedId, userId: directDoc.userId || resolvedId, ...directDoc };
+        }
+      } catch {}
+    }
+
+    if (!target && cleanName) {
+      target = realPlayers.find(
+        p =>
+          (p.username || '').trim().toLowerCase() === cleanName ||
+          (p.displayName || '').trim().toLowerCase() === cleanName ||
+          normalizeString(p.username) === normalizeString(playerName)
+      );
+    }
+
+    if (!target && playerName) {
+      try {
+        const matched = await findUsersByUsername(playerName.trim(), 1);
+        if (matched.length > 0) {
+          const d = matched[0];
+          const canonicalId = resolveCanonicalUid(d.id);
+          if (canonicalId && canonicalId !== d.id) {
+            const cDoc = await getUserDoc(canonicalId).catch(() => null);
+            if (cDoc) {
+              target = { id: cDoc.id, userId: cDoc.userId || cDoc.id, ...cDoc };
+            }
+          }
+          if (!target) {
+            target = { id: d.id, userId: d.userId || d.id, ...d };
+          }
+        }
+      } catch {}
+    }
+
+    if (!target) {
+      showToast(`⚠️ تعذر العثور على ميناء القبطان @${playerName} حالياً.`, 'error');
+      return;
+    }
+
+    setActiveTab('harbor');
+    await handleOpenProfile(target, true);
+  };
+
   // --- Claim Support Gifts Logic (استلام الطواقم والصناديق الأسطورية) ---
   const handleClaimGift = (gift: SupportGiftItem) => {
     setSupportGifts(prev => prev.map(g => g.id === gift.id ? { ...g, claimed: true } : g));
@@ -25234,6 +25292,7 @@ export default function App() {
         <WarLogModal
           onClose={() => setShowWarLogModal(false)}
           onRevenge={handleRevenge}
+          onVisitPlayer={handleVisitPlayerFromWarLog}
           onClaimGift={handleClaimGift}
           battleReports={battleReports}
           attackLogs={attackLogs}

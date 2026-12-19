@@ -53,6 +53,7 @@ export interface SupportGiftItem {
 interface WarLogModalProps {
   onClose: () => void;
   onRevenge: (attackerName: string, attackId?: string, attackerId?: string) => void;
+  onVisitPlayer?: (playerName: string, playerId?: string) => void;
   onClaimGift: (gift: SupportGiftItem) => void;
   battleReports: BattleReport[];
   attackLogs: AttackLogItem[];
@@ -69,6 +70,7 @@ interface WarLogModalProps {
 export const WarLogModal: React.FC<WarLogModalProps> = ({
   onClose,
   onRevenge,
+  onVisitPlayer,
   onClaimGift,
   battleReports,
   attackLogs,
@@ -407,7 +409,10 @@ export const WarLogModal: React.FC<WarLogModalProps> = ({
                     {/* Top Row: Attacker Info + Time */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                        <div
+                        <button
+                          type="button"
+                          onClick={() => onVisitPlayer?.(item.attackerName, item.attackerId)}
+                          title={`دخول ميناء ${item.attackerName}`}
                           style={{
                             width: '72px',
                             height: '72px',
@@ -420,6 +425,8 @@ export const WarLogModal: React.FC<WarLogModalProps> = ({
                             alignItems: 'center',
                             justifyContent: 'center',
                             flexShrink: 0,
+                            padding: 0,
+                            cursor: onVisitPlayer ? 'pointer' : 'default',
                           }}
                         >
                           {item.attackerAvatar && (item.attackerAvatar.startsWith('http') || item.attackerAvatar.startsWith('/') || item.attackerAvatar.startsWith('data:')) ? (
@@ -434,13 +441,35 @@ export const WarLogModal: React.FC<WarLogModalProps> = ({
                               {item.attackerAvatar || '☠️'}
                             </span>
                           )}
-                        </div>
+                        </button>
 
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '25px', fontWeight: '900', color: '#ffffff' }}>
-                              {item.attackerName}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onVisitPlayer?.(item.attackerName, item.attackerId)}
+                              title={`اضغط للدخول إلى ميناء ${item.attackerName}`}
+                              style={{
+                                background: 'rgba(56, 189, 248, 0.14)',
+                                border: '1.5px solid rgba(56, 189, 248, 0.55)',
+                                borderRadius: '10px',
+                                padding: '4px 12px',
+                                fontSize: '25px',
+                                fontWeight: '900',
+                                color: '#7dd3fc',
+                                textDecoration: 'underline',
+                                textUnderlineOffset: '5px',
+                                textDecorationColor: 'rgba(125, 211, 252, 0.65)',
+                                cursor: onVisitPlayer ? 'pointer' : 'default',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                fontFamily: 'inherit',
+                              }}
+                            >
+                              <span>{item.attackerName}</span>
+                              <span style={{ fontSize: '18px' }}>⚓</span>
+                            </button>
                             <span
                               style={{
                                 fontSize: '17px',
