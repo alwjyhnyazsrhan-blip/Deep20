@@ -38,6 +38,7 @@ import {
   insertChatMessage,
   subscribeToChats,
   isTransientRealtimeError,
+  isUserDeletedError,
 } from './services/supabaseDb';
 import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, FishFreshnessState, ChatMessage, Tribe, CrewMember, Quest, BattleReport, GlobalNotification, NotificationEventType, TribeJoinRequest, TribeInvitation } from './types';
 import {
@@ -162,6 +163,7 @@ import {
   getLocalSessionId, 
   setLocalSessionId, 
   clearLocalSessionId, 
+  clearAllUserLocalData,
   registerNewUserSession, 
   verifyActiveSession,
   getClientDeviceInfo,
@@ -941,13 +943,21 @@ export default function App() {
             const pendingObj = JSON.parse(pendingRaw);
             if (pendingObj?.data) {
               void runSerializedUserDocOp(activeUid, async () => {
-                await upsertUserDoc(activeUid, {
-                  userId: activeUid,
-                  ...pendingObj.data,
-                  updatedAt: new Date().toISOString(),
-                });
+                await upsertUserDoc(
+                  activeUid,
+                  {
+                    userId: activeUid,
+                    ...pendingObj.data,
+                    updatedAt: new Date().toISOString(),
+                  },
+                  { mustExist: true }
+                );
                 localStorage.removeItem(`pending_user_save_${activeUid}`);
-              }).catch(() => {});
+              }).catch((err) => {
+                if (isUserDeletedError(err)) {
+                  localStorage.removeItem(`pending_user_save_${activeUid}`);
+                }
+              });
             }
           }
         } catch {}
@@ -6310,14 +6320,17 @@ export default function App() {
       unsubUserSnapshot.current = null;
     }
 
-    // Clear session data
-    clearLocalSessionId();
+    const deletingUid = auth.currentUser?.uid || activeAuthUidRef.current;
+
+    // Clear all local user/session/state data (localStorage, sessionStorage, cookies, memory)
+    clearAllUserLocalData(deletingUid);
     isSessionTerminated.current = false;
     setSessionTerminationNotice(null);
     setLoginInProgress(false);
 
     // Reset local game state to defaults
     resetStateToDefaults();
+    lastDbData.current = null;
     activeAuthUidRef.current = null;
     setUserDocReadyUid(null);
 
@@ -6439,7 +6452,7 @@ export default function App() {
               migratedFromUid: legacyMatch.id,
               updatedAt: new Date().toISOString()
             };
-            await upsertUserDoc(user.uid, mergedRestored).catch((err) => {
+            await upsertUserDoc(user.uid, mergedRestored, { mustExist: true }).catch((err) => {
               console.error('[Supabase Legacy Recovery Upsert Error]:', err);
             });
             data = mergedRestored;
@@ -6478,14 +6491,14 @@ export default function App() {
           if (recoveredName) {
             const recoveredAt = new Date().toISOString();
             data = { ...data, username: recoveredName, updatedAt: recoveredAt };
-            upsertUserDoc(user.uid, { username: recoveredName, updatedAt: recoveredAt }).catch((err) => {
+            upsertUserDoc(user.uid, { username: recoveredName, updatedAt: recoveredAt }, { mustExist: true }).catch((err) => {
               console.error('[Supabase Username Recovery Error]:', err);
             });
           }
         }
 
         if (cleanEmail && data.email !== cleanEmail) {
-          upsertUserDoc(user.uid, { email: cleanEmail, updatedAt: new Date().toISOString() }).catch((err) => {
+          upsertUserDoc(user.uid, { email: cleanEmail, updatedAt: new Date().toISOString() }, { mustExist: true }).catch((err) => {
             console.error('[Supabase Email Backfill Error]:', err);
           });
         }
@@ -6504,7 +6517,7 @@ export default function App() {
         if (!data.shieldInventory) backfill.shieldInventory = DEFAULT_SHIELD_INVENTORY;
         if (Object.keys(backfill).length > 0) {
           backfill.updatedAt = new Date().toISOString();
-          upsertUserDoc(user.uid, backfill).catch((err) => {
+          upsertUserDoc(user.uid, backfill, { mustExist: true }).catch((err) => {
             console.error('[Supabase Struct Backfill Error]:', err);
           });
           data = { ...data, ...backfill };
@@ -6534,7 +6547,7 @@ export default function App() {
             migratedFromUid: legacyMatch.id,
             updatedAt: new Date().toISOString(),
           };
-          await upsertUserDoc(user.uid, migratedData).catch((err) => {
+          await upsertUserDoc(user.uid, migratedData, { allowCreate: true }).catch((err) => {
             console.error('[Supabase Migrate Existing User Error]:', err);
           });
           await registerNewUserSession(user.uid);
@@ -6592,7 +6605,7 @@ export default function App() {
           };
 
           applyFirestoreUserData(initialData, { isInitialLoad: true });
-          await upsertUserDoc(user.uid, initialData).catch((err) => {
+          await upsertUserDoc(user.uid, initialData, { allowCreate: true }).catch((err) => {
             console.error('[Supabase Create Initial User Error]:', err);
           });
           await registerNewUserSession(user.uid);
@@ -6634,15 +6647,26 @@ export default function App() {
         return;
       }
 
-      const { sessionId, deviceId, userDocData } = await recoverSessionFromDevice(targetUid);
+      const { sessionId, deviceId, userDocData, userDeleted } = await recoverSessionFromDevice(targetUid);
+      if (userDeleted) {
+        await handleImmediateSignOutOnDeletion(
+          '⚠️ تم حذف هذا الحساب من قاعدة البيانات. يرجى تسجيل الدخول أو إنشاء حساب جديد.'
+        );
+        return;
+      }
       let data = userDocData;
       if (!data) {
         data = await getUserDoc(targetUid);
       }
 
-      if (data) {
-        applyFirestoreUserData(data, { isInitialLoad: true });
+      if (!data) {
+        await handleImmediateSignOutOnDeletion(
+          '⚠️ تم حذف هذا الحساب من قاعدة البيانات. يرجى تسجيل الدخول أو إنشاء حساب جديد.'
+        );
+        return;
       }
+
+      applyFirestoreUserData(data, { isInitialLoad: true });
 
       isSessionTerminated.current = false;
       setSessionTerminationNotice(null);
@@ -6824,6 +6848,12 @@ export default function App() {
       if (!user || isSessionTerminated.current || isLoginInProgress()) return;
       const res = await verifyActiveSession(user.uid);
       if (!res.isValid) {
+        if (res.isDeleted) {
+          void handleImmediateSignOutOnDeletion(
+            '⚠️ تم حذف هذا الحساب من قاعدة البيانات. تم مسح البيانات المحلية وتسجيل الخروج فوراً.'
+          );
+          return;
+        }
         handleTerminateOldSession({
           newDevice: res.deviceInfo || 'جهاز أو متصفح آخر'
         });
@@ -6843,14 +6873,27 @@ export default function App() {
       });
     };
 
+    const handleUserAccountDeletedEvent = (e: any) => {
+      const detail = e?.detail || {};
+      const activeUid = auth.currentUser?.uid || activeAuthUidRef.current;
+      if (detail.uid && activeUid && detail.uid !== activeUid) {
+        return;
+      }
+      void handleImmediateSignOutOnDeletion(
+        detail.message || '⚠️ تم حذف هذا الحساب من قاعدة البيانات. تم مسح البيانات المحلية وتسجيل الخروج فوراً.'
+      );
+    };
+
     window.addEventListener('focus', handleFocusOrVisibility);
     document.addEventListener('visibilitychange', handleFocusOrVisibility);
     window.addEventListener('session-terminated-by-other-device', handleSessionTerminatedEvent);
+    window.addEventListener('user-account-deleted', handleUserAccountDeletedEvent);
 
     return () => {
       window.removeEventListener('focus', handleFocusOrVisibility);
       document.removeEventListener('visibilitychange', handleFocusOrVisibility);
       window.removeEventListener('session-terminated-by-other-device', handleSessionTerminatedEvent);
+      window.removeEventListener('user-account-deleted', handleUserAccountDeletedEvent);
     };
   }, []);
 
@@ -6892,7 +6935,10 @@ export default function App() {
           lastDbData.current = currentData;
         });
       } catch (error: any) {
-        if (error?.message && error.message.includes('does not exist in public.users')) {
+        if (
+          isUserDeletedError(error) ||
+          (error?.message && error.message.includes('does not exist in public.users'))
+        ) {
           console.warn('[Supabase Auto-Save] User row was deleted from public.users.');
           void handleImmediateSignOutOnDeletion('⚠️ تم حذف الحساب من قاعدة البيانات. تم تسجيل الخروج فوراً.');
           return;
@@ -6967,7 +7013,7 @@ export default function App() {
             migratedFromUid: legacyMatch.id,
             updatedAt: new Date().toISOString()
           };
-          await upsertUserDoc(targetUid, migrated);
+          await upsertUserDoc(targetUid, migrated, { mustExist: true });
           applyFirestoreUserData(migrated, { isInitialLoad: true });
           showToast('✅ تم استرجاع ومزامنة حسابك بالكامل من السحابة!', 'success');
           return;
@@ -6985,7 +7031,7 @@ export default function App() {
               migratedFromUid: legacyMatch.id,
               updatedAt: new Date().toISOString()
             };
-            await upsertUserDoc(targetUid, migrated);
+            await upsertUserDoc(targetUid, migrated, { mustExist: true });
             applyFirestoreUserData(migrated, { isInitialLoad: true });
             showToast('✅ تم استرجاع كامل تقدمك وإنجازاتك المرتبطة بهذا البريد!', 'success');
             return;
@@ -6995,26 +7041,30 @@ export default function App() {
         applyFirestoreUserData(existingDoc, { isInitialLoad: false });
 
         const resolvedSyncUsername = resolveRealUsername(existingDoc.username, getEffectiveUsername());
-        await upsertUserDoc(targetUid, {
-          userId: user?.uid || existingDoc.userId,
-          email: cleanUserEmail || existingDoc.email || '',
-          ...(resolvedSyncUsername ? { username: resolvedSyncUsername } : {}),
-          updatedAt: new Date().toISOString()
-        });
+        await upsertUserDoc(
+          targetUid,
+          {
+            userId: user?.uid || existingDoc.userId,
+            email: cleanUserEmail || existingDoc.email || '',
+            ...(resolvedSyncUsername ? { username: resolvedSyncUsername } : {}),
+            updatedAt: new Date().toISOString()
+          },
+          { mustExist: true }
+        );
 
         showToast('✅ تم مزامنة بيانات الحساب والبريد الإلكتروني بنجاح مع Supabase!', 'success');
       } else if (targetUid) {
-        const currentData = {
-          userId: targetUid,
-          ...buildCurrentUserPayload(cleanUserEmail),
-          updatedAt: new Date().toISOString()
-        };
-        await upsertUserDoc(targetUid, currentData);
-        lastDbData.current = currentData;
-        isLoadedFromFirebase.current = true;
-        showToast('✅ تم إنشاء وحفظ ملف الحساب في Supabase بنجاح!', 'success');
+        await handleImmediateSignOutOnDeletion(
+          '⚠️ تم حذف هذا الحساب من قاعدة البيانات ولا يمكن إعادة إنشائه بالمزامنة. يرجى تسجيل الدخول أو إنشاء حساب جديد.'
+        );
       }
     } catch (err: any) {
+      if (isUserDeletedError(err)) {
+        await handleImmediateSignOutOnDeletion(
+          '⚠️ تم حذف هذا الحساب من قاعدة البيانات. تم مسح البيانات المحلية وتسجيل الخروج فوراً.'
+        );
+        return;
+      }
       console.error('[Supabase Account Sync Error]:', err);
       showToast('❌ تعذرت المزامنة المباشرة: ' + (err.message || 'حاول لاحقاً'), 'error');
     }
@@ -8955,13 +9005,17 @@ export default function App() {
                 .then((fresh) => setTribes(fresh))
                 .catch((err) => console.error('[Supabase Tribe Approved Member Sync Error]:', err));
               runSerializedUserDocOp(currentUser.uid, () =>
-                upsertUserDoc(currentUser.uid, {
-                  tribeId: approvedTribeId,
-                  tribeName: approvedTribeName,
-                  tribeDonations: 0,
-                  donations: 0,
-                  updatedAt: new Date().toISOString()
-                })
+                upsertUserDoc(
+                  currentUser.uid,
+                  {
+                    tribeId: approvedTribeId,
+                    tribeName: approvedTribeName,
+                    tribeDonations: 0,
+                    donations: 0,
+                    updatedAt: new Date().toISOString()
+                  },
+                  { mustExist: true }
+                )
               ).catch((err) => console.error('[Supabase Tribe Approved User Update Error]:', err));
             }
             queueNotification({
@@ -9052,13 +9106,17 @@ export default function App() {
               };
             }
             runSerializedUserDocOp(currentUser.uid, () =>
-              upsertUserDoc(currentUser.uid, {
-                tribeId: '',
-                tribeName: '',
-                tribeDonations: 0,
-                donations: 0,
-                updatedAt: new Date().toISOString(),
-              })
+              upsertUserDoc(
+                currentUser.uid,
+                {
+                  tribeId: '',
+                  tribeName: '',
+                  tribeDonations: 0,
+                  donations: 0,
+                  updatedAt: new Date().toISOString(),
+                },
+                { mustExist: true }
+              )
             ).catch((err) => console.error('[Supabase Tribe Kicked User Sync Error]:', err));
             queueNotification({
               id: 'tk_' + evId,
@@ -9243,8 +9301,8 @@ export default function App() {
           currentUser.uid,
           dbPatch,
           coopPointsRewardTotal > 0
-            ? { increments: { tribeDonations: coopPointsRewardTotal, donations: coopPointsRewardTotal } }
-            : undefined
+            ? { increments: { tribeDonations: coopPointsRewardTotal, donations: coopPointsRewardTotal }, mustExist: true }
+            : { mustExist: true }
         )
       ).catch((err) => {
         if (!isVersionConflictError(err)) {
@@ -9545,7 +9603,7 @@ export default function App() {
             );
             try {
               await runSerializedUserDocOp(currentUser.uid, () =>
-                upsertUserDoc(currentUser.uid, { friends: updated })
+                upsertUserDoc(currentUser.uid, { friends: updated }, { mustExist: true })
               );
             } catch (e) {
               console.error('[Supabase Update Accepted Friends Error]:', e);
@@ -10001,11 +10059,15 @@ export default function App() {
 
       await updateProfile(currentAuthUser, { displayName: cleanName }).catch(() => {});
       const nowIso = new Date().toISOString();
-      await upsertUserDoc(currentAuthUser.uid, {
-        username: cleanName,
-        displayName: cleanName,
-        updatedAt: nowIso,
-      });
+      await upsertUserDoc(
+        currentAuthUser.uid,
+        {
+          username: cleanName,
+          displayName: cleanName,
+          updatedAt: nowIso,
+        },
+        { mustExist: true }
+      );
 
       if (tribeId) {
         const activeT = tribes.find((t) => t.id === tribeId);
@@ -10672,7 +10734,11 @@ export default function App() {
     if (auth.currentUser) {
       const uid = auth.currentUser.uid;
       runSerializedUserDocOp(uid, () =>
-        upsertUserDoc(uid, { lastActiveTime: now, updatedAt: new Date().toISOString() })
+        upsertUserDoc(
+          uid,
+          { lastActiveTime: now, updatedAt: new Date().toISOString() },
+          { mustExist: true }
+        )
       ).catch((err) => console.error('[Supabase LastActiveTime Save Error]:', err));
     }
 

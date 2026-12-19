@@ -3,6 +3,7 @@ import { GOLD_COIN_ICON, GEM_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WE
 import { RECHARGE_CATALOG, CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH, RechargePackageSpec } from '../data/rechargeCatalog';
 import { supabase } from '../supabase';
 import { getLocalSessionId, getOrCreateDeviceId } from '../services/sessionManager';
+import { dispatchUserAccountDeleted } from '../services/supabaseDb';
 import {
   dispatchOptimisticFinancialTransaction,
   emitToast,
@@ -454,6 +455,17 @@ export default function PirateShop({
         };
       }
       const data = parsed.data;
+      if (
+        (resp.status === 401 || resp.status === 404) &&
+        (data?.code === 'USER_DELETED' || data?.accountDeleted === true)
+      ) {
+        playerTokenRef.current = null;
+        dispatchUserAccountDeleted(cleanUid, data?.error);
+        return {
+          token: null,
+          error: data?.error || 'تم حذف هذا الحساب من قاعدة البيانات.',
+        };
+      }
       if (!resp.ok || !data?.success || !data?.playerToken) {
         return {
           token: null,
@@ -477,6 +489,21 @@ export default function PirateShop({
       };
     }
   }, [playerEmail, playerId, playerName]);
+
+  const handleDeletedAccountApiResponse = useCallback(
+    (resp: Response, data: any): boolean => {
+      if (
+        (resp.status === 401 || resp.status === 404) &&
+        (data?.code === 'USER_DELETED' || data?.accountDeleted === true)
+      ) {
+        playerTokenRef.current = null;
+        dispatchUserAccountDeleted(playerId.trim() || null, data?.error);
+        return true;
+      }
+      return false;
+    },
+    [playerId]
+  );
 
   const loadMyOrders = useCallback(async (): Promise<ManualTransferOrderDTO[]> => {
     const cleanUid = playerId.trim();
@@ -506,6 +533,11 @@ export default function PirateShop({
         return [];
       }
       const data = parsed.data;
+      if (handleDeletedAccountApiResponse(resp, data)) {
+        setMyOrders([]);
+        setMyOrdersError(data?.error || 'تم حذف هذا الحساب من قاعدة البيانات.');
+        return [];
+      }
       if (resp.ok && data?.success && Array.isArray(data.orders)) {
         setMyOrders(data.orders);
         return data.orders as ManualTransferOrderDTO[];
@@ -518,7 +550,7 @@ export default function PirateShop({
       );
       return [];
     }
-  }, [ensurePlayerAuthToken, playerId]);
+  }, [ensurePlayerAuthToken, handleDeletedAccountApiResponse, playerId]);
 
   const syncAccountFromServer = useCallback(async (): Promise<{ synced: boolean; newGems?: number }> => {
     if (!playerId.trim()) return { synced: false };
@@ -532,6 +564,9 @@ export default function PirateShop({
       });
       const parsed = await readJsonSafe(resp);
       const data = parsed.ok ? parsed.data : {};
+      if (handleDeletedAccountApiResponse(resp, data)) {
+        return { synced: false };
+      }
       if (!resp.ok || !data?.success || !data?.user) {
         return { synced: false };
       }
@@ -559,7 +594,7 @@ export default function PirateShop({
     } catch {
       return { synced: false };
     }
-  }, [ensurePlayerAuthToken, playerId, setCrewInventory, setCrewServices, setGems, setShips, setWeapons]);
+  }, [ensurePlayerAuthToken, handleDeletedAccountApiResponse, playerId, setCrewInventory, setCrewServices, setGems, setShips, setWeapons]);
 
   useEffect(() => {
     void loadTransferConfig();
@@ -734,6 +769,11 @@ export default function PirateShop({
       }
 
       const data = parsed.data;
+      if (handleDeletedAccountApiResponse(resp, data)) {
+        setTransferError(data?.error || 'تم حذف هذا الحساب من قاعدة البيانات.');
+        setTransferStep('form');
+        return;
+      }
       if (!resp.ok || !data?.success || !data?.order) {
         const serverMessage =
           typeof data?.error === 'string' && data.error.trim()

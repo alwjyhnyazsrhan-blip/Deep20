@@ -248,8 +248,10 @@ export function createApiApp(): express.Express {
       if (!userRow) {
         return res.status(401).json({
           success: false,
+          code: "USER_DELETED",
+          accountDeleted: true,
           error:
-            "لم يتم العثور على سجل حسابك في قاعدة بيانات Supabase (جدول users). تأكد من إتمام الدخول ومزامنة الحساب ثم حاول مجدداً.",
+            "لم يتم العثور على سجل حسابك في قاعدة بيانات Supabase (جدول users). يرجى تسجيل الدخول أو إنشاء حساب جديد.",
         });
       }
 
@@ -257,6 +259,7 @@ export function createApiApp(): express.Express {
       if (rowData.sessionStatus === "EXPIRED") {
         return res.status(401).json({
           success: false,
+          code: "SESSION_EXPIRED",
           error: "انتهت صلاحية جلستك الحالية أو تم تسجيل الدخول من جهاز آخر. حدّث الصفحة وأعد المحاولة.",
         });
       }
@@ -681,19 +684,26 @@ export function createApiApp(): express.Express {
         });
       }
 
-      const userPayload = row
-        ? {
-            ...(row.data && typeof row.data === "object" ? row.data : {}),
-            id: row.id,
-            userId: row.id,
-            username: row.data?.username || row.name || "",
-            email: row.data?.email || row.email || "",
-            avatar: row.data?.avatar || row.avatar || "⚓",
-            gold: typeof row.data?.gold === "number" ? row.data.gold : Number(row.gold || 0),
-            gems: typeof row.data?.gems === "number" ? row.data.gems : Number(row.gems || 0),
-            updatedAt: row.data?.updatedAt || row.updated_at,
-          }
-        : null;
+      if (!row) {
+        return res.status(404).json({
+          success: false,
+          code: "USER_DELETED",
+          accountDeleted: true,
+          error: "تم حذف هذا الحساب من قاعدة البيانات. يرجى تسجيل الدخول مجدداً.",
+        });
+      }
+
+      const userPayload = {
+        ...(row.data && typeof row.data === "object" ? row.data : {}),
+        id: row.id,
+        userId: row.id,
+        username: row.data?.username || row.name || "",
+        email: row.data?.email || row.email || "",
+        avatar: row.data?.avatar || row.avatar || "⚓",
+        gold: typeof row.data?.gold === "number" ? row.data.gold : Number(row.gold || 0),
+        gems: typeof row.data?.gems === "number" ? row.data.gems : Number(row.gems || 0),
+        updatedAt: row.data?.updatedAt || row.updated_at,
+      };
 
       res.json({ success: true, user: userPayload });
     } catch (error: any) {
@@ -731,8 +741,17 @@ export function createApiApp(): express.Express {
         });
       }
 
+      if (!existingRow) {
+        return res.status(404).json({
+          success: false,
+          code: "USER_DELETED",
+          accountDeleted: true,
+          error: "تم حذف هذا الحساب من قاعدة البيانات ولا يمكن مزامنته أو إعادة إنشائه.",
+        });
+      }
+
       const existingData =
-        existingRow?.data && typeof existingRow.data === "object" ? existingRow.data : {};
+        existingRow.data && typeof existingRow.data === "object" ? existingRow.data : {};
       const nowIso = new Date().toISOString();
 
       const mergedData: Record<string, any> = {
@@ -740,7 +759,6 @@ export function createApiApp(): express.Express {
         userId: uid,
         updatedAt: nowIso,
       };
-      if (!existingRow) mergedData.createdAt = nowIso;
       if (username) mergedData.username = username;
       if (avatar) mergedData.avatar = avatar;
       if (email) mergedData.email = email;
@@ -753,24 +771,24 @@ export function createApiApp(): express.Express {
       const resolvedExp = typeof mergedData.exp === "number" ? mergedData.exp : 0;
       const computedLevel = Math.max(1, Math.floor(Math.sqrt(Math.max(0, resolvedExp)) / 10) + 1);
 
-      const upsertRow = {
-        id: uid,
-        name: String(mergedData.username || existingRow?.name || "قبطان"),
-        email: String(mergedData.email || existingRow?.email || ""),
-        avatar: String(mergedData.avatar || existingRow?.avatar || "⚓"),
-        gold: Math.max(0, Math.round(Number(mergedData.gold ?? existingRow?.gold ?? 0) || 0)),
-        gems: Math.max(0, Math.round(Number(mergedData.gems ?? existingRow?.gems ?? 0) || 0)),
+      const updateRow = {
+        name: String(mergedData.username || existingRow.name || "قبطان"),
+        email: String(mergedData.email || existingRow.email || ""),
+        avatar: String(mergedData.avatar || existingRow.avatar || "⚓"),
+        gold: Math.max(0, Math.round(Number(mergedData.gold ?? existingRow.gold ?? 0) || 0)),
+        gems: Math.max(0, Math.round(Number(mergedData.gems ?? existingRow.gems ?? 0) || 0)),
         level: computedLevel,
-        tribe_id: mergedData.tribeId ? String(mergedData.tribeId) : existingRow?.tribe_id || null,
+        tribe_id: mergedData.tribeId ? String(mergedData.tribeId) : existingRow.tribe_id || null,
         data: mergedData,
         updated_at: nowIso,
       };
 
       const { data: savedRow, error: writeErr } = await supabase
         .from("users")
-        .upsert(upsertRow, { onConflict: "id" })
+        .update(updateRow)
+        .eq("id", uid)
         .select("*")
-        .single();
+        .maybeSingle();
 
       if (writeErr) {
         console.error("[Supabase Server Sync Error]:", writeErr);
@@ -780,7 +798,16 @@ export function createApiApp(): express.Express {
         });
       }
 
-      res.json({ success: true, user: savedRow?.data || mergedData });
+      if (!savedRow) {
+        return res.status(404).json({
+          success: false,
+          code: "USER_DELETED",
+          accountDeleted: true,
+          error: "تم حذف هذا الحساب من قاعدة البيانات أثناء المزامنة.",
+        });
+      }
+
+      res.json({ success: true, user: savedRow.data || mergedData });
     } catch (error: any) {
       console.error("Failed to sync user with Supabase:", error);
       res.status(500).json({
@@ -801,10 +828,63 @@ export function createApiApp(): express.Express {
     }
 
     try {
+      const sb = getServerSupabaseClient();
+      if (!sb.ok) {
+        return res.status(503).json({
+          success: false,
+          code: "SUPABASE_NOT_CONFIGURED",
+          error: sb.error,
+        });
+      }
+
+      const checkActiveUserRow = async (uid: string) => {
+        const { data: userRow, error: userErr } = await sb.client
+          .from("users")
+          .select("id, data")
+          .eq("id", uid)
+          .maybeSingle();
+        if (userErr) {
+          return {
+            ok: false as const,
+            status: 500,
+            body: { success: false, error: "تعذر التحقق من حالة الحساب في قاعدة البيانات." },
+          };
+        }
+        if (!userRow) {
+          return {
+            ok: false as const,
+            status: 401,
+            body: {
+              success: false,
+              code: "USER_DELETED",
+              accountDeleted: true,
+              error: "تم حذف هذا الحساب من قاعدة البيانات. يرجى تسجيل الدخول مجدداً.",
+            },
+          };
+        }
+        const rowData = userRow.data && typeof userRow.data === "object" ? userRow.data : {};
+        if (rowData.sessionStatus === "EXPIRED") {
+          return {
+            ok: false as const,
+            status: 401,
+            body: {
+              success: false,
+              code: "SESSION_EXPIRED",
+              error: "انتهت صلاحية الجلسة أو تم تسجيل الدخول من جهاز آخر.",
+            },
+          };
+        }
+        return { ok: true as const };
+      };
+
       if (token.startsWith("usr.")) {
         const verified = verifyPlayerSessionToken(token);
         if (!verified) {
           return res.status(401).json({ success: false, error: "انتهت صلاحية رمز جلسة اللاعب" });
+        }
+        const rowCheck = await checkActiveUserRow(verified.uid);
+        if (!rowCheck.ok) {
+          return res.status(rowCheck.status).json(rowCheck.body);
         }
         return res.json({
           success: true,
@@ -818,28 +898,29 @@ export function createApiApp(): express.Express {
       }
 
       if (token.startsWith("g_session_")) {
-        return res.json({
-          success: true,
-          valid: true,
-          type: "session_token",
+        return res.status(401).json({
+          success: false,
+          code: "INVALID_SESSION_TOKEN",
+          error: "رمز الجلسة غير موثق أو منتهي الصلاحية. يرجى تسجيل الدخول مجدداً.",
         });
       }
 
-      const sb = getServerSupabaseClient();
-      if (sb.ok) {
-        const { data, error } = await sb.client.auth.getUser(token);
-        if (!error && data?.user) {
-          return res.json({
-            success: true,
-            valid: true,
-            user: {
-              uid: data.user.id,
-              email: data.user.email,
-              name: data.user.user_metadata?.full_name || data.user.user_metadata?.name,
-              avatar: data.user.user_metadata?.avatar_url,
-            },
-          });
+      const { data, error } = await sb.client.auth.getUser(token);
+      if (!error && data?.user) {
+        const rowCheck = await checkActiveUserRow(data.user.id);
+        if (!rowCheck.ok) {
+          return res.status(rowCheck.status).json(rowCheck.body);
         }
+        return res.json({
+          success: true,
+          valid: true,
+          user: {
+            uid: data.user.id,
+            email: data.user.email,
+            name: data.user.user_metadata?.full_name || data.user.user_metadata?.name,
+            avatar: data.user.user_metadata?.avatar_url,
+          },
+        });
       }
 
       return res.status(401).json({ success: false, error: "رمز التحقق غير صالح أو منتهي الصلاحية" });

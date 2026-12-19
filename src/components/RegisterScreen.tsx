@@ -299,7 +299,7 @@ export default function RegisterScreen({
             profileTheme: 'default',
             createdAt: nowIso,
             updatedAt: nowIso,
-          });
+          }, { allowCreate: true });
         } catch (dbErr) {
           console.error('[Supabase Register Error] Error setting initial profile:', dbErr);
         }

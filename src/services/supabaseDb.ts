@@ -210,6 +210,51 @@ export async function withNetworkRetry<T>(
   }
 }
 
+export function createUserDeletedError(uid?: string): Error {
+  const err = new Error(
+    `USER_DELETED: تم حذف الحساب${uid ? ` (${uid})` : ''} من قاعدة البيانات.`
+  ) as Error & { code?: string; accountDeleted?: boolean; status?: number };
+  err.code = 'USER_DELETED';
+  err.accountDeleted = true;
+  err.status = 401;
+  return err;
+}
+
+export function isUserDeletedError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error?.code || '').toUpperCase();
+  const msg = String(error?.message || error || '');
+  return (
+    code === 'USER_DELETED' ||
+    error?.accountDeleted === true ||
+    msg.includes('USER_DELETED') ||
+    msg.includes('USER_DOC_DELETED') ||
+    msg.includes('does not exist in public.users')
+  );
+}
+
+export function dispatchUserAccountDeleted(uid?: string | null, message?: string): void {
+  if (typeof localStorage !== 'undefined' && uid) {
+    try {
+      localStorage.removeItem(`local_user_backup_${uid}`);
+      localStorage.removeItem(`pending_user_save_${uid}`);
+    } catch {}
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('user-account-deleted', {
+        detail: {
+          uid: uid || null,
+          message:
+            message ||
+            'تم حذف هذا الحساب من قاعدة البيانات. يرجى تسجيل الدخول أو إنشاء حساب جديد.',
+          timestamp: Date.now(),
+        },
+      })
+    );
+  }
+}
+
 export async function getUserDoc(uid: string): Promise<Record<string, any> | null> {
   if (!uid) return null;
   try {
@@ -219,9 +264,14 @@ export async function getUserDoc(uid: string): Promise<Record<string, any> | nul
       return q.data;
     });
     const doc = rowToUserDoc(res);
-    if (doc && typeof localStorage !== 'undefined') {
+    if (typeof localStorage !== 'undefined') {
       try {
-        localStorage.setItem(`local_user_backup_${uid}`, JSON.stringify(doc));
+        if (doc) {
+          localStorage.setItem(`local_user_backup_${uid}`, JSON.stringify(doc));
+        } else {
+          localStorage.removeItem(`local_user_backup_${uid}`);
+          localStorage.removeItem(`pending_user_save_${uid}`);
+        }
       } catch {}
     }
     return doc;
@@ -340,9 +390,11 @@ export async function upsertUserDoc(
     increments?: Record<string, number>;
     skipReadIfAbsent?: boolean;
     mustExist?: boolean;
+    allowCreate?: boolean;
   }
 ): Promise<Record<string, any>> {
   if (!uid) throw new Error('Missing uid for upsertUserDoc');
+  const requireExisting = options?.allowCreate !== true;
 
   let existingDoc: Record<string, any> = {};
   if (!options?.skipReadIfAbsent) {
@@ -375,8 +427,9 @@ export async function upsertUserDoc(
       }
     } else if (existingRow) {
       existingDoc = rowToUserDoc(existingRow) || {};
-    } else if (options?.mustExist) {
-      throw new Error(`[Supabase upsertUserDoc] Row for user ${uid} does not exist in public.users.`);
+    } else if (requireExisting) {
+      dispatchUserAccountDeleted(uid);
+      throw createUserDeletedError(uid);
     }
   }
 
@@ -404,6 +457,17 @@ export async function upsertUserDoc(
 
   try {
     const res = await withNetworkRetry(async () => {
+      if (requireExisting) {
+        const { id: _rowId, ...updatePayload } = row;
+        const q = await supabase
+          .from('users')
+          .update(updatePayload)
+          .eq('id', uid)
+          .select('*')
+          .maybeSingle();
+        if (q.error) throw q.error;
+        return q.data;
+      }
       const q = await supabase.from('users').upsert(row, { onConflict: 'id' }).select('*').single();
       if (q.error) throw q.error;
       return q.data;
@@ -414,6 +478,10 @@ export async function upsertUserDoc(
   }
 
   if (writeErr) {
+    if (isUserDeletedError(writeErr)) {
+      dispatchUserAccountDeleted(uid);
+      throw writeErr;
+    }
     handleSupabaseError(writeErr, OperationType.WRITE, 'users');
     try {
       if (typeof localStorage !== 'undefined') {
@@ -421,6 +489,11 @@ export async function upsertUserDoc(
       }
     } catch {}
     throw writeErr;
+  }
+
+  if (requireExisting && !savedRow) {
+    dispatchUserAccountDeleted(uid);
+    throw createUserDeletedError(uid);
   }
 
   try {

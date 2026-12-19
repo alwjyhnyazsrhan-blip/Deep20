@@ -1,6 +1,12 @@
 import { auth } from '../firebase';
 import { OperationType, handleSupabaseError } from '../supabase';
-import { getUserDoc, upsertUserDoc } from './supabaseDb';
+import {
+  getUserDoc,
+  upsertUserDoc,
+  createUserDeletedError,
+  isUserDeletedError,
+  dispatchUserAccountDeleted,
+} from './supabaseDb';
 import { ShipState, CrewMember, ShipTowerUpgradeState, FishStorageUpgradeState, FishFreshnessState } from '../types';
 import { getOrCreateDeviceId } from './sessionManager';
 
@@ -159,6 +165,7 @@ export interface FinancialTransactionResult {
   newGems?: number;
   error?: string;
   isOffline?: boolean;
+  isDeleted?: boolean;
 }
 
 /**
@@ -190,7 +197,8 @@ export const executeFinancialTransaction = async (
           try {
             const data = await getUserDoc(user.uid);
             if (!data) {
-              throw new Error('لم يتم العثور على ملف المستخدم في قاعدة بيانات Supabase.');
+              dispatchUserAccountDeleted(user.uid);
+              throw createUserDeletedError(user.uid);
             }
 
             // Concurrent multi-device session check
@@ -269,10 +277,14 @@ export const executeFinancialTransaction = async (
               committedFields.fulfilledPaymentIds = [...fulfilledIds, params.paymentOrderId].slice(-100);
             }
 
-            await upsertUserDoc(user.uid, {
-              ...committedFields,
-              updatedAt: new Date().toISOString(),
-            });
+            await upsertUserDoc(
+              user.uid,
+              {
+                ...committedFields,
+                updatedAt: new Date().toISOString(),
+              },
+              { mustExist: true }
+            );
 
             return {
               newGold: calculatedGold,
@@ -281,6 +293,9 @@ export const executeFinancialTransaction = async (
             };
           } catch (attemptErr: any) {
             lastError = attemptErr;
+            if (isUserDeletedError(attemptErr)) {
+              throw attemptErr;
+            }
             if (isVersionConflictError(attemptErr) && attempt < MAX_CONFLICT_RETRIES) {
               const backoffMs = 140 * attempt + Math.floor(Math.random() * 140);
               await sleep(backoffMs);
@@ -312,6 +327,14 @@ export const executeFinancialTransaction = async (
       };
     } catch (error: any) {
       const errMsg = error?.message || String(error);
+      if (isUserDeletedError(error)) {
+        dispatchUserAccountDeleted(user.uid);
+        return {
+          success: false,
+          isDeleted: true,
+          error: 'تم حذف هذا الحساب من قاعدة البيانات. يرجى تسجيل الدخول مجدداً.',
+        };
+      }
       const isNetworkErr =
         errMsg.includes('offline') ||
         errMsg.includes('unavailable') ||

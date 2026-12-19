@@ -172,4 +172,66 @@ begin
   end if;
 end $$;
 
+-- ============================================================================
+-- الحذف المتسلسل للبيانات المرتبطة عند حذف مستخدم من جدول public.users
+-- ============================================================================
 
+-- تنظيف السجلات اليتيمة وربط المفاتيح الأجنبية بخاصية ON DELETE CASCADE بأمان
+do $$
+begin
+  -- جدول أعضاء القبائل (tribe_members)
+  if to_regclass('public.tribe_members') is not null then
+    delete from public.tribe_members tm
+    where not exists (select 1 from public.users u where u.id = tm.user_id);
+
+    if not exists (
+      select 1
+      from pg_constraint
+      where conname = 'fk_tribe_members_user_id_cascade'
+        and conrelid = 'public.tribe_members'::regclass
+    ) then
+      alter table public.tribe_members
+        add constraint fk_tribe_members_user_id_cascade
+        foreign key (user_id) references public.users(id) on delete cascade;
+    end if;
+  end if;
+
+  -- جدول طلبات التحويل البنكي اليدوي (manual_transfer_orders)
+  if to_regclass('public.manual_transfer_orders') is not null then
+    delete from public.manual_transfer_orders mto
+    where not exists (select 1 from public.users u where u.id = mto.user_id);
+
+    if not exists (
+      select 1
+      from pg_constraint
+      where conname = 'fk_manual_transfer_orders_user_id_cascade'
+        and conrelid = 'public.manual_transfer_orders'::regclass
+    ) then
+      alter table public.manual_transfer_orders
+        add constraint fk_manual_transfer_orders_user_id_cascade
+        foreign key (user_id) references public.users(id) on delete cascade;
+    end if;
+  end if;
+end $$;
+
+-- مشغّل (Trigger) لحذف كافة البيانات المرتبطة بالمستخدم من الجداول التي قد تحتوي معرّفات اختيارية أو خصوم (chats / harbor_events)
+create or replace function public.cascade_cleanup_deleted_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from public.tribe_members where user_id = old.id;
+  delete from public.manual_transfer_orders where user_id = old.id;
+  delete from public.chats where user_id = old.id;
+  delete from public.harbor_events where attacker_id = old.id or target_id = old.id;
+  return old;
+end;
+$$;
+
+drop trigger if exists trg_cascade_cleanup_deleted_user on public.users;
+create trigger trg_cascade_cleanup_deleted_user
+  after delete on public.users
+  for each row
+  execute function public.cascade_cleanup_deleted_user();

@@ -1,5 +1,12 @@
 import { auth } from '../firebase';
-import { getUserDoc, upsertUserDoc, subscribeToUserDoc, isTransientRealtimeError } from './supabaseDb';
+import {
+  getUserDoc,
+  upsertUserDoc,
+  subscribeToUserDoc,
+  isTransientRealtimeError,
+  dispatchUserAccountDeleted,
+  isUserDeletedError,
+} from './supabaseDb';
 
 export interface ActiveSessionInfo {
   sessionId: string;
@@ -122,6 +129,94 @@ export function clearLocalSessionId(): void {
 }
 
 /**
+ * Completely wipes local user/session/game state from memory, localStorage, sessionStorage,
+ * and accessible cookies when a user account is deleted from Supabase.
+ */
+export function clearAllUserLocalData(uid?: string | null): void {
+  inMemorySessionId = null;
+  inMemoryDeviceId = null;
+  inMemoryLoginInProgress = false;
+
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const exactKeysToRemove = new Set<string>([
+        'kod_is_logged_in',
+        'local_all_users_cache',
+        'last_private_chat_uid',
+        'last_private_chat_name',
+        'kod_remembered_identifier',
+        'kod_remembered_email',
+        'kod_saved_avatars',
+        'saved_avatar',
+      ]);
+      if (uid) {
+        exactKeysToRemove.add(`local_user_backup_${uid}`);
+        exactKeysToRemove.add(`pending_user_save_${uid}`);
+        exactKeysToRemove.add(`web_push_sub_endpoint_${uid}`);
+      }
+
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key) continue;
+        const lower = key.toLowerCase();
+        if (
+          exactKeysToRemove.has(key) ||
+          key.startsWith('local_user_backup_') ||
+          key.startsWith('pending_user_save_') ||
+          key.startsWith('tribe_monster_cache_') ||
+          key.startsWith('tribe_donate_time_') ||
+          key.startsWith('web_push_sub_endpoint_') ||
+          key.startsWith('sb-') ||
+          key.startsWith('kod_') ||
+          lower.includes('supabase') ||
+          lower.includes('firebase') ||
+          lower.includes('session') ||
+          lower.includes('auth') ||
+          lower.includes('token') ||
+          lower.includes('remember') ||
+          lower.includes('avatar') ||
+          (uid && key.includes(uid))
+        ) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        localStorage.removeItem(key);
+      }
+    } catch (err) {
+      console.warn('[SESSION] Failed clearing localStorage:', err);
+    }
+  }
+
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      sessionStorage.clear();
+    } catch (err) {
+      console.warn('[SESSION] Failed clearing sessionStorage:', err);
+    }
+  }
+
+  if (typeof document !== 'undefined' && typeof document.cookie === 'string') {
+    try {
+      const cookies = document.cookie.split(';');
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      for (const rawCookie of cookies) {
+        const eqIdx = rawCookie.indexOf('=');
+        const cookieName = (eqIdx >= 0 ? rawCookie.slice(0, eqIdx) : rawCookie).trim();
+        if (!cookieName) continue;
+        document.cookie = `${cookieName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+        if (host) {
+          document.cookie = `${cookieName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=${host}`;
+        }
+      }
+    } catch (err) {
+      console.warn('[SESSION] Failed clearing cookies:', err);
+    }
+  }
+}
+
+/**
  * Registers a new session in Supabase `users` table when the user logs in from this device.
  */
 export async function registerNewUserSession(userId: string): Promise<{ sessionId: string; deviceId: string }> {
@@ -135,17 +230,28 @@ export async function registerNewUserSession(userId: string): Promise<{ sessionI
   try {
     const existing = await getUserDoc(userId);
     if (existing) {
-      await upsertUserDoc(userId, {
-        currentSessionId: newSessionId,
-        currentDeviceId: deviceId,
-        sessionStatus: 'ACTIVE',
-        lastLoginDevice: deviceInfo,
-        lastLoginAt: now,
-        sessionUpdatedAt: now,
-        updatedAt: now,
-      });
+      await upsertUserDoc(
+        userId,
+        {
+          currentSessionId: newSessionId,
+          currentDeviceId: deviceId,
+          sessionStatus: 'ACTIVE',
+          lastLoginDevice: deviceInfo,
+          lastLoginAt: now,
+          sessionUpdatedAt: now,
+          updatedAt: now,
+        },
+        { mustExist: true }
+      );
+    } else {
+      clearLocalSessionId();
+      dispatchUserAccountDeleted(userId);
     }
   } catch (error: any) {
+    if (isUserDeletedError(error)) {
+      clearLocalSessionId();
+      dispatchUserAccountDeleted(userId);
+    }
     console.error('[SESSION] Error registering session in Supabase:', error?.message || error, error);
   }
 
@@ -157,7 +263,7 @@ export async function registerNewUserSession(userId: string): Promise<{ sessionI
  */
 export async function recoverSessionFromDevice(
   userId: string
-): Promise<{ sessionId: string; deviceId: string; userDocData?: any }> {
+): Promise<{ sessionId: string; deviceId: string; userDocData?: any; userDeleted?: boolean }> {
   const newSessionId = generateSessionId();
   const deviceId = getOrCreateDeviceId();
   const deviceInfo = getClientDeviceInfo();
@@ -167,18 +273,24 @@ export async function recoverSessionFromDevice(
 
   const existing = await getUserDoc(userId);
   if (!existing) {
-    return { sessionId: newSessionId, deviceId };
+    clearLocalSessionId();
+    dispatchUserAccountDeleted(userId);
+    return { sessionId: newSessionId, deviceId, userDeleted: true };
   }
 
-  const saved = await upsertUserDoc(userId, {
-    currentSessionId: newSessionId,
-    currentDeviceId: deviceId,
-    sessionStatus: 'ACTIVE',
-    lastLoginDevice: deviceInfo,
-    lastLoginAt: now,
-    sessionUpdatedAt: now,
-    updatedAt: now,
-  });
+  const saved = await upsertUserDoc(
+    userId,
+    {
+      currentSessionId: newSessionId,
+      currentDeviceId: deviceId,
+      sessionStatus: 'ACTIVE',
+      lastLoginDevice: deviceInfo,
+      lastLoginAt: now,
+      sessionUpdatedAt: now,
+      updatedAt: now,
+    },
+    { mustExist: true }
+  );
 
   return { sessionId: newSessionId, deviceId, userDocData: saved };
 }
@@ -191,6 +303,7 @@ export async function verifyActiveSession(
   _force: boolean = false
 ): Promise<{
   isValid: boolean;
+  isDeleted?: boolean;
   activeSessionId?: string;
   localSessionId?: string | null;
   deviceInfo?: string;
@@ -208,7 +321,15 @@ export async function verifyActiveSession(
   try {
     const data = await getUserDoc(targetUid);
     if (!data) {
-      return { isValid: true };
+      clearLocalSessionId();
+      dispatchUserAccountDeleted(targetUid);
+      return {
+        isValid: false,
+        isDeleted: true,
+        localSessionId,
+        isSameDevice: false,
+        error: 'USER_DELETED',
+      };
     }
 
     const serverDeviceId = data.currentDeviceId;
@@ -218,13 +339,22 @@ export async function verifyActiveSession(
 
     if (!serverDeviceId || !serverSessionId) {
       const newSessionId = localSessionId || generateSessionId();
-      await upsertUserDoc(targetUid, {
-        currentSessionId: newSessionId,
-        currentDeviceId: localDeviceId,
-        sessionStatus: 'ACTIVE',
-        lastLoginDevice: getClientDeviceInfo(),
-        sessionUpdatedAt: new Date().toISOString(),
-      }).catch((err) => {
+      await upsertUserDoc(
+        targetUid,
+        {
+          currentSessionId: newSessionId,
+          currentDeviceId: localDeviceId,
+          sessionStatus: 'ACTIVE',
+          lastLoginDevice: getClientDeviceInfo(),
+          sessionUpdatedAt: new Date().toISOString(),
+        },
+        { mustExist: true }
+      ).catch((err) => {
+        if (isUserDeletedError(err)) {
+          clearLocalSessionId();
+          dispatchUserAccountDeleted(targetUid);
+          throw err;
+        }
         console.error('[SESSION] Failed to initialize missing session in Supabase:', err);
       });
       setLocalSessionId(newSessionId);
