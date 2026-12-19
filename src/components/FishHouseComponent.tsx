@@ -14,6 +14,7 @@ import {
   formatMarketPrice,
   getFishUnitPrice,
   FISH_FREEZE_CARD_ICON,
+  GOLD_COIN_ICON,
 } from '../data';
 import { FishStorageUpgradeState, FishFreshnessState } from '../types';
 import { formatFishingCountdown } from '../utils/fishingTimer';
@@ -60,6 +61,34 @@ export const getFishHouseData = (level: number) => {
     nextCapacity: isMaxLevel ? capacity : getFishHouseCapacity(currentLevel + 1),
     durationText: isMaxLevel ? '' : formatFishHouseUpgradeDuration(currentLevel + 1),
   };
+};
+
+// RTL-safe countdown formatter (prevents "4ي 23:23:34" from flipping into "423:23:34 ي" inside dir="ltr")
+const renderRtlSafeCountdown = (ms: number) => {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const hms = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  if (days > 0) {
+    const dayLabel = days === 1 ? 'يوم' : days === 2 ? 'يومان' : days <= 10 ? `${days} أيام` : `${days} يوماً`;
+    return (
+      <span className="inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap" dir="rtl">
+        <span>{dayLabel}</span>
+        <span className="opacity-70">•</span>
+        <span dir="ltr" className="font-mono">
+          {hms}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span dir="ltr" className="font-mono tabular-nums whitespace-nowrap">
+      {hms}
+    </span>
+  );
 };
 
 // Visual characteristics for each fish card matching the royal warehouse aesthetic
@@ -524,20 +553,20 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                   أعلى سعر: 8–9 صباحاً و 10–11 مساءً
                 </span>
               </div>
-              <div className="text-xs sm:text-sm text-amber-100/95 font-bold flex items-center gap-2 flex-wrap">
+              <div className="text-sm sm:text-base text-amber-100/95 font-bold flex items-center gap-2 flex-wrap">
                 <span>⏳ {marketWindow.nextActionLabel} خلال:</span>
-                <span className="font-mono font-black text-amber-300 text-sm sm:text-base tabular-nums" dir="ltr">
-                  {formatFishingCountdown(marketWindow.remainingMs)}
+                <span className="px-2.5 py-0.5 rounded-lg bg-slate-950/85 border border-amber-400/50 font-black text-amber-300 text-base sm:text-lg">
+                  {renderRtlSafeCountdown(marketWindow.remainingMs)}
                 </span>
               </div>
-              <div className="text-[11px] sm:text-xs font-extrabold flex items-center gap-2 flex-wrap pt-1 mt-0.5 border-t border-white/10">
+              <div className="text-sm sm:text-base font-black flex items-center gap-2 flex-wrap pt-1.5 mt-1 border-t border-white/15">
                 <span className={submarineWindow.isSurgeActive ? 'text-emerald-300' : 'text-cyan-200'}>
                   {submarineWindow.isSurgeActive
                     ? '🤿 ذروة سمك الغواصات فعّالة الآن (9–10 م)!'
                     : '🤿 ارتفاع سمك الغواصات: كل خميس 9:00 – 10:00 مساءً (ساعة واحدة)'}
                 </span>
-                <span className="font-mono font-black text-cyan-300 tabular-nums" dir="ltr">
-                  ({formatFishingCountdown(submarineWindow.remainingMs)})
+                <span className="px-2.5 py-0.5 rounded-lg bg-slate-950/85 border border-cyan-400/60 text-amber-300 text-sm sm:text-base font-black">
+                  {renderRtlSafeCountdown(submarineWindow.remainingMs)}
                 </span>
               </div>
             </div>
@@ -971,55 +1000,66 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
             </div>
           </div>
 
-          {/* Status Row — Live Surge Window & Market Table Trigger */}
-          <div className="w-full flex items-center justify-between gap-2 my-2.5 text-base font-extrabold flex-wrap">
+          {/* Status Row — Enlarged & High-Clarity Surge Banner + Action Buttons */}
+          <div className="w-full flex flex-col gap-3 my-3">
             {selectedQuote?.isSubmarineMarket ? (
               <div
-                className={`border px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black ${
+                className={`w-full border-2 px-4 sm:px-5 py-3.5 sm:py-4 rounded-2xl shadow-lg flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-right ${
                   submarineWindow.isSurgeActive
-                    ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
-                    : 'bg-indigo-950/95 border-indigo-400/60 text-cyan-200'
+                    ? 'bg-emerald-950/95 border-emerald-400 shadow-emerald-500/25'
+                    : 'bg-gradient-to-l from-indigo-950/95 via-slate-900/95 to-cyan-950/95 border-cyan-400/80 shadow-cyan-500/20'
                 }`}
               >
-                {submarineWindow.isSurgeActive
-                  ? '🤿 ذروة سمك الغواصات فعّالة الآن (الخميس 9–10 م)!'
-                  : '🤿 سمك الغواصات يرتفع كل خميس 9:00 – 10:00 مساءً فقط'}
+                <span className="text-base sm:text-xl font-black text-white leading-snug">
+                  {submarineWindow.isSurgeActive
+                    ? '🤿 ذروة سمك الغواصات فعّالة الآن (الخميس 9:00 – 10:00 م)!'
+                    : '🤿 سمك الغواصات يرتفع كل خميس 9:00 – 10:00 مساءً فقط'}
+                </span>
+                <span className="px-3.5 py-1.5 rounded-xl bg-slate-950/90 border-2 border-amber-400/70 text-amber-300 text-sm sm:text-lg font-black shrink-0">
+                  ⏳ {renderRtlSafeCountdown(submarineWindow.remainingMs)}
+                </span>
               </div>
             ) : (
               <div
-                className={`border px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black ${
+                className={`w-full border-2 px-4 sm:px-5 py-3.5 sm:py-4 rounded-2xl shadow-lg flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-right ${
                   marketWindow.isSurgeActive
-                    ? 'bg-amber-950/90 border-amber-400 text-amber-200'
-                    : 'bg-sky-950/95 border-sky-400/50 text-sky-200'
+                    ? 'bg-amber-950/95 border-amber-400 shadow-amber-500/25'
+                    : 'bg-gradient-to-l from-sky-950/95 via-slate-900/95 to-sky-950/95 border-sky-400/80 shadow-sky-500/20'
                 }`}
               >
-                {marketWindow.isSurgeActive
-                  ? '🔥 ساعة الذروة (أعلى سعر): 8–9 ص و 10–11 م'
-                  : `📉 ${marketWindow.slotLabel} • أعلى سعر: 8–9 ص و 10–11 م`}
+                <span className="text-base sm:text-xl font-black text-white leading-snug">
+                  {marketWindow.isSurgeActive
+                    ? '🔥 ساعة الذروة (أعلى سعر): 8–9 ص و 10–11 م'
+                    : `📉 ${marketWindow.slotLabel} • أعلى سعر: 8–9 ص و 10–11 م`}
+                </span>
+                <span className="px-3.5 py-1.5 rounded-xl bg-slate-950/90 border-2 border-amber-400/70 text-amber-300 text-sm sm:text-lg font-black shrink-0">
+                  ⏳ {renderRtlSafeCountdown(marketWindow.remainingMs)}
+                </span>
               </div>
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setShowMarketBoard(true)}
-                className="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black bg-amber-400 hover:bg-amber-300 text-slate-950 border border-amber-200 shadow-md transition-all active:scale-95 cursor-pointer"
+                className="w-full px-4 py-3.5 sm:py-4 rounded-2xl text-base sm:text-xl font-black bg-amber-400 hover:bg-amber-300 text-slate-950 border-2 border-amber-100 shadow-xl transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-2"
               >
-                📊 جدول الأسعار
+                <span className="text-xl sm:text-2xl leading-none">📊</span>
+                <span>جدول الأسعار</span>
               </button>
-              <button 
+              <button
                 type="button"
                 onClick={handleToggleFreeze}
-                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black transition-all border active:scale-95 shadow-md cursor-pointer flex items-center gap-1.5 ${
-                  isFrozen 
-                    ? 'bg-cyan-500 hover:bg-cyan-400 border-cyan-200 text-slate-950 shadow-cyan-500/40' 
-                    : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
+                className={`w-full px-4 py-3.5 sm:py-4 rounded-2xl text-base sm:text-xl font-black transition-all border-2 active:scale-95 shadow-xl cursor-pointer flex items-center justify-center gap-2 ${
+                  isFrozen
+                    ? 'bg-cyan-500 hover:bg-cyan-400 border-cyan-100 text-slate-950 shadow-cyan-500/40'
+                    : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-200 text-white shadow-emerald-600/35'
                 }`}
               >
                 <img
                   src={FISH_FREEZE_CARD_ICON}
                   alt=""
-                  className="w-5 h-5 rounded object-cover border border-white/50"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover border-2 border-white/70 shrink-0"
                 />
                 <span>
                   {isFrozen
@@ -1224,14 +1264,22 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                       )}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm flex-wrap">
                     <span className="text-slate-900 font-black">
                       {selectedQuote.isSubmarineMarket ? 'موعد الارتفاع القادم:' : 'الصفقة التالية:'}
                     </span>
-                    <span className="text-sky-700 font-black tabular-nums" dir="ltr">
-                      {selectedQuote.isSubmarineMarket
-                        ? `${formatFishingCountdown(submarineWindow.remainingMs)} (${submarineWindow.nextSlotLabel})`
-                        : `${formatFishingCountdown(marketWindow.remainingMs)} (${marketWindow.nextSlotLabel})`}
+                    <span className="text-sky-700 font-black flex items-center gap-2 flex-wrap" dir="rtl">
+                      {selectedQuote.isSubmarineMarket ? (
+                        <>
+                          {renderRtlSafeCountdown(submarineWindow.remainingMs)}
+                          <span className="text-sm sm:text-base text-slate-700">({submarineWindow.nextSlotLabel})</span>
+                        </>
+                      ) : (
+                        <>
+                          {renderRtlSafeCountdown(marketWindow.remainingMs)}
+                          <span className="text-sm sm:text-base text-slate-700">({marketWindow.nextSlotLabel})</span>
+                        </>
+                      )}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 bg-white/75 border-2 border-[#d4c392]/90 rounded-2xl px-4 py-3 shadow-sm flex-wrap">
@@ -1493,24 +1541,24 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
           onClick={() => setShowMarketBoard(false)}
         >
           <div
-            className="bg-slate-950 border-[3px] border-amber-400 rounded-3xl p-4 sm:p-6 max-w-5xl w-[98%] max-h-[94vh] flex flex-col shadow-[0_0_50px_rgba(245,158,11,0.3)] font-['Cairo',_sans-serif]"
+            className="bg-slate-950 border-[3px] border-amber-400 rounded-3xl p-3.5 sm:p-6 max-w-5xl w-full sm:w-[98%] max-h-[96vh] flex flex-col shadow-[0_0_50px_rgba(245,158,11,0.35)] font-['Cairo',_sans-serif]"
             dir="rtl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-3 border-b-2 border-slate-800 pb-4 mb-4">
+            <div className="flex items-start justify-between gap-3 border-b-2 border-slate-800 pb-3.5 mb-3.5">
               <div>
-                <h4 className="text-amber-300 font-black text-xl sm:text-3xl drop-shadow">
+                <h4 className="text-amber-300 font-black text-2xl sm:text-3xl drop-shadow">
                   📊 جدول أسعار الأسماك الكامل
                 </h4>
-                <p className="text-sm sm:text-base text-sky-200 font-bold mt-1">
-                  مقارنة أقل سعر وأعلى سعر والسعر المباشر الآن لجميع أنواع الأسماك ({allMarketQuotes.length} نوع)
+                <p className="text-sm sm:text-lg text-sky-100 font-bold mt-1 leading-relaxed">
+                  أقل سعر وأعلى سعر والسعر المباشر الآن لجميع الأسماك ({allMarketQuotes.length + submarineMarketQuotes.length} نوع)
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowMarketBoard(false)}
-                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-black text-xl flex items-center justify-center border-2 border-white/60 cursor-pointer shrink-0 shadow-lg"
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-black text-2xl flex items-center justify-center border-2 border-white/80 cursor-pointer shrink-0 shadow-lg"
                 title="إغلاق جدول الأسعار"
               >
                 ✕
@@ -1518,77 +1566,79 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
             </div>
 
             {/* Clear Two-Window Schedule Explanation + Live Status */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 mb-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
               <div
-                className={`rounded-2xl px-4 py-3 border-2 transition-all ${
+                className={`rounded-2xl px-4 py-3.5 border-2 transition-all ${
                   marketWindow.isSurgeActive
-                    ? 'bg-amber-950/75 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.28)]'
-                    : 'bg-slate-900/90 border-amber-500/40'
+                    ? 'bg-amber-950/85 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.28)]'
+                    : 'bg-slate-900/95 border-amber-500/60'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-amber-300 font-black text-sm sm:text-base">
-                    🔥 ساعات الذروة (أعلى سعر للجميع)
+                <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                  <span className="text-amber-300 font-black text-base sm:text-lg">
+                    🔥 ساعات الذروة (الأسماك العادية)
                   </span>
                   {marketWindow.isSurgeActive && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-black">
+                    <span className="px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs sm:text-sm font-black">
                       فعّالة الآن
                     </span>
                   )}
                 </div>
-                <div className="text-white font-black text-sm sm:text-lg">
+                <div className="text-white font-black text-base sm:text-xl leading-snug">
                   8:00 – 9:00 صباحاً &nbsp;|&nbsp; 10:00 – 11:00 مساءً
                 </div>
               </div>
 
               <div
-                className={`rounded-2xl px-4 py-3 border-2 transition-all ${
+                className={`rounded-2xl px-4 py-3.5 border-2 transition-all ${
                   !marketWindow.isSurgeActive
-                    ? 'bg-sky-950/80 border-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.22)]'
-                    : 'bg-slate-900/90 border-slate-700'
+                    ? 'bg-sky-950/90 border-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.22)]'
+                    : 'bg-slate-900/95 border-slate-700'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-sky-300 font-black text-sm sm:text-base">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+                  <span className="text-sky-200 font-black text-sm sm:text-base">
                     ⏳ {marketWindow.nextActionLabel}
                   </span>
-                  <span className="font-mono font-black text-amber-300 text-base sm:text-xl tabular-nums" dir="ltr">
-                    {formatFishingCountdown(marketWindow.remainingMs)}
+                  <span className="px-3 py-1 rounded-xl bg-slate-950/90 border-2 border-amber-400/70 text-amber-300 font-black text-lg sm:text-2xl leading-none">
+                    {renderRtlSafeCountdown(marketWindow.remainingMs)}
                   </span>
                 </div>
-                <div className="text-slate-200 font-bold text-xs sm:text-base">
-                  باقي الأوقات (9:00 ص – 10:00 م و 11:00 م – 8:00 ص): أقل سعر للجميع
+                <div className="text-slate-100 font-bold text-xs sm:text-base leading-snug">
+                  باقي الأوقات: أقل سعر للأسماك العادية
                 </div>
               </div>
             </div>
 
-            {/* Submarine Thursday Weekly Surge Banner */}
+            {/* Submarine Thursday Weekly Surge Banner — Enlarged & High-Contrast */}
             <div
-              className={`rounded-2xl px-4 py-3 mb-3.5 border-2 flex flex-wrap items-center justify-between gap-2 transition-all ${
+              className={`rounded-2xl px-4 py-3.5 mb-3.5 border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${
                 submarineWindow.isSurgeActive
-                  ? 'bg-emerald-950/80 border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
-                  : 'bg-indigo-950/75 border-cyan-400/60'
+                  ? 'bg-emerald-950/90 border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.3)]'
+                  : 'bg-gradient-to-l from-indigo-950/95 via-slate-900/95 to-cyan-950/95 border-cyan-400/80 shadow-[0_0_18px_rgba(34,211,238,0.18)]'
               }`}
             >
-              <div className="flex flex-col gap-0.5">
+              <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-cyan-200 font-black text-sm sm:text-base">
-                    🤿 نظام ارتفاع سعر سمك الغواصات: كل خميس من 9:00 إلى 10:00 مساءً (ساعة واحدة فقط)
+                  <span className="text-white font-black text-base sm:text-xl leading-snug">
+                    🤿 ذروة سمك الغواصات: كل خميس 9:00 – 10:00 مساءً
                   </span>
                   {submarineWindow.isSurgeActive && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-xs font-black">
+                    <span className="px-3 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-xs sm:text-sm font-black">
                       مرتفع الآن
                     </span>
                   )}
                 </div>
-                <div className="text-slate-200 font-bold text-xs sm:text-sm">
-                  أقل ارتفاع يبدأ من 21 ⭐ وأعلى ارتفاع يصل إلى 36 • باقي أيام الأسبوع: أقل سعر
+                <div className="text-cyan-100 font-bold text-sm sm:text-base">
+                  ساعة واحدة فقط أسبوعياً • أقل سعر 21 ⭐ وأعلى سعر 36
                 </div>
               </div>
-              <div className="flex flex-col items-end">
-                <span className="text-[11px] font-bold text-cyan-200">{submarineWindow.nextActionLabel}</span>
-                <span className="font-mono font-black text-amber-300 text-base sm:text-lg tabular-nums" dir="ltr">
-                  {formatFishingCountdown(submarineWindow.remainingMs)}
+              <div className="flex flex-col items-center sm:items-end gap-1 shrink-0 bg-slate-950/85 border-2 border-amber-400/70 rounded-2xl px-4 py-2.5">
+                <span className="text-xs sm:text-sm font-black text-cyan-200">
+                  {submarineWindow.isSurgeActive ? 'ينتهي الارتفاع خلال:' : 'المتبقي ليوم الخميس 9:00 م:'}
+                </span>
+                <span className="font-black text-amber-300 text-xl sm:text-2xl leading-none">
+                  {renderRtlSafeCountdown(submarineWindow.remainingMs)}
                 </span>
               </div>
             </div>
@@ -1598,24 +1648,30 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               type="text"
               value={marketSearch}
               onChange={(e) => setMarketSearch(e.target.value)}
-              placeholder="🔍 ابحث باسم السمكة أو رقم المستوى (مثل: هامور، قرش، الحوت الصيني، 25)..."
-              className="w-full mb-3.5 px-4 sm:px-5 py-3 sm:py-3.5 rounded-2xl bg-slate-900 border-2 border-sky-400/50 text-white text-base sm:text-lg font-bold placeholder:text-slate-400 focus:outline-none focus:border-amber-400 shadow-inner"
+              placeholder="🔍 ابحث باسم السمكة أو رقم المستوى (مثل: هامور، قرش، الحوت الصيني)..."
+              className="w-full mb-3.5 px-4 sm:px-5 py-3.5 rounded-2xl bg-slate-900 border-2 border-sky-400/60 text-white text-base sm:text-lg font-bold placeholder:text-slate-300 focus:outline-none focus:border-amber-400 shadow-inner"
             />
 
             {/* Large Spacious Table */}
-            <div className="flex-1 overflow-y-auto pr-1 space-y-2.5">
+            <div className="flex-1 overflow-y-auto pr-0.5 space-y-3">
               {/* Dedicated Submarine Fish Section */}
               {submarineMarketQuotes.length > 0 && (
-                <div className="mb-4 space-y-2">
-                  <div className="px-4 py-2 rounded-xl bg-gradient-to-l from-indigo-900/90 to-cyan-950/90 border-2 border-cyan-400/60 flex items-center justify-between gap-2">
-                    <span className="text-amber-300 font-black text-sm sm:text-lg">
-                      🤿 أسعار سمك الغواصات (الذروة: كل خميس 9:00 – 10:00 م)
+                <div className="mb-5 space-y-2.5">
+                  <div className="px-4 py-3 rounded-2xl bg-gradient-to-l from-indigo-900 to-cyan-900 border-2 border-cyan-300/80 flex items-center justify-between gap-2 flex-wrap shadow-md">
+                    <span className="text-amber-300 font-black text-lg sm:text-2xl">
+                      🤿 أسعار سمك الغواصات
                     </span>
-                    <span className="text-xs font-extrabold text-cyan-200">
-                      {submarineWindow.isSurgeActive ? '🔥 أعلى سعر الآن' : '📉 أقل سعر حالياً'}
+                    <span
+                      className={`px-3 py-1 rounded-xl text-xs sm:text-base font-black border ${
+                        submarineWindow.isSurgeActive
+                          ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                          : 'bg-slate-950/85 text-cyan-200 border-cyan-400/60'
+                      }`}
+                    >
+                      {submarineWindow.isSurgeActive ? '🔥 أعلى سعر الآن' : '📉 أقل سعر حالياً (خميس 9–10 م)'}
                     </span>
                   </div>
-                  <div className="grid grid-cols-12 gap-2 sm:gap-3 px-3 sm:px-5 py-2.5 rounded-2xl bg-slate-900 border border-cyan-500/40 text-xs sm:text-sm font-black text-cyan-200">
+                  <div className="grid grid-cols-12 gap-2 sm:gap-3 px-2.5 sm:px-5 py-3 rounded-2xl bg-slate-900 border-2 border-cyan-400/50 text-sm sm:text-lg font-black text-white">
                     <div className="col-span-5">نوع السمكة / المستوى</div>
                     <div className="col-span-2 text-center text-emerald-300">أقل سعر</div>
                     <div className="col-span-2 text-center text-rose-300">أعلى سعر</div>
@@ -1624,14 +1680,14 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                   {submarineMarketQuotes.map((item) => (
                     <div
                       key={item.id}
-                      className={`grid grid-cols-12 gap-2 sm:gap-3 items-center px-3 sm:px-5 py-3 rounded-2xl border-2 transition-colors ${
+                      className={`grid grid-cols-12 gap-2 sm:gap-3 items-center px-2.5 sm:px-5 py-3.5 rounded-2xl border-2 transition-colors ${
                         item.isPeak
-                          ? 'bg-gradient-to-l from-emerald-950/65 via-slate-900 to-indigo-950/65 border-emerald-400/80'
-                          : 'bg-indigo-950/40 border-cyan-500/35'
+                          ? 'bg-gradient-to-l from-emerald-950/75 via-slate-900 to-indigo-950/75 border-emerald-400 shadow-[0_2px_16px_rgba(16,185,129,0.22)]'
+                          : 'bg-indigo-950/55 border-cyan-400/50'
                       }`}
                     >
-                      <div className="col-span-5 flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-slate-950 border border-cyan-400/45 flex items-center justify-center shrink-0 p-1 overflow-hidden">
+                      <div className="col-span-5 flex items-center gap-2.5 sm:gap-4 min-w-0">
+                        <div className="w-14 h-14 sm:w-[72px] sm:h-[72px] rounded-2xl bg-slate-950 border-2 border-cyan-400/60 flex items-center justify-center shrink-0 p-1 overflow-hidden shadow-inner">
                           <img
                             src={item.image}
                             alt={item.name}
@@ -1639,38 +1695,39 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                             className="w-full h-full object-contain"
                           />
                         </div>
-                        <div className="min-w-0 flex flex-col">
-                          <span className="text-white font-black text-sm sm:text-lg leading-snug truncate">
+                        <div className="min-w-0 flex flex-col gap-0.5">
+                          <span className="text-white font-black text-base sm:text-xl leading-tight break-words">
                             {item.name}
                           </span>
-                          <span className="text-xs sm:text-sm font-bold text-amber-300">
+                          <span className="text-xs sm:text-base font-black text-amber-300">
                             {item.tierLabel}
                           </span>
                         </div>
                       </div>
                       <div className="col-span-2 flex justify-center">
-                        <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-emerald-950/75 border border-emerald-500/40 text-emerald-300 font-black text-sm sm:text-lg tabular-nums">
+                        <span className="min-w-[44px] sm:min-w-[58px] text-center px-2 sm:px-3.5 py-2 rounded-xl bg-emerald-950 border-2 border-emerald-400/70 text-emerald-300 font-black text-lg sm:text-2xl tabular-nums">
                           {formatMarketPrice(item.minPrice)}
                         </span>
                       </div>
                       <div className="col-span-2 flex justify-center">
-                        <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-rose-950/75 border border-rose-500/40 text-rose-300 font-black text-sm sm:text-lg tabular-nums">
+                        <span className="min-w-[44px] sm:min-w-[58px] text-center px-2 sm:px-3.5 py-2 rounded-xl bg-rose-950 border-2 border-rose-400/70 text-rose-300 font-black text-lg sm:text-2xl tabular-nums">
                           {formatMarketPrice(item.maxPrice)}
                         </span>
                       </div>
-                      <div className="col-span-3 flex flex-col items-center justify-center gap-0.5">
+                      <div className="col-span-3 flex flex-col items-center justify-center gap-1">
                         <span
-                          className={`px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-xl font-black text-base sm:text-xl tabular-nums border ${
+                          className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl font-black text-lg sm:text-2xl tabular-nums border-2 shadow-md ${
                             item.isPeak
-                              ? 'bg-emerald-400 text-slate-950 border-emerald-200 shadow-md'
-                              : 'bg-slate-950 text-cyan-200 border-cyan-500/40'
+                              ? 'bg-emerald-400 text-slate-950 border-emerald-100'
+                              : 'bg-slate-950 text-amber-300 border-cyan-400/70'
                           }`}
                         >
-                          {formatMarketPrice(item.currentPrice)} 🪙
+                          <span>{formatMarketPrice(item.currentPrice)}</span>
+                          <img src={GOLD_COIN_ICON} alt="" className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0" />
                         </span>
                         <span
-                          className={`text-[11px] sm:text-xs font-black ${
-                            item.isPeak ? 'text-emerald-300' : 'text-slate-400'
+                          className={`text-xs sm:text-sm font-black ${
+                            item.isPeak ? 'text-emerald-300' : 'text-cyan-200'
                           }`}
                         >
                           {item.isPeak ? '🔥 أعلى سعر' : 'أقل سعر'}
@@ -1682,7 +1739,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               )}
 
               {/* Regular Ships Fish Section Header */}
-              <div className="sticky top-0 z-10 grid grid-cols-12 gap-2 sm:gap-3 px-3 sm:px-5 py-3 rounded-2xl bg-slate-900 border-2 border-sky-500/40 text-xs sm:text-base font-black text-sky-200 shadow-md">
+              <div className="sticky top-0 z-10 grid grid-cols-12 gap-2 sm:gap-3 px-2.5 sm:px-5 py-3.5 rounded-2xl bg-slate-900 border-2 border-sky-400/70 text-sm sm:text-lg font-black text-white shadow-lg">
                 <div className="col-span-5">نوع السمكة</div>
                 <div className="col-span-2 text-center text-rose-300">أقل سعر</div>
                 <div className="col-span-2 text-center text-emerald-300">أعلى سعر</div>
@@ -1690,7 +1747,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               </div>
 
               {allMarketQuotes.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 font-bold text-base sm:text-lg">
+                <div className="py-12 text-center text-slate-300 font-bold text-lg sm:text-xl">
                   لا توجد أسماك مطابقة للبحث.
                 </div>
               ) : (
@@ -1699,17 +1756,17 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className={`grid grid-cols-12 gap-2 sm:gap-3 items-center px-3 sm:px-5 py-3 sm:py-3.5 rounded-2xl border-2 transition-colors ${
+                      className={`grid grid-cols-12 gap-2 sm:gap-3 items-center px-2.5 sm:px-5 py-3.5 rounded-2xl border-2 transition-colors ${
                         item.isPeak
-                          ? 'bg-gradient-to-l from-amber-950/60 via-slate-900 to-slate-900 border-amber-400/80 shadow-[0_2px_14px_rgba(245,158,11,0.18)]'
+                          ? 'bg-gradient-to-l from-amber-950/70 via-slate-900 to-slate-900 border-amber-400 shadow-[0_2px_14px_rgba(245,158,11,0.22)]'
                           : idx % 2 === 0
-                          ? 'bg-slate-900/95 border-slate-700/80'
-                          : 'bg-slate-900/60 border-slate-800'
+                          ? 'bg-slate-900/95 border-slate-700'
+                          : 'bg-slate-900/75 border-slate-800'
                       }`}
                     >
                       {/* Fish Image + Name + Level */}
-                      <div className="col-span-5 flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-slate-950 border border-sky-400/35 flex items-center justify-center shrink-0 p-1 overflow-hidden">
+                      <div className="col-span-5 flex items-center gap-2.5 sm:gap-4 min-w-0">
+                        <div className="w-14 h-14 sm:w-[72px] sm:h-[72px] rounded-2xl bg-slate-950 border-2 border-sky-400/50 flex items-center justify-center shrink-0 p-1 overflow-hidden">
                           {thumbUrl ? (
                             <img
                               src={thumbUrl}
@@ -1718,15 +1775,15 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                               className="w-full h-full object-contain"
                             />
                           ) : (
-                            <span className="text-2xl sm:text-3xl">🐟</span>
+                            <span className="text-3xl sm:text-4xl">🐟</span>
                           )}
                         </div>
-                        <div className="min-w-0 flex flex-col">
-                          <span className="text-white font-black text-sm sm:text-lg leading-snug truncate">
+                        <div className="min-w-0 flex flex-col gap-0.5">
+                          <span className="text-white font-black text-base sm:text-xl leading-tight break-words">
                             {item.name}
                           </span>
                           {item.shipLevelHint !== undefined && (
-                            <span className="text-xs sm:text-sm font-bold text-sky-300/90">
+                            <span className="text-xs sm:text-base font-bold text-sky-300">
                               سفينة مستوى {item.shipLevelHint}
                             </span>
                           )}
@@ -1735,32 +1792,33 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
                       {/* Min Price */}
                       <div className="col-span-2 flex justify-center">
-                        <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-rose-950/75 border border-rose-500/40 text-rose-200 font-black text-sm sm:text-lg tabular-nums">
+                        <span className="min-w-[44px] sm:min-w-[58px] text-center px-2 sm:px-3.5 py-2 rounded-xl bg-rose-950 border-2 border-rose-400/60 text-rose-200 font-black text-lg sm:text-2xl tabular-nums">
                           {formatMarketPrice(item.minPrice)}
                         </span>
                       </div>
 
                       {/* Max Price */}
                       <div className="col-span-2 flex justify-center">
-                        <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-emerald-950/75 border border-emerald-500/40 text-emerald-200 font-black text-sm sm:text-lg tabular-nums">
+                        <span className="min-w-[44px] sm:min-w-[58px] text-center px-2 sm:px-3.5 py-2 rounded-xl bg-emerald-950 border-2 border-emerald-400/60 text-emerald-200 font-black text-lg sm:text-2xl tabular-nums">
                           {formatMarketPrice(item.maxPrice)}
                         </span>
                       </div>
 
                       {/* Current Live Price + Status */}
-                      <div className="col-span-3 flex flex-col items-center justify-center gap-0.5">
+                      <div className="col-span-3 flex flex-col items-center justify-center gap-1">
                         <span
-                          className={`px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-xl font-black text-base sm:text-xl tabular-nums border ${
+                          className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl font-black text-lg sm:text-2xl tabular-nums border-2 shadow-md ${
                             item.isPeak
-                              ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-md'
-                              : 'bg-slate-950 text-sky-200 border-sky-500/40'
+                              ? 'bg-amber-400 text-slate-950 border-amber-100'
+                              : 'bg-slate-950 text-amber-300 border-sky-400/60'
                           }`}
                         >
-                          {formatMarketPrice(item.currentPrice)} 🪙
+                          <span>{formatMarketPrice(item.currentPrice)}</span>
+                          <img src={GOLD_COIN_ICON} alt="" className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0" />
                         </span>
                         <span
-                          className={`text-[11px] sm:text-xs font-black ${
-                            item.isPeak ? 'text-amber-300' : 'text-slate-400'
+                          className={`text-xs sm:text-sm font-black ${
+                            item.isPeak ? 'text-amber-300' : 'text-sky-200'
                           }`}
                         >
                           {item.isPeak ? '🔥 أعلى سعر' : 'أقل سعر'}
