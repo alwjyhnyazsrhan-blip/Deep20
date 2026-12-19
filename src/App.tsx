@@ -15731,10 +15731,6 @@ export default function App() {
                   willChange: 'transform'
                 }} 
                 onClick={() => {
-                  if (portDestroyed) {
-                    showToast("⚠️ بيت السمك تعرض للقصف والاحتراق الشديد! أعد إعمار الميناء لترميم المنشآت.", 'warning');
-                    return;
-                  }
                   setFishStorageModal(true);
                 }}
                 title={portDestroyed ? "بيت السمك (محترق ومدمر)" : `بيت السمك - المستوى ${fishStorageLevel}`}
@@ -15861,10 +15857,6 @@ export default function App() {
                   willChange: 'transform'
                 }} 
                 onClick={() => {
-                  if (portDestroyed) {
-                    showToast("⚠️ بيت السفن والبرج تعرض للتفجير والاحتراق! أعد إعمار الميناء لترميم الترسانة.", 'warning');
-                    return;
-                  }
                   setActiveTab('warehouse');
                 }}
                 title={portDestroyed ? "بيت السفن (محترق ومدمر)" : "بيت السفن"}
