@@ -429,7 +429,7 @@ export const SUBMARINE_UPGRADE_RULES: SubmarineUpgradeRule[] = [
     toLevel: 33,
     stepNumber: 1,
     title: 'الترقية الأولى',
-    cost: 10_000_000,
+    cost: 150_000_000,
     failRate: 50,
     successRate: 50,
     isMax: false,
@@ -439,7 +439,7 @@ export const SUBMARINE_UPGRADE_RULES: SubmarineUpgradeRule[] = [
     toLevel: 34,
     stepNumber: 2,
     title: 'الترقية الثانية',
-    cost: 15_000_000,
+    cost: 175_000_000,
     failRate: 40,
     successRate: 60,
     isMax: false,
@@ -449,9 +449,9 @@ export const SUBMARINE_UPGRADE_RULES: SubmarineUpgradeRule[] = [
     toLevel: 35,
     stepNumber: 3,
     title: 'الترقية الثالثة',
-    cost: 20_000_000,
-    failRate: 30,
-    successRate: 70,
+    cost: 175_000_000,
+    failRate: 50,
+    successRate: 50,
     isMax: false,
   },
   {
@@ -459,9 +459,9 @@ export const SUBMARINE_UPGRADE_RULES: SubmarineUpgradeRule[] = [
     toLevel: 36,
     stepNumber: 4,
     title: 'الترقية الرابعة',
-    cost: 25_000_000,
-    failRate: 20,
-    successRate: 80,
+    cost: 175_000_000,
+    failRate: 60,
+    successRate: 40,
     isMax: false,
   },
   {
@@ -469,9 +469,9 @@ export const SUBMARINE_UPGRADE_RULES: SubmarineUpgradeRule[] = [
     toLevel: 37,
     stepNumber: 5,
     title: 'الترقية الخامسة (MAX)',
-    cost: 30_000_000,
-    failRate: 10,
-    successRate: 90,
+    cost: 175_000_000,
+    failRate: 75,
+    successRate: 25,
     isMax: true,
   },
 ];
@@ -635,11 +635,11 @@ export const SHOP_SHIPS: ShopShipSpec[] = [
   { level: 29, name: 'المدمرة الملكية', subName: 'المدمرة الملكية الحربية الفائقة', hook: 10485760000, cargo: 85000, heart: 104857600000, durationStr: '60د', power: 209715200, armor: 209715200, fishTypes: ['سمكة البلور الملكية', 'سمكة الشراع الجليدية'], price: 280000000, emoji: '🔱', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/ship-29.png", rarity: 'أسطوري', description: 'المدمرة الملكية المزودة بمدافع الطاقة الزرقاء، تكتسح مياه المحيط وتجذب أندر الأسماك البلورية والجليدية...' },
   { level: 30, name: 'طوفان البحر', subName: 'طوفان البحر الكاسح الحاكم لأعماق المحيط', hook: 20971520000, cargo: 90000, heart: 209715200000, durationStr: '65د', power: 419430400, armor: 419430400, fishTypes: ['تمساح البحر', 'تنين الأرض'], price: 300000000, emoji: '🌊', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/ship-30.png", rarity: 'أسطوري', description: 'يرتجف المحيط خوفاً من طوفان البحر الكاسح وقوته التدميرية المطلقة وسعته العملاقة للذهب...' },
   { level: 32, name: 'غواصة الأعماق الأسطورية (المستوى الأساسي 0)', subName: 'الغواصة الحربية الخارقة حارسة الهاوية والأعماق السحيقة (المستوى الأساسي 0)', hook: 83886080000, cargo: 100000, heart: 838860800000, durationStr: '70د', power: 1677721600, armor: 1677721600, fishTypes: ['سمكة الشيطان البحري'], price: 350000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_6_saudi_classic.png", rarity: 'أسطورة', description: 'غواصة الأعماق السحيقة التكتيكية الفائقة (المستوى الأساسي 0)، تصطاد سمكة الشيطان البحري بسعر 32 ذهب للقطعة وتجمع أغلى كنوز القاع.' },
-  { level: 33, name: 'غواصة الأعماق الأسطورية (المستوى 1)', subName: 'غواصة الأعماق الأسطورية المطورة بهالة الذهب الناري (المستوى 1)', hook: 167772160000, cargo: 108000, heart: 1677721600000, durationStr: '75د', power: 3355443200, armor: 3355443200, fishTypes: ['سمكة الشيطان البحري'], price: 10000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_1_gold_saudi%20(1).png", rarity: 'أسطورة', description: 'النجمة الأولى ⭐ لغواصة الأعماق الأسطورية، تصطاد سمكة الشيطان البحري بسعر 33 ذهب للقطعة مع هيكل معزز وقوة صيد مضاعفة.' },
-  { level: 34, name: 'غواصة الأعماق الأسطورية (المستوى 2)', subName: 'غواصة الأعماق الأسطورية المشعة بهالة الزمرد الأخضر (المستوى 2)', hook: 335544320000, cargo: 117000, heart: 3355443200000, durationStr: '80د', power: 6710886400, armor: 6710886400, fishTypes: ['سمكة الشيطان البحري'], price: 15000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_2_green_aura.png", rarity: 'أسطورة', description: 'النجمة الثانية ⭐⭐ لغواصة الأعماق، تصطاد سمكة الشيطان البحري بسعر 34 ذهب للقطعة!' },
-  { level: 35, name: 'غواصة الأعماق الأسطورية (المستوى 3)', subName: 'غواصة الأعماق الأسطورية المشعة بهالة البلازما الزرقاء (المستوى 3)', hook: 671088640000, cargo: 127000, heart: 6710886400000, durationStr: '85د', power: 13421772800, armor: 13421772800, fishTypes: ['سمكة الأعماق'], price: 20000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_3_blue_aura.png", rarity: 'أسطورة', description: 'النجمة الثالثة ⭐⭐⭐ لغواصة الأعماق، تفتح صيد سمكة الأعماق بسعر 35 ذهب للقطعة!' },
-  { level: 36, name: 'غواصة الأعماق الأسطورية (المستوى 4)', subName: 'غواصة الأعماق الأسطورية المشعة بهالة الطاقة الوردية الخارقة (المستوى 4)', hook: 1342177280000, cargo: 138000, heart: 13421772800000, durationStr: '85د', power: 26843545600, armor: 26843545600, fishTypes: ['سمكة الأعماق'], price: 25000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_4_pink_aura.png", rarity: 'أسطورة', description: 'النجمة الرابعة ⭐⭐⭐⭐ لغواصة الأعماق، تصطاد سمكة الأعماق بسعر 35 ذهب للقطعة مع سعة وقوة صيد فائقة.' },
-  { level: 37, name: 'غواصة الأعماق الأسطورية (المستوى Max ⭐)', subName: 'قمة التطور المطلق - تنين الأعماق الأحمر الأسطوري الخارق (المستوى Max ⭐)', hook: 2684354560000, cargo: 150000, heart: 26843545600000, durationStr: '90د', power: 53687091200, armor: 53687091200, fishTypes: ['الحوت الصيني'], price: 30000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_5_red_dragon.png", rarity: 'أسطورة', description: 'النجمة الخامسة MAX ⭐⭐⭐⭐⭐ لغواصة الأعماق، تفتح صيد الحوت الصيني بسعر 36 ذهب للقطعة (أعلى سعر في اللعبة: 36 ذهب).' }
+  { level: 33, name: 'غواصة الأعماق الأسطورية (المستوى 1)', subName: 'غواصة الأعماق الأسطورية المطورة بهالة الذهب الناري (المستوى 1)', hook: 167772160000, cargo: 108000, heart: 1677721600000, durationStr: '75د', power: 3355443200, armor: 3355443200, fishTypes: ['سمكة الشيطان البحري'], price: 150000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_1_gold_saudi%20(1).png", rarity: 'أسطورة', description: 'النجمة الأولى ⭐ لغواصة الأعماق الأسطورية، تصطاد سمكة الشيطان البحري بسعر 33 ذهب للقطعة مع هيكل معزز وقوة صيد مضاعفة.' },
+  { level: 34, name: 'غواصة الأعماق الأسطورية (المستوى 2)', subName: 'غواصة الأعماق الأسطورية المشعة بهالة الزمرد الأخضر (المستوى 2)', hook: 335544320000, cargo: 117000, heart: 3355443200000, durationStr: '80د', power: 6710886400, armor: 6710886400, fishTypes: ['سمكة الشيطان البحري'], price: 175000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_2_green_aura.png", rarity: 'أسطورة', description: 'النجمة الثانية ⭐⭐ لغواصة الأعماق، تصطاد سمكة الشيطان البحري بسعر 34 ذهب للقطعة!' },
+  { level: 35, name: 'غواصة الأعماق الأسطورية (المستوى 3)', subName: 'غواصة الأعماق الأسطورية المشعة بهالة البلازما الزرقاء (المستوى 3)', hook: 671088640000, cargo: 127000, heart: 6710886400000, durationStr: '85د', power: 13421772800, armor: 13421772800, fishTypes: ['سمكة الأعماق'], price: 175000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_3_blue_aura.png", rarity: 'أسطورة', description: 'النجمة الثالثة ⭐⭐⭐ لغواصة الأعماق، تفتح صيد سمكة الأعماق بسعر 35 ذهب للقطعة!' },
+  { level: 36, name: 'غواصة الأعماق الأسطورية (المستوى 4)', subName: 'غواصة الأعماق الأسطورية المشعة بهالة الطاقة الوردية الخارقة (المستوى 4)', hook: 1342177280000, cargo: 138000, heart: 13421772800000, durationStr: '85د', power: 26843545600, armor: 26843545600, fishTypes: ['سمكة الأعماق'], price: 175000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_4_pink_aura.png", rarity: 'أسطورة', description: 'النجمة الرابعة ⭐⭐⭐⭐ لغواصة الأعماق، تصطاد سمكة الأعماق بسعر 35 ذهب للقطعة مع سعة وقوة صيد فائقة.' },
+  { level: 37, name: 'غواصة الأعماق الأسطورية (المستوى Max ⭐)', subName: 'قمة التطور المطلق - تنين الأعماق الأحمر الأسطوري الخارق (المستوى Max ⭐)', hook: 2684354560000, cargo: 150000, heart: 26843545600000, durationStr: '90د', power: 53687091200, armor: 53687091200, fishTypes: ['الحوت الصيني'], price: 175000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_5_red_dragon.png", rarity: 'أسطورة', description: 'النجمة الخامسة MAX ⭐⭐⭐⭐⭐ لغواصة الأعماق، تفتح صيد الحوت الصيني بسعر 36 ذهب للقطعة (أعلى سعر في اللعبة: 36 ذهب).' }
 ];
 
 export const SHIP_HOUSE_UPGRADE_COSTS: Record<number, number> = {

@@ -437,7 +437,7 @@ export const SubmarineUpgradeModal: React.FC<SubmarineUpgradeModalProps> = ({
                   }`}
                 >
                   <div className="text-[11px] font-black">
-                    {step.isMax ? '⭐⭐⭐⭐⭐ MAX' : '⭐'.repeat(step.stepNumber)}
+                    {step.isMax ? '⭐ الحمراء (MAX)' : '⭐'.repeat(step.stepNumber)}
                   </div>
                   {stepFish && (
                     <>
@@ -458,8 +458,11 @@ export const SubmarineUpgradeModal: React.FC<SubmarineUpgradeModalProps> = ({
                       </div>
                     </>
                   )}
-                  <div className="text-[10px] font-bold tabular-nums opacity-90">
-                    {step.cost / 1_000_000} مليون | {step.successRate}%
+                  <div className="text-[10px] font-bold tabular-nums opacity-95">
+                    {step.cost / 1_000_000} مليون
+                  </div>
+                  <div className="text-[9.5px] font-extrabold tabular-nums text-emerald-300 leading-tight">
+                    نجاح {step.successRate}% | <span className="text-red-300">فشل {step.failRate}%</span>
                   </div>
                 </div>
               );
