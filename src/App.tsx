@@ -50,7 +50,7 @@ import {
   applyFishRemovedToFreshnessState,
   computeFishFreshnessMetrics,
 } from './utils/fishFreshness';
-import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getShipEnergyCatchStats, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, DEFAULT_BG_THEME, VALID_BG_THEMES, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_DURATION_MS } from './data';
+import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getShipEnergyCatchStats, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, DEFAULT_BG_THEME, VALID_BG_THEMES, PIRATE_BAY_NIGHT_BG, isHarborNightTime, getHarborBackgroundUrl, getHarborThemeLayout, FLEET_POKEDEX_CATALOG, resolvePokedexFishId, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_DURATION_MS } from './data';
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
@@ -1051,6 +1051,23 @@ export default function App() {
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
   const [paymentStep, setPaymentStep] = useState<'details' | 'loading' | 'success'>('details');
   const [bgTheme, setBgTheme] = useState<string>(DEFAULT_BG_THEME);
+  const [isNightTime, setIsNightTime] = useState<boolean>(() => isHarborNightTime());
+
+  useEffect(() => {
+    const syncDayNight = () => {
+      setIsNightTime(isHarborNightTime());
+    };
+    syncDayNight();
+    const interval = window.setInterval(syncDayNight, 30000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncDayNight();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
   const [profileTheme, setProfileTheme] = useState<string>('default');
 
   // --- Crew Services ---
@@ -5391,7 +5408,8 @@ export default function App() {
   // Real scene assets synchronized with the Harbor Loading Screen progress bar
   const harborPreloadAssets = useMemo(
     () => [
-      getHarborBackgroundUrl(bgTheme),
+      getHarborBackgroundUrl(bgTheme, false),
+      ...(bgTheme === 'pirate_bay' ? [PIRATE_BAY_NIGHT_BG] : []),
       getFishHouseImageUrl(fishStorageLevel),
       getHarborImageUrl(shipTowerLevel),
       '/assets/orig_bg.png',
@@ -15655,7 +15673,7 @@ export default function App() {
             style={{
               position: 'absolute',
               inset: 0,
-              backgroundImage: `url('${getHarborBackgroundUrl(bgTheme)}')`,
+              backgroundImage: `url('${getHarborBackgroundUrl(bgTheme, isNightTime)}')`,
               backgroundSize: '100% 100%',
               backgroundPosition: 'center',
               backgroundRepeat: 'no-repeat',
@@ -15664,7 +15682,7 @@ export default function App() {
               filter: portDestroyed
                 ? 'brightness(0.56) contrast(1.26) saturate(0.38) sepia(0.58) hue-rotate(-34deg)'
                 : 'none',
-              transition: 'filter 0.8s ease',
+              transition: 'background-image 1.2s ease-in-out, filter 0.8s ease',
             }}
           />
 
@@ -19919,7 +19937,7 @@ export default function App() {
                 left: 0,
                 width: '100%',
                 height: '100%',
-                backgroundImage: `url('${getHarborBackgroundUrl(inspectedPlayer.bgTheme)}')`,
+                backgroundImage: `url('${getHarborBackgroundUrl(inspectedPlayer.bgTheme, isNightTime)}')`,
                 backgroundSize: '100% 100%',
                 backgroundPosition: 'center bottom',
                 backgroundRepeat: 'no-repeat',
@@ -19928,7 +19946,7 @@ export default function App() {
                 filter: inspectedPlayer.portDestroyed
                   ? 'brightness(0.56) contrast(1.26) saturate(0.38) sepia(0.58) hue-rotate(-34deg)'
                   : 'none',
-                transition: 'filter 0.8s ease',
+                transition: 'background-image 1.2s ease-in-out, filter 0.8s ease',
               }} 
             />
 
@@ -21724,7 +21742,7 @@ export default function App() {
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flex: 1, minWidth: 0 }}>
                               <img
-                                src={bg.image}
+                                src={isNightTime && bg.nightImage ? bg.nightImage : bg.image}
                                 alt={bg.title}
                                 style={{
                                   width: '140px',

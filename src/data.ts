@@ -1,5 +1,6 @@
 import { getLiveFishMarketQuote } from './utils/fishMarket';
 import pirateBayNoShipsImg from './assets/images/pirate_bay_no_ships_1797621587356.jpg';
+import pirateBayNightNoShipsImg from './assets/images/pirate_bay_night_noships_1797772141090.jpg';
 
 export {
   getMarketWindowInfo,
@@ -57,11 +58,19 @@ export const getHarborImageUrl = (level: number) => {
   return `${HARBOR_BASE_URL}${paddedLevel}.png`;
 };
 
+export const PIRATE_BAY_NIGHT_BG = pirateBayNightNoShipsImg;
+
+export const isHarborNightTime = (nowMs: number = Date.now()): boolean => {
+  const hour = new Date(Number.isFinite(nowMs) ? nowMs : Date.now()).getHours();
+  return hour >= 18 || hour < 6;
+};
+
 export interface HarborBackgroundOption {
   id: string;
   title: string;
   subtitle: string;
   image: string;
+  nightImage?: string;
   priceGold: number;
   isFree: boolean;
   rarity: string;
@@ -73,11 +82,12 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
   {
     id: 'pirate_bay',
     title: 'خليج القراصنة الذهبي (الرئيسية) 🏴‍☠️',
-    subtitle: 'الميناء الرئيسي مع القرية الخشبية وأسطول السفن على الشاطئ الأزرق',
+    subtitle: 'تعاقب تلقائي: خلفية النهار (6:00 ص – 6:00 م) وخلفية الليل (6:00 م – 6:00 ص)',
     image: pirateBayNoShipsImg,
+    nightImage: PIRATE_BAY_NIGHT_BG,
     priceGold: 0,
     isFree: true,
-    rarity: 'أساسية',
+    rarity: 'نهار / ليل',
   },
   {
     id: 'classic',
@@ -101,9 +111,16 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
 
 export const VALID_BG_THEMES = ['pirate_bay', 'classic', 'pirate_fortress', 'destroyed'];
 
-export const getHarborBackgroundUrl = (bgTheme?: string): string => {
+export const getHarborBackgroundUrl = (
+  bgTheme?: string,
+  nightOverride?: boolean
+): string => {
+  const isNight = typeof nightOverride === 'boolean' ? nightOverride : isHarborNightTime();
   const found = HARBOR_BACKGROUNDS.find((bg) => bg.id === bgTheme);
-  return found ? found.image : pirateBayNoShipsImg;
+  if (found) {
+    return isNight && found.nightImage ? found.nightImage : found.image;
+  }
+  return isNight ? PIRATE_BAY_NIGHT_BG : pirateBayNoShipsImg;
 };
 
 export interface HarborSpotCoord {
