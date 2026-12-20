@@ -24738,6 +24738,120 @@ export default function App() {
         onClickOfflineBanner={() =>
           setOfflineNotice('⚠️ انقطع الاتصال بالإنترنت! تم تجميد العمليات المالية مؤقتاً لحماية رصيدك وأصولك ومنع حدوث تضارب في البيانات.')
         }
+        onRefreshPage={async () => {
+          if (!navigator.onLine) {
+            showToast('⚠️ لا يوجد اتصال بالإنترنت لتحديث البيانات حالياً.', 'warning');
+            return;
+          }
+
+          const activeUid = auth.currentUser?.uid || activeAuthUidRef.current;
+          const visitedUid =
+            inspectedPlayerShipVisit && inspectedPlayer
+              ? resolveCanonicalUid(inspectedPlayer.userId || inspectedPlayer.id || '')
+              : '';
+
+          const tasks: Promise<unknown>[] = [];
+
+          if (activeUid && !isDeletingAccount.current && !isSessionTerminated.current && !isUserDocBusy(activeUid)) {
+            tasks.push(
+              getUserDoc(activeUid)
+                .then((freshDoc) => {
+                  if (
+                    freshDoc &&
+                    !isUserDocBusy(activeUid) &&
+                    (auth.currentUser?.uid || activeAuthUidRef.current) === activeUid
+                  ) {
+                    applyFirestoreUserDataRef.current?.(freshDoc, { isInitialLoad: false, force: true });
+                  }
+                })
+                .catch(async (err) => {
+                  if (isUserDeletedError(err)) {
+                    await handleImmediateSignOutOnDeletion(
+                      '⚠️ تم حذف هذا الحساب من قاعدة البيانات. تم مسح البيانات المحلية وتسجيل الخروج فوراً.'
+                    );
+                    return;
+                  }
+                  throw err;
+                })
+            );
+          }
+
+          if (visitedUid && visitedUid !== activeUid && !visitedUid.startsWith('rival_')) {
+            tasks.push(
+              getUserDoc(visitedUid)
+                .then((freshVisited) => {
+                  if (!freshVisited) return;
+                  setInspectedPlayer((prev: any) => {
+                    if (!prev) return prev;
+                    const prevUid = resolveCanonicalUid(prev.userId || prev.id || '');
+                    if (prevUid !== visitedUid) return prev;
+                    return {
+                      ...prev,
+                      ...freshVisited,
+                      id: prev.id || visitedUid,
+                      userId: prev.userId || visitedUid,
+                    };
+                  });
+                })
+                .catch(() => {})
+            );
+          }
+
+          tasks.push(
+            listHarborEventsByTypes(['ATOMIC_BOMB', 'AD_BOMB'], 20)
+              .then((rows) => {
+                if (!Array.isArray(rows)) return;
+                const recentWindowMs = Date.now() - 48 * 60 * 60 * 1000;
+                const weaponLabelMap: Record<BombingWeaponType, string> = {
+                  ATOMIC_BOMB: 'قنبلة الموت الأسود',
+                  AD_BOMB: 'رسالة تفجير',
+                  ROCKET_LARGE: 'صاروخ كبير',
+                  ROCKET_MEDIUM: 'صاروخ متوسط',
+                  ROCKET_SMALL: 'صاروخ صغير',
+                };
+                const list: GlobalBombingEvent[] = [];
+                for (const ev of rows) {
+                  const type = ev?.type as BombingWeaponType | undefined;
+                  if (type !== 'ATOMIC_BOMB' && type !== 'AD_BOMB') continue;
+                  const createdIso = ev.createdAt || new Date().toISOString();
+                  const evMs = new Date(createdIso).getTime();
+                  if (Number.isFinite(evMs) && evMs < recentWindowMs) continue;
+                  list.push({
+                    id: ev.id,
+                    attackerId: ev.attackerId || '',
+                    attackerName:
+                      resolveRealUsername(
+                        ev.attackerName,
+                        realPlayersRef.current.find(
+                          (p) => p.id === ev.attackerId || p.userId === ev.attackerId
+                        )?.username
+                      ) || '',
+                    attackerAvatar: ev.attackerAvatar || '☠️',
+                    defenderId: ev.defenderId || '',
+                    defenderName:
+                      resolveRealUsername(ev.payload?.targetName) ||
+                      realPlayersRef.current.find(
+                        (p) => p.id === ev.defenderId || p.userId === ev.defenderId
+                      )?.username ||
+                      '',
+                    weaponType: type,
+                    weaponLabel: weaponLabelMap[type],
+                    adTitle: ev.payload?.adTitle,
+                    createdAt: createdIso,
+                  });
+                }
+                setGlobalBombingEvents(list.slice(0, 20));
+              })
+              .catch(() => {})
+          );
+
+          try {
+            await Promise.all(tasks);
+            showToast('✅ تم تحديث بيانات اللعبة مباشرة!', 'success');
+          } catch {
+            showToast('⚠️ تعذر تحديث بعض البيانات، يرجى المحاولة مجدداً.', 'warning');
+          }
+        }}
       />
 
       {/* Global Bombing Ticker Bar & Last Bombings Modal ("آخر التفجيرات" / "شريط التفجير") */}

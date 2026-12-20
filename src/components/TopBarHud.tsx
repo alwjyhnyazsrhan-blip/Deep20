@@ -22,7 +22,7 @@ interface TopBarHudProps {
   onOpenWarLog: () => void;
   onClickShipSlot: (shipId?: string) => void;
   onClickOfflineBanner: () => void;
-  onRefreshPage?: () => void;
+  onRefreshPage?: () => void | Promise<void>;
 }
 
 export const TopBarHud: React.FC<TopBarHudProps> = ({
@@ -46,16 +46,20 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
 }) => {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const handleRefreshPage = () => {
+  const handleRefreshPage = async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
-    window.setTimeout(() => {
+    const minSpinDelay = new Promise<void>((resolve) => window.setTimeout(resolve, 480));
+    try {
       if (onRefreshPage) {
-        onRefreshPage();
+        await Promise.all([Promise.resolve(onRefreshPage()), minSpinDelay]);
       } else {
+        await minSpinDelay;
         window.location.reload();
       }
-    }, 60);
+    } finally {
+      setIsRefreshing(false);
+    }
   };
   const formattedGold = gold.toLocaleString('en-US');
   const formattedGems = gems.toLocaleString('en-US');
@@ -565,8 +569,9 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
             background: 'transparent',
             cursor: isRefreshing ? 'wait' : 'pointer',
             pointerEvents: 'auto',
-            opacity: isRefreshing ? 0.8 : 1,
-            transform: isRefreshing ? 'rotate(180deg) scale(0.94)' : undefined,
+            opacity: isRefreshing ? 0.88 : 1,
+            transform: isRefreshing ? 'rotate(360deg) scale(0.94)' : 'rotate(0deg)',
+            transition: isRefreshing ? 'transform 0.52s cubic-bezier(0.4, 0, 0.2, 1)' : 'transform 0.15s ease',
             filter: 'drop-shadow(0 6px 12px rgba(0, 0, 0, 0.82))',
           }}
         >
