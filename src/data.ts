@@ -90,6 +90,15 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     rarity: 'نهار / ليل',
   },
   {
+    id: 'pirate_bay_night',
+    title: 'خليج القراصنة — المساء والليل 🌙',
+    subtitle: 'خلفية المساء والليل تحت ضوء القمر وبرج إيفل المضيء (دائمة ليلاً ونهاراً)',
+    image: PIRATE_BAY_NIGHT_BG,
+    priceGold: 0,
+    isFree: true,
+    rarity: 'ليلية',
+  },
+  {
     id: 'classic',
     title: 'الميناء الكلاسيكي ⚓',
     subtitle: 'خلفية الميناء الكلاسيكية مع حركة الأمواج البحرية',
@@ -109,7 +118,7 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
   },
 ];
 
-export const VALID_BG_THEMES = ['pirate_bay', 'classic', 'pirate_fortress', 'destroyed'];
+export const VALID_BG_THEMES = ['pirate_bay', 'pirate_bay_night', 'classic', 'pirate_fortress', 'destroyed'];
 
 export const getHarborBackgroundUrl = (
   bgTheme?: string,

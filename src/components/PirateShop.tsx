@@ -3224,7 +3224,7 @@ export default function PirateShop({
                       }}
                     >
                       <img
-                        src={isHarborNightTime() && bg.nightImage ? bg.nightImage : bg.image}
+                        src={bg.image}
                         alt={bg.title}
                         style={{
                           width: '100%',
