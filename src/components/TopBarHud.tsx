@@ -548,7 +548,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
           )}
         </button>
 
-        {/* Refresh Page Button ("تحديث الصفحة" - circular icon only) */}
+        {/* Refresh Page Button ("تحديث الصفحة" - exact spiked golden frame) */}
         <button
           type="button"
           onClick={handleRefreshPage}
@@ -558,36 +558,30 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
           className="transition-transform duration-200 hover:scale-105 active:scale-95"
           style={{
             position: 'relative',
-            width: '86%',
+            width: '100%',
             aspectRatio: '1 / 1',
             padding: 0,
-            border: '3.5px solid #f59e0b',
-            borderRadius: '50%',
-            overflow: 'hidden',
-            background: '#052b7e',
-            boxShadow:
-              'inset 0 0 0 2px rgba(254, 240, 138, 0.9), 0 0 0 1.5px #451a03, 0 8px 20px rgba(0, 0, 0, 0.85), 0 0 14px rgba(56, 189, 248, 0.35)',
+            border: 'none',
+            background: 'transparent',
             cursor: isRefreshing ? 'wait' : 'pointer',
             pointerEvents: 'auto',
-            opacity: isRefreshing ? 0.78 : 1,
-            transform: isRefreshing ? 'rotate(180deg) scale(0.95)' : undefined,
+            opacity: isRefreshing ? 0.8 : 1,
+            transform: isRefreshing ? 'rotate(180deg) scale(0.94)' : undefined,
+            filter: 'drop-shadow(0 6px 12px rgba(0, 0, 0, 0.82))',
           }}
         >
           <img
-            src="/assets/aistudio/IMG-20261220-WA0030_625f1b1f.jpg"
+            src="/assets/refresh_gold_icon.png"
             alt="تحديث الصفحة"
-            width={179}
-            height={238}
+            width={256}
+            height={256}
             loading="eager"
             decoding="async"
             draggable={false}
             style={{
-              position: 'absolute',
-              width: '198.89%',
-              height: '264.44%',
-              maxWidth: 'none',
-              left: '-52.22%',
-              top: '-58.33%',
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
               display: 'block',
               pointerEvents: 'none',
             }}
