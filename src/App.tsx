@@ -159,6 +159,16 @@ import {
   runSerializedUserDocOp,
   isVersionConflictError,
 } from './services/financialTransaction';
+import {
+  callServerBuildingUpgrade,
+  callServerShipPurchase,
+} from './services/progressionApi';
+import {
+  MAX_OWNED_PER_SHIP_TYPE,
+  countOwnedShipsBySpec,
+  getRequiredTowerLevelForShip,
+  resolveMonotonicBuildingLevel,
+} from './shared/progressionRules';
 import { 
   getLocalSessionId, 
   setLocalSessionId, 
@@ -959,30 +969,20 @@ export default function App() {
       setOfflineNotice(null);
       const activeUid = auth.currentUser?.uid;
       if (activeUid) {
+        // Clear any legacy local save caches and re-fetch authoritative state from Supabase
         try {
-          const pendingRaw = localStorage.getItem(`pending_user_save_${activeUid}`);
-          if (pendingRaw) {
-            const pendingObj = JSON.parse(pendingRaw);
-            if (pendingObj?.data) {
-              void runSerializedUserDocOp(activeUid, async () => {
-                await upsertUserDoc(
-                  activeUid,
-                  {
-                    userId: activeUid,
-                    ...pendingObj.data,
-                    updatedAt: new Date().toISOString(),
-                  },
-                  { mustExist: true }
-                );
-                localStorage.removeItem(`pending_user_save_${activeUid}`);
-              }).catch((err) => {
-                if (isUserDeletedError(err)) {
-                  localStorage.removeItem(`pending_user_save_${activeUid}`);
-                }
-              });
-            }
-          }
+          localStorage.removeItem(`pending_user_save_${activeUid}`);
+          localStorage.removeItem(`local_user_backup_${activeUid}`);
         } catch {}
+        if (!isUserDocBusy(activeUid)) {
+          void getUserDoc(activeUid)
+            .then((freshDoc) => {
+              if (freshDoc && !isUserDocBusy(activeUid) && auth.currentUser?.uid === activeUid) {
+                applyFirestoreUserDataRef.current?.(freshDoc, { isInitialLoad: false, force: true });
+              }
+            })
+            .catch(() => {});
+        }
       }
     };
     const handleOffline = () => {
@@ -6064,8 +6064,13 @@ export default function App() {
     if (typeof data.redGems === 'number') setRedGems(data.redGems);
     else if (isInitial) setRedGems(DEFAULT_RED_GEMS);
 
-    if (typeof data.fishStorageLevel === 'number') { fishStorageLevelRef.current = data.fishStorageLevel; setFishStorageLevel(data.fishStorageLevel); }
-    else if (isInitial) { fishStorageLevelRef.current = DEFAULT_FISH_STORAGE_LEVEL; setFishStorageLevel(DEFAULT_FISH_STORAGE_LEVEL); }
+    if (typeof data.fishStorageLevel === 'number') {
+      const nextFishLvl = isInitial
+        ? data.fishStorageLevel
+        : resolveMonotonicBuildingLevel(fishStorageLevelRef.current, data.fishStorageLevel, DEFAULT_FISH_STORAGE_LEVEL);
+      fishStorageLevelRef.current = nextFishLvl;
+      setFishStorageLevel(nextFishLvl);
+    } else if (isInitial) { fishStorageLevelRef.current = DEFAULT_FISH_STORAGE_LEVEL; setFishStorageLevel(DEFAULT_FISH_STORAGE_LEVEL); }
 
     if (data.fishStorageUpgrade && typeof data.fishStorageUpgrade === 'object' && typeof data.fishStorageUpgrade.targetLevel === 'number' && typeof data.fishStorageUpgrade.endTime === 'number') {
       fishStorageUpgradeRef.current = data.fishStorageUpgrade;
@@ -6075,8 +6080,13 @@ export default function App() {
       setFishStorageUpgrade(null);
     }
 
-    if (typeof data.shipTowerLevel === 'number') { shipTowerLevelRef.current = data.shipTowerLevel; setShipTowerLevel(data.shipTowerLevel); }
-    else if (isInitial) { shipTowerLevelRef.current = DEFAULT_SHIP_TOWER_LEVEL; setShipTowerLevel(DEFAULT_SHIP_TOWER_LEVEL); }
+    if (typeof data.shipTowerLevel === 'number') {
+      const nextTowerLvl = isInitial
+        ? data.shipTowerLevel
+        : resolveMonotonicBuildingLevel(shipTowerLevelRef.current, data.shipTowerLevel, DEFAULT_SHIP_TOWER_LEVEL);
+      shipTowerLevelRef.current = nextTowerLvl;
+      setShipTowerLevel(nextTowerLvl);
+    } else if (isInitial) { shipTowerLevelRef.current = DEFAULT_SHIP_TOWER_LEVEL; setShipTowerLevel(DEFAULT_SHIP_TOWER_LEVEL); }
 
     if (data.shipTowerUpgrade && typeof data.shipTowerUpgrade === 'object' && typeof data.shipTowerUpgrade.targetLevel === 'number' && typeof data.shipTowerUpgrade.endTime === 'number') {
       shipTowerUpgradeRef.current = data.shipTowerUpgrade;
@@ -6514,19 +6524,11 @@ export default function App() {
       unsubUserSnapshot.current = rawUnsub;
     };
 
-    // 0. Instantly hydrate from local backup so Gold, Gems, Ships, and Buildings render with 0ms delay
+    // Server-authoritative: never hydrate Gold, Gems, Ships, or Buildings from localStorage.
     if (typeof localStorage !== 'undefined') {
       try {
-        const rawCached = localStorage.getItem(`local_user_backup_${user.uid}`);
-        if (rawCached) {
-          const cachedDoc = JSON.parse(rawCached);
-          if (cachedDoc && typeof cachedDoc === 'object') {
-            applyFirestoreUserData(cachedDoc, { isInitialLoad: true });
-            activeAuthUidRef.current = user.uid;
-            isLoadedFromFirebase.current = true;
-            setUserDocReadyUid(user.uid);
-          }
-        }
+        localStorage.removeItem(`local_user_backup_${user.uid}`);
+        localStorage.removeItem(`pending_user_save_${user.uid}`);
       } catch {}
     }
 
@@ -6867,43 +6869,9 @@ export default function App() {
       const user = auth.currentUser;
       if (!user || !isLoadedFromFirebase.current || isDeletingAccount.current || isSessionTerminated.current) return;
 
-      const currentData = {
-        ...buildCurrentUserPayload(),
-        weapons: { ...(weaponsRef.current || {}) },
-        ships: (shipsRef.current || []).map((s) => ({ ...s, moving: false })),
-        crewInventory: { ...(crewInventoryRef.current || {}) },
-        crewServices: { ...(crewServicesRef.current || {}) },
-        lastTribeMonsterByTribe: { ...(lastTribeMonsterByTribeRef.current || {}) },
-        lastGoldDonateByTribe: { ...(lastGoldDonateByTribeRef.current || {}) },
-      };
-
-      const shouldFlushUser =
-        pendingUserMonsterDirtyRef.current ||
-        pendingUserDonationsIncRef.current > 0 ||
-        !lastDbData.current ||
-        !areFieldsEqual(lastDbData.current, currentData);
-
-      if (shouldFlushUser) {
-        const meInPlayers = realPlayersRef.current.find((p) => (p.userId || p.id) === user.uid);
-        const latestTribeDonations = Math.max(
-          (Number(lastDbData.current?.tribeDonations || 0) || 0) + pendingUserDonationsIncRef.current,
-          (Number(lastDbData.current?.donations || 0) || 0) + pendingUserDonationsIncRef.current,
-          Number(meInPlayers?.tribeDonations ?? meInPlayers?.donations ?? 0) || 0
-        );
-        const payloadToFlush = {
-          ...(lastDbData.current || {}),
-          userId: user.uid,
-          ...currentData,
-          ...(latestTribeDonations > 0
-            ? { tribeDonations: latestTribeDonations, donations: latestTribeDonations }
-            : {}),
-          updatedAt: new Date().toISOString(),
-        };
-        lastDbData.current = payloadToFlush;
-        pendingUserMonsterDirtyRef.current = false;
-        pendingUserDonationsIncRef.current = 0;
-        flushUserDocKeepalive(user.uid, payloadToFlush);
-      }
+      // Server-authoritative: do NOT flush stale client user state over Supabase on beforeunload/pagehide.
+      pendingUserMonsterDirtyRef.current = false;
+      pendingUserDonationsIncRef.current = 0;
 
       const tribeIdsToFlush = new Set<string>(Array.from(dirtyTribeStateRef.current));
       const curTid = (tribeIdRef.current || '').trim();
@@ -7046,13 +7014,7 @@ export default function App() {
           return;
         }
         if (isTransientNetworkError(error)) {
-          console.warn('[Supabase Auto-Save Network Warning (transient)]: Auto-save deferred due to network connectivity.');
-          try {
-            localStorage.setItem(`pending_user_save_${activeUid}`, JSON.stringify({
-              data: currentData,
-              savedAt: Date.now()
-            }));
-          } catch {}
+          console.warn('[Supabase Auto-Save Network Warning (transient)]: Write skipped (no local fallback in server-authoritative mode).');
           return;
         }
         console.error('[Supabase Auto-Save Error]:', error);
@@ -11480,18 +11442,47 @@ export default function App() {
       const targetLvl = Math.max(shipTowerLevelRef.current, Math.min(31, activeUpgrade.targetLevel));
 
       try {
-        shipTowerLevelRef.current = targetLvl;
+        const uid = auth.currentUser?.uid;
+        let finalLevel = targetLvl;
+        let handledByServer = false;
+
+        if (uid && !isDeletingAccount.current) {
+          const serverRes = await callServerBuildingUpgrade({
+            userId: uid,
+            email: auth.currentUser?.email,
+            name: auth.currentUser?.displayName,
+            building: 'shipTower',
+            action: 'complete',
+          });
+          if (serverRes.handled) {
+            if (!serverRes.success) {
+              console.warn('[Server ShipTowerUpgrade Complete Rejected]:', serverRes.error);
+              return;
+            }
+            handledByServer = true;
+            finalLevel = resolveMonotonicBuildingLevel(shipTowerLevelRef.current, serverRes.level ?? targetLvl, 1);
+          }
+        }
+
+        shipTowerLevelRef.current = finalLevel;
         shipTowerUpgradeRef.current = null;
-        setShipTowerLevel(targetLvl);
+        setShipTowerLevel(finalLevel);
         setShipTowerUpgrade(null);
 
-        const uid = auth.currentUser?.uid;
-        if (uid && !isDeletingAccount.current) {
+        if (handledByServer && uid) {
+          window.dispatchEvent(new CustomEvent('financial-transaction-committed', {
+            detail: {
+              uid,
+              patch: { shipTowerLevel: finalLevel, shipTowerUpgrade: null },
+              timestamp: Date.now(),
+            },
+          }));
+        } else if (uid && !isDeletingAccount.current) {
           await runSerializedUserDocOp(uid, async () => {
             await upsertUserDoc(
               uid,
               {
-                shipTowerLevel: targetLvl,
+                shipTowerLevel: finalLevel,
                 shipTowerUpgrade: null,
                 updatedAt: new Date().toISOString(),
               },
@@ -11539,18 +11530,47 @@ export default function App() {
       const targetLvl = Math.max(fishStorageLevelRef.current, Math.min(31, activeUpgrade.targetLevel));
 
       try {
-        fishStorageLevelRef.current = targetLvl;
+        const uid = auth.currentUser?.uid;
+        let finalLevel = targetLvl;
+        let handledByServer = false;
+
+        if (uid && !isDeletingAccount.current) {
+          const serverRes = await callServerBuildingUpgrade({
+            userId: uid,
+            email: auth.currentUser?.email,
+            name: auth.currentUser?.displayName,
+            building: 'fishStorage',
+            action: 'complete',
+          });
+          if (serverRes.handled) {
+            if (!serverRes.success) {
+              console.warn('[Server FishStorageUpgrade Complete Rejected]:', serverRes.error);
+              return;
+            }
+            handledByServer = true;
+            finalLevel = resolveMonotonicBuildingLevel(fishStorageLevelRef.current, serverRes.level ?? targetLvl, 1);
+          }
+        }
+
+        fishStorageLevelRef.current = finalLevel;
         fishStorageUpgradeRef.current = null;
-        setFishStorageLevel(targetLvl);
+        setFishStorageLevel(finalLevel);
         setFishStorageUpgrade(null);
 
-        const uid = auth.currentUser?.uid;
-        if (uid && !isDeletingAccount.current) {
+        if (handledByServer && uid) {
+          window.dispatchEvent(new CustomEvent('financial-transaction-committed', {
+            detail: {
+              uid,
+              patch: { fishStorageLevel: finalLevel, fishStorageUpgrade: null },
+              timestamp: Date.now(),
+            },
+          }));
+        } else if (uid && !isDeletingAccount.current) {
           await runSerializedUserDocOp(uid, async () => {
             await upsertUserDoc(
               uid,
               {
-                fishStorageLevel: targetLvl,
+                fishStorageLevel: finalLevel,
                 fishStorageUpgrade: null,
                 updatedAt: new Date().toISOString(),
               },
@@ -12125,12 +12145,18 @@ export default function App() {
     const liveTowerLevel = shipTowerLevelRef.current;
     const liveGold = goldRef.current;
     const isSubmarine = spec.level >= 32;
-    const isLockedByTower = isSubmarine ? (liveTowerLevel < 30) : (spec.level > 1 && spec.level > liveTowerLevel);
-    if (isLockedByTower) {
+    const requiredTower = getRequiredTowerLevelForShip(spec.level);
+    const ownedCount = countOwnedShipsBySpec(shipsRef.current, spec.level);
+
+    if (ownedCount >= MAX_OWNED_PER_SHIP_TYPE) {
+      showToast(`⭐ لديك بالفعل الحد الأقصى المملوك من هذا النوع (${MAX_OWNED_PER_SHIP_TYPE}/${MAX_OWNED_PER_SHIP_TYPE}).`, 'info');
+      return;
+    }
+    if (liveTowerLevel < requiredTower) {
       if (isSubmarine) {
         showToast(`⚠️ لا يمكنك شراء الغواصة الأسطورية! يجب أولاً ترقية بيت السفن إلى أقصى مستوى (المستوى 30).`, 'warning');
       } else {
-        showToast(`⚠️ لا يمكنك شراء هذه السفينة! يجب أولاً ترقية بيت السفن إلى المستوى ${spec.level}.`, 'warning');
+        showToast(`⚠️ لا يمكنك شراء هذه السفينة! يجب أولاً ترقية بيت السفن إلى المستوى ${requiredTower}.`, 'warning');
       }
       return;
     }
@@ -12148,88 +12174,165 @@ export default function App() {
       notifyOfflineBlocked(`ترقية السفينة إلى ${spec.name}`);
       return;
     }
+    const liveTowerLevel = shipTowerLevelRef.current;
+    const requiredTower = getRequiredTowerLevelForShip(spec.level);
     const liveGold = goldRef.current;
     const liveShips = shipsRef.current;
     const liveServices = crewServicesRef.current;
+    const ownedCount = countOwnedShipsBySpec(liveShips, spec.level);
+
+    if (ownedCount >= MAX_OWNED_PER_SHIP_TYPE) {
+      showToast(`⭐ وصلت إلى الحد الأقصى المملوك من هذا النوع (${MAX_OWNED_PER_SHIP_TYPE}/${MAX_OWNED_PER_SHIP_TYPE}).`, 'info');
+      setUpgradeTargetSpec(null);
+      return;
+    }
+    if (liveTowerLevel < requiredTower) {
+      showToast(
+        spec.level >= 32
+          ? `⚠️ لا يمكنك شراء الغواصة الأسطورية! يتطلب بيت السفن المستوى 30.`
+          : `⚠️ يتطلب بيت السفن المستوى ${requiredTower} لشراء هذه السفينة.`,
+        'warning'
+      );
+      setUpgradeTargetSpec(null);
+      return;
+    }
 
     if (liveGold < spec.price) {
       showToast(`⚠️ الذهب غير كافٍ!`, 'error');
       return;
     }
 
-    const updatedShips = liveShips.map(s => {
-      if (s.id === shipId) {
-        const upgradedEnergy = getShipMaxHeart({ ...s, level: spec.level, cargo: spec.cargo });
-        return {
-          ...s,
-          name: spec.name,
-          level: spec.level,
-          hook: spec.hook,
-          cargo: spec.cargo,
-          maxHeart: upgradedEnergy,
-          heart: upgradedEnergy,
-          energySyncedToCargo: true,
-          durationStr: spec.durationStr,
-          power: spec.power,
-          armor: spec.armor,
-          fishTypes: spec.fishTypes,
-          imgEmoji: spec.emoji,
-          exists: true,
-          status: s.exists ? s.status : 'docked',
-          left: s.exists ? s.left : (docks[s.id]?.l || s.left),
-          top: s.exists ? s.top : (docks[s.id]?.t || s.top),
-          scaleX: 1,
-          moving: s.exists ? s.moving : false,
-          crewPower: 0,
-          assignedCrew: [],
-          autoFishingPaused: false,
-          upgradeFailStreak: 0,
-          isCargoShip: false,
-          customImage: undefined,
-        };
+    const applyShipPurchaseSuccess = (finalGold: number, finalShips: any[], finalServices: any, finalTowerLevel?: number) => {
+      const normalizedShips = finalShips.map((s: any) =>
+        s && s.id === shipId
+          ? {
+              ...s,
+              left: s.left || docks[s.id]?.l || '26%',
+              top: s.top || docks[s.id]?.t || '55%',
+            }
+          : s
+      );
+      goldRef.current = finalGold;
+      shipsRef.current = normalizedShips;
+      crewServicesRef.current = finalServices;
+      if (typeof finalTowerLevel === 'number') {
+        const nextTowerLvl = resolveMonotonicBuildingLevel(shipTowerLevelRef.current, finalTowerLevel, 1);
+        shipTowerLevelRef.current = nextTowerLvl;
+        setShipTowerLevel(nextTowerLvl);
       }
-      return s;
-    });
+      setGold(finalGold);
+      setShips(normalizedShips);
+      setCrewServices(finalServices);
+      setUpgradeTargetSpec(null);
 
-    const remainingAssigned = updatedShips.filter(s => s.exists).flatMap(s => s.assignedCrew || []);
-    const updatedCrewServices = {
-      ...liveServices,
-      golden_hunter: remainingAssigned.includes('golden_hunter') || remainingAssigned.includes('gold_fisher'),
-      gold_fisher: remainingAssigned.includes('golden_hunter') || remainingAssigned.includes('gold_fisher'),
-      luck: remainingAssigned.includes('luck'),
-      sailor: remainingAssigned.includes('sailor') || remainingAssigned.includes('sailors'),
-      sailors: remainingAssigned.includes('sailor') || remainingAssigned.includes('sailors'),
-      guide: remainingAssigned.includes('guide'),
-      cop: remainingAssigned.includes('cop') || remainingAssigned.includes('police'),
-      police: remainingAssigned.includes('cop') || remainingAssigned.includes('police'),
-      thief: remainingAssigned.includes('thief'),
+      const sameLevelCount = countOwnedShipsBySpec(normalizedShips, spec.level);
+      if (sameLevelCount === 3) {
+        showToast(`🎉 تهانينا الجبارة! تم تنزيل [${spec.name}] (مستوى ${spec.level}) وأصبح لديك 3/3 سفن متطابقة! ⚓👑`, 'success');
+      } else if (sameLevelCount > 1) {
+        showToast(`🎉 تهانينا! تم شراء وتنزيل [${spec.name}] (مستوى ${spec.level}) — (${sameLevelCount}/3) في أسطولك! ⚓`, 'success');
+      } else {
+        showToast(`🎉 تهانينا! تم شراء وتنزيل سفينتك الجديدة [${spec.name}] (مستوى ${spec.level}) بنجاح!`, 'success');
+      }
     };
-    const nextGold = Math.max(0, liveGold - spec.price);
 
-    dispatchOptimisticFinancialTransaction({
-      goldDelta: -spec.price,
-      ships: updatedShips,
-      crewServices: updatedCrewServices,
-      reason: `شراء/ترقية سفينة إلى ${spec.name} بدون طواقم سابقة`,
-      onOptimisticApply: () => {
-        goldRef.current = nextGold;
-        shipsRef.current = updatedShips;
-        crewServicesRef.current = updatedCrewServices;
-        setGold(nextGold);
-        setShips(updatedShips);
-        setCrewServices(updatedCrewServices);
-        setUpgradeTargetSpec(null);
+    void (async () => {
+      const user = auth.currentUser;
+      const serverRes = user
+        ? await callServerShipPurchase({
+            userId: user.uid,
+            email: user.email,
+            name: user.displayName,
+            specLevel: spec.level,
+            shipId,
+          })
+        : { handled: false, success: false };
 
-        const sameLevelCount = updatedShips.filter(s => s.exists && s.level === spec.level).length;
-        if (sameLevelCount === 3) {
-          showToast(`🎉 تهانينا الجبارة! تم تنزيل [${spec.name}] (مستوى ${spec.level}) وأصبح لديك 3/3 سفن متطابقة! ⚓👑`, 'success');
-        } else if (sameLevelCount > 1) {
-          showToast(`🎉 تهانينا! تم شراء وتنزيل [${spec.name}] (مستوى ${spec.level}) — (${sameLevelCount}/3) في أسطولك! ⚓`, 'success');
-        } else {
-          showToast(`🎉 تهانينا! تم شراء وتنزيل سفينتك الجديدة [${spec.name}] (مستوى ${spec.level}) بنجاح!`, 'success');
+      if (serverRes.handled) {
+        if (!serverRes.success) {
+          showToast(serverRes.error || '⚠️ تعذر إتمام شراء السفينة من الخادم.', 'error');
+          setUpgradeTargetSpec(null);
+          return;
         }
+        const finalGold = typeof serverRes.gold === 'number' ? serverRes.gold : Math.max(0, liveGold - spec.price);
+        const finalShips = Array.isArray(serverRes.ships) ? serverRes.ships : liveShips;
+        const finalServices = serverRes.crewServices || liveServices;
+        applyShipPurchaseSuccess(finalGold, finalShips, finalServices, serverRes.shipTowerLevel);
+        if (user) {
+          window.dispatchEvent(new CustomEvent('financial-transaction-committed', {
+            detail: {
+              uid: user.uid,
+              patch: {
+                gold: finalGold,
+                ships: finalShips,
+                crewServices: finalServices,
+                ...(typeof serverRes.shipTowerLevel === 'number' ? { shipTowerLevel: serverRes.shipTowerLevel } : {}),
+              },
+              timestamp: Date.now(),
+            },
+          }));
+        }
+        return;
       }
-    });
+
+      const updatedShips = liveShips.map(s => {
+        if (s.id === shipId) {
+          const upgradedEnergy = getShipMaxHeart({ ...s, level: spec.level, cargo: spec.cargo });
+          return {
+            ...s,
+            name: spec.name,
+            level: spec.level,
+            hook: spec.hook,
+            cargo: spec.cargo,
+            maxHeart: upgradedEnergy,
+            heart: upgradedEnergy,
+            energySyncedToCargo: true,
+            durationStr: spec.durationStr,
+            power: spec.power,
+            armor: spec.armor,
+            fishTypes: spec.fishTypes,
+            imgEmoji: spec.emoji,
+            exists: true,
+            status: s.exists ? s.status : 'docked',
+            left: s.exists ? s.left : (docks[s.id]?.l || s.left),
+            top: s.exists ? s.top : (docks[s.id]?.t || s.top),
+            scaleX: 1,
+            moving: s.exists ? s.moving : false,
+            crewPower: 0,
+            assignedCrew: [],
+            autoFishingPaused: false,
+            upgradeFailStreak: 0,
+            isCargoShip: false,
+            customImage: undefined,
+          };
+        }
+        return s;
+      });
+
+      const remainingAssigned = updatedShips.filter(s => s.exists).flatMap(s => s.assignedCrew || []);
+      const updatedCrewServices = {
+        ...liveServices,
+        golden_hunter: remainingAssigned.includes('golden_hunter') || remainingAssigned.includes('gold_fisher'),
+        gold_fisher: remainingAssigned.includes('golden_hunter') || remainingAssigned.includes('gold_fisher'),
+        luck: remainingAssigned.includes('luck'),
+        sailor: remainingAssigned.includes('sailor') || remainingAssigned.includes('sailors'),
+        sailors: remainingAssigned.includes('sailor') || remainingAssigned.includes('sailors'),
+        guide: remainingAssigned.includes('guide'),
+        cop: remainingAssigned.includes('cop') || remainingAssigned.includes('police'),
+        police: remainingAssigned.includes('cop') || remainingAssigned.includes('police'),
+        thief: remainingAssigned.includes('thief'),
+      };
+      const nextGold = Math.max(0, liveGold - spec.price);
+
+      dispatchOptimisticFinancialTransaction({
+        goldDelta: -spec.price,
+        ships: updatedShips,
+        crewServices: updatedCrewServices,
+        reason: `شراء/ترقية سفينة إلى ${spec.name} بدون طواقم سابقة`,
+        onOptimisticApply: () => {
+          applyShipPurchaseSuccess(nextGold, updatedShips, updatedCrewServices);
+        }
+      });
+    })();
   };
 
   const handleUpgradeSubmarine = async (shipId: string, _currentLevel: number) => {
@@ -17962,9 +18065,28 @@ export default function App() {
                                     cursor: 'default'
                                   }}
                                 >
-                                  ⭐ أقصى مستوى (Max)
+                                  {ownedCount >= 3 ? '⭐ مملوكة بالكامل بأقصى مستوى (3/3)' : '⭐ أقصى مستوى (Max)'}
                                 </button>
                               )
+                            ) : ownedCount >= 3 ? (
+                              <button
+                                disabled
+                                style={{
+                                  width: '100%',
+                                  background: 'rgba(202, 138, 4, 0.25)',
+                                  color: '#fef08a',
+                                  border: '1px solid #eab308',
+                                  borderRadius: '8px',
+                                  padding: '8px 4px',
+                                  fontSize: '11px',
+                                  fontWeight: 'bold',
+                                  fontFamily: 'Cairo, sans-serif',
+                                  cursor: 'default',
+                                  marginTop: '8px'
+                                }}
+                              >
+                                ⭐ أقصى حد مملوك (3/3)
+                              </button>
                             ) : isLocked ? (
                               <button 
                                 disabled
@@ -23956,21 +24078,61 @@ export default function App() {
               durationMs,
             };
 
-            dispatchOptimisticFinancialTransaction({
-              goldDelta: -cost,
-              fishStorageUpgrade: nextUpgrade,
-              reason: `بدء ترقية بيت السمك إلى المستوى ${nextLevel}`,
-              onOptimisticApply: () => {
-                goldRef.current = nextGold;
-                fishStorageUpgradeRef.current = nextUpgrade;
-                setGold(nextGold);
-                setFishStorageUpgrade(nextUpgrade);
+            void (async () => {
+              const user = auth.currentUser;
+              const serverRes = user
+                ? await callServerBuildingUpgrade({
+                    userId: user.uid,
+                    email: user.email,
+                    name: user.displayName,
+                    building: 'fishStorage',
+                    action: 'start',
+                  })
+                : { handled: false, success: false };
+
+              if (serverRes.handled) {
+                if (!serverRes.success) {
+                  showToast(serverRes.error || '⚠️ تعذر بدء ترقية بيت السمك.', 'error');
+                  return;
+                }
+                const finalGold = typeof serverRes.gold === 'number' ? serverRes.gold : nextGold;
+                const finalUpgrade = serverRes.upgrade || nextUpgrade;
+                goldRef.current = finalGold;
+                fishStorageUpgradeRef.current = finalUpgrade;
+                setGold(finalGold);
+                setFishStorageUpgrade(finalUpgrade);
+                if (user) {
+                  window.dispatchEvent(new CustomEvent('financial-transaction-committed', {
+                    detail: {
+                      uid: user.uid,
+                      patch: { gold: finalGold, fishStorageUpgrade: finalUpgrade },
+                      timestamp: Date.now(),
+                    },
+                  }));
+                }
                 showToast(
-                  `🔨 بدأت ترقية بيت السمك إلى المستوى ${nextLevel}! الوقت المستغرق: ${formatFishHouseUpgradeDuration(nextLevel)}`,
+                  `🔨 بدأت ترقية بيت السمك إلى المستوى ${finalUpgrade.targetLevel || nextLevel}! الوقت المستغرق: ${formatFishHouseUpgradeDuration(finalUpgrade.targetLevel || nextLevel)}`,
                   'success'
                 );
+                return;
               }
-            });
+
+              dispatchOptimisticFinancialTransaction({
+                goldDelta: -cost,
+                fishStorageUpgrade: nextUpgrade,
+                reason: `بدء ترقية بيت السمك إلى المستوى ${nextLevel}`,
+                onOptimisticApply: () => {
+                  goldRef.current = nextGold;
+                  fishStorageUpgradeRef.current = nextUpgrade;
+                  setGold(nextGold);
+                  setFishStorageUpgrade(nextUpgrade);
+                  showToast(
+                    `🔨 بدأت ترقية بيت السمك إلى المستوى ${nextLevel}! الوقت المستغرق: ${formatFishHouseUpgradeDuration(nextLevel)}`,
+                    'success'
+                  );
+                }
+              });
+            })();
           }}
           onSkipUpgrade={() => {
             if (!isNetworkOnline()) {
@@ -23990,28 +24152,74 @@ export default function App() {
             }
 
             const nextGems = Math.max(0, liveGems - costGems);
-            dispatchOptimisticFinancialTransaction({
-              gemsDelta: -costGems,
-              fishStorageLevel: targetLvl,
-              fishStorageUpgrade: null,
-              reason: `تخطي وقت ترقية بيت السمك إلى المستوى ${targetLvl}`,
-              onOptimisticApply: () => {
-                gemsRef.current = nextGems;
-                fishStorageLevelRef.current = targetLvl;
+            void (async () => {
+              const user = auth.currentUser;
+              const serverRes = user
+                ? await callServerBuildingUpgrade({
+                    userId: user.uid,
+                    email: user.email,
+                    name: user.displayName,
+                    building: 'fishStorage',
+                    action: 'skip',
+                  })
+                : { handled: false, success: false };
+
+              if (serverRes.handled) {
+                if (!serverRes.success) {
+                  showToast(serverRes.error || '⚠️ تعذر تخطي وقت ترقية بيت السمك.', 'error');
+                  return;
+                }
+                const finalLevel = resolveMonotonicBuildingLevel(fishStorageLevelRef.current, serverRes.level ?? targetLvl, 1);
+                const finalGems = typeof serverRes.gems === 'number' ? serverRes.gems : nextGems;
+                gemsRef.current = finalGems;
+                fishStorageLevelRef.current = finalLevel;
                 fishStorageUpgradeRef.current = null;
-                setGems(nextGems);
-                setFishStorageLevel(targetLvl);
+                setGems(finalGems);
+                setFishStorageLevel(finalLevel);
                 setFishStorageUpgrade(null);
+                if (user) {
+                  window.dispatchEvent(new CustomEvent('financial-transaction-committed', {
+                    detail: {
+                      uid: user.uid,
+                      patch: { gems: finalGems, fishStorageLevel: finalLevel, fishStorageUpgrade: null },
+                      timestamp: Date.now(),
+                    },
+                  }));
+                }
                 window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
                   detail: { x: window.innerWidth / 2, y: window.innerHeight / 2, type: 'gold-gain', count: 25 }
                 }));
-                if (targetLvl >= 31) {
+                if (finalLevel >= 31) {
                   showToast(`⚡💎 تم تخطي الوقت وترقية بيت السمك إلى أقصى مستوى (31)!`, 'success');
                 } else {
-                  showToast(`⚡💎 تم تخطي الوقت وترقية بيت السمك بنجاح إلى المستوى ${targetLvl}!`, 'success');
+                  showToast(`⚡💎 تم تخطي الوقت وترقية بيت السمك بنجاح إلى المستوى ${finalLevel}!`, 'success');
                 }
+                return;
               }
-            });
+
+              dispatchOptimisticFinancialTransaction({
+                gemsDelta: -costGems,
+                fishStorageLevel: targetLvl,
+                fishStorageUpgrade: null,
+                reason: `تخطي وقت ترقية بيت السمك إلى المستوى ${targetLvl}`,
+                onOptimisticApply: () => {
+                  gemsRef.current = nextGems;
+                  fishStorageLevelRef.current = targetLvl;
+                  fishStorageUpgradeRef.current = null;
+                  setGems(nextGems);
+                  setFishStorageLevel(targetLvl);
+                  setFishStorageUpgrade(null);
+                  window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
+                    detail: { x: window.innerWidth / 2, y: window.innerHeight / 2, type: 'gold-gain', count: 25 }
+                  }));
+                  if (targetLvl >= 31) {
+                    showToast(`⚡💎 تم تخطي الوقت وترقية بيت السمك إلى أقصى مستوى (31)!`, 'success');
+                  } else {
+                    showToast(`⚡💎 تم تخطي الوقت وترقية بيت السمك بنجاح إلى المستوى ${targetLvl}!`, 'success');
+                  }
+                }
+              });
+            })();
           }}
           onSellFish={(fishName, amount, totalEarned) => {
             if (!isNetworkOnline()) {

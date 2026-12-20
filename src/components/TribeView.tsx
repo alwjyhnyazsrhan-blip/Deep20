@@ -1212,23 +1212,8 @@ export default function TribeView({
       setClaimedMonsterGiftKeys([]);
       return;
     }
-    const storageKey = `tribe_monster_gift_claims_${cleanUid}_${cleanTid}_${cleanCreatedAt}`;
     const expectedPrefix = `${cleanUid}_${cleanTid}_${cleanCreatedAt}_r_`;
     const mergedKeys = new Set<string>();
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          for (const k of parsed) {
-            const ks = String(k || '').trim();
-            if (ks.startsWith(expectedPrefix)) mergedKeys.add(ks);
-          }
-        }
-      }
-    } catch {
-      // Ignore storage read errors
-    }
     const me = realPlayers.find((p) => String(p.userId || p.id || '').trim() === cleanUid);
     if (me && Array.isArray(me.claimedMonsterGiftKeys)) {
       for (const k of me.claimedMonsterGiftKeys) {
@@ -1646,19 +1631,12 @@ export default function TribeView({
     const activeTid = String(targetTribe?.id || '').trim();
     if (!activeUid || !activeTid) return 0;
 
-    let fromStorage = 0;
-    try {
-      fromStorage = Number(localStorage.getItem(`tribe_donate_time_${activeUid}_${activeTid}`) || 0) || 0;
-    } catch {
-      fromStorage = 0;
-    }
-
     const fromProp = Number(lastGoldDonateByTribe?.[activeTid] || 0) || 0;
     const fromLocal = Number(localGoldDonateByTribe?.[activeTid] || 0) || 0;
     const me = realPlayers.find((p) => String(p.userId || p.id || '').trim() === activeUid);
     const fromRealPlayers = Number(me?.lastGoldDonateByTribe?.[activeTid] || 0) || 0;
 
-    const rawAt = Math.max(fromStorage, fromProp, fromLocal, fromRealPlayers);
+    const rawAt = Math.max(fromProp, fromLocal, fromRealPlayers);
     if (rawAt <= 0) return 0;
 
     if (targetTribe?.createdAt) {
@@ -1709,12 +1687,6 @@ export default function TribeView({
     if (gold < 50) {
       if (showToast) showToast('⚠️ الذهب غير كافٍ لإتمام التبرع (يتطلب 50 ذهب)!', 'error');
       return;
-    }
-
-    try {
-      localStorage.setItem(`tribe_donate_time_${activeUid}_${activeTid}`, String(now));
-    } catch {
-      // Ignore storage errors
     }
 
     const me = realPlayers.find((p) => String(p.userId || p.id || '').trim() === activeUid);
@@ -2051,8 +2023,6 @@ export default function TribeView({
     }
 
     const claimKey = monsterGiftState.claimKey;
-    const createdAtKey = String(currentTribe?.createdAt || '').trim();
-    const storageKey = `tribe_monster_gift_claims_${uid}_${tid}_${createdAtKey}`;
     const nextClaimKeys = Array.from(new Set([...claimedMonsterGiftKeys, claimKey]));
     const isCoopReward = monsterGiftState.rewardMode === 'coop';
     const counts = isCoopReward
@@ -2062,11 +2032,6 @@ export default function TribeView({
     setIsClaimingMonsterGift(true);
     try {
       setClaimedMonsterGiftKeys(nextClaimKeys);
-      try {
-        window.localStorage.setItem(storageKey, JSON.stringify(nextClaimKeys));
-      } catch {
-        // Ignore storage write errors
-      }
 
       const nextAtomic =
         Math.max(0, Number(weapons.atomicBomb !== undefined ? weapons.atomicBomb : weapons.nuke_bomb || 0) || 0) +

@@ -9,6 +9,7 @@ import {
 } from './supabaseDb';
 import { ShipState, CrewMember, ShipTowerUpgradeState, FishStorageUpgradeState, FishFreshnessState } from '../types';
 import { getOrCreateDeviceId } from './sessionManager';
+import { resolveMonotonicBuildingLevel } from '../shared/progressionRules';
 
 /**
  * Checks if the browser currently has an active internet connection.
@@ -256,9 +257,21 @@ export const executeFinancialTransaction = async (
             if (params.ships !== undefined) committedFields.ships = params.ships;
             if (params.fishInventory !== undefined) committedFields.fishInventory = params.fishInventory;
             if (params.fishFreshnessState !== undefined) committedFields.fishFreshnessState = params.fishFreshnessState;
-            if (typeof params.shipTowerLevel === 'number') committedFields.shipTowerLevel = params.shipTowerLevel;
+            if (typeof params.shipTowerLevel === 'number') {
+              committedFields.shipTowerLevel = resolveMonotonicBuildingLevel(
+                data.shipTowerLevel,
+                params.shipTowerLevel,
+                1
+              );
+            }
             if (params.shipTowerUpgrade !== undefined) committedFields.shipTowerUpgrade = params.shipTowerUpgrade;
-            if (typeof params.fishStorageLevel === 'number') committedFields.fishStorageLevel = params.fishStorageLevel;
+            if (typeof params.fishStorageLevel === 'number') {
+              committedFields.fishStorageLevel = resolveMonotonicBuildingLevel(
+                data.fishStorageLevel,
+                params.fishStorageLevel,
+                1
+              );
+            }
             if (params.fishStorageUpgrade !== undefined) committedFields.fishStorageUpgrade = params.fishStorageUpgrade;
             if (params.weapons !== undefined) committedFields.weapons = params.weapons;
             if (params.crew !== undefined) committedFields.crew = params.crew;

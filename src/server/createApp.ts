@@ -29,6 +29,22 @@ import {
   searchPlayersForAdmin,
 } from "./adminPlayersStore";
 import { createRateLimiter, getClientIp } from "./rateLimiter";
+import {
+  MAX_BUILDING_LEVEL,
+  MAX_OWNED_PER_SHIP_TYPE,
+  clampBuildingLevel,
+  countOwnedShipsBySpec,
+  getFishHouseSkipGemCost,
+  getFishHouseUpgradeCost,
+  getFishHouseUpgradeDurationMs,
+  getPurchasableShipSpec,
+  getRequiredTowerLevelForShip,
+  getShipHouseSkipGemCost,
+  getShipHouseUpgradeCost,
+  getShipHouseUpgradeDurationMs,
+  isSubmarineLevel,
+  resolveMonotonicBuildingLevel,
+} from "../shared/progressionRules";
 
 dotenv.config();
 
@@ -38,6 +54,10 @@ const PROTECTED_USER_DATA_FIELDS = new Set([
   "redGems",
   "exp",
   "level",
+  "shipTowerLevel",
+  "fishStorageLevel",
+  "shipTowerUpgrade",
+  "fishStorageUpgrade",
   "email",
   "role",
   "isAdmin",
@@ -972,10 +992,29 @@ export function createApiApp(): express.Express {
 
       const existingData =
         existingRow.data && typeof existingRow.data === "object" ? existingRow.data : {};
+      const existingPlayerData =
+        existingData.playerData && typeof existingData.playerData === "object" && !Array.isArray(existingData.playerData)
+          ? existingData.playerData
+          : {};
       const nowIso = new Date().toISOString();
+
+      // Monotonic high-water mark: a late/stale sync can NEVER lower building levels
+      // persisted in Supabase (top-level or nested playerData).
+      const authoritativeShipTowerLevel = resolveMonotonicBuildingLevel(
+        existingData.shipTowerLevel,
+        existingPlayerData.shipTowerLevel,
+        1
+      );
+      const authoritativeFishStorageLevel = resolveMonotonicBuildingLevel(
+        existingData.fishStorageLevel,
+        existingPlayerData.fishStorageLevel,
+        1
+      );
 
       const mergedData: Record<string, any> = {
         ...existingData,
+        shipTowerLevel: authoritativeShipTowerLevel,
+        fishStorageLevel: authoritativeFishStorageLevel,
         userId: uid,
         updatedAt: nowIso,
       };
@@ -996,15 +1035,16 @@ export function createApiApp(): express.Express {
       }
       if (playerData && typeof playerData === "object" && !Array.isArray(playerData)) {
         const sanitizedPlayerData: Record<string, any> = {
-          ...(existingData.playerData && typeof existingData.playerData === "object"
-            ? existingData.playerData
-            : {}),
+          ...existingPlayerData,
         };
         for (const [k, v] of Object.entries(playerData)) {
           if (PROTECTED_USER_DATA_FIELDS.has(k)) continue;
           if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
           sanitizedPlayerData[k] = v;
         }
+        // Keep nested building levels aligned monotonically with top-level authoritative values
+        sanitizedPlayerData.shipTowerLevel = authoritativeShipTowerLevel;
+        sanitizedPlayerData.fishStorageLevel = authoritativeFishStorageLevel;
         mergedData.playerData = sanitizedPlayerData;
       }
 
@@ -1053,6 +1093,418 @@ export function createApiApp(): express.Express {
       res.status(500).json({
         success: false,
         error: error.message || "Failed to sync user with Supabase",
+      });
+    }
+  });
+
+  const progressionActionLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 30,
+    keyPrefix: "progression-action",
+    keyGenerator: (req) => `prog:${(req as AuthRequest).user?.uid || getClientIp(req)}`,
+    message: "طلبات متكررة جداً. يرجى الانتظار قليلاً والمحاولة مجدداً.",
+  });
+
+  // API Route: Server-authoritative building upgrade (shipTower & fishStorage)
+  // Handles start, complete, and skip directly against Supabase with monotonic level guards.
+  app.post("/api/db/building/upgrade", requireAuth, progressionActionLimiter, async (req: AuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        return res.status(401).json({ success: false, error: "Unauthorized: Missing user UID" });
+      }
+
+      const building = String(req.body?.building || "");
+      const action = String(req.body?.action || "");
+
+      if (building !== "shipTower" && building !== "fishStorage") {
+        return res.status(400).json({ success: false, error: "نوع المبنى غير صالح." });
+      }
+      if (action !== "start" && action !== "complete" && action !== "skip") {
+        return res.status(400).json({ success: false, error: "إجراء الترقية غير صالح." });
+      }
+
+      const { data: existingRow, error: readErr } = await supabase
+        .from("users")
+        .select("id, gold, gems, data")
+        .eq("id", uid)
+        .maybeSingle();
+
+      if (readErr) {
+        console.error("[Building Upgrade Read Error]:", readErr);
+        return res.status(500).json({ success: false, error: readErr.message || "تعذر قراءة بيانات اللاعب." });
+      }
+      if (!existingRow) {
+        return res.status(404).json({
+          success: false,
+          code: "USER_DELETED",
+          accountDeleted: true,
+          error: "تم حذف هذا الحساب من قاعدة البيانات.",
+        });
+      }
+
+      const existingData =
+        existingRow.data && typeof existingRow.data === "object" ? { ...(existingRow.data as Record<string, any>) } : {};
+      const existingPlayerData =
+        existingData.playerData && typeof existingData.playerData === "object" && !Array.isArray(existingData.playerData)
+          ? { ...(existingData.playerData as Record<string, any>) }
+          : null;
+
+      const isShipTower = building === "shipTower";
+      const levelKey = isShipTower ? "shipTowerLevel" : "fishStorageLevel";
+      const upgradeKey = isShipTower ? "shipTowerUpgrade" : "fishStorageUpgrade";
+
+      const currentLevel = resolveMonotonicBuildingLevel(
+        existingData[levelKey],
+        existingPlayerData?.[levelKey],
+        1
+      );
+      const activeUpgrade =
+        existingData[upgradeKey] &&
+        typeof existingData[upgradeKey] === "object" &&
+        typeof existingData[upgradeKey].targetLevel === "number" &&
+        typeof existingData[upgradeKey].endTime === "number"
+          ? existingData[upgradeKey]
+          : null;
+
+      const currentGold =
+        typeof existingData.gold === "number" && Number.isFinite(existingData.gold)
+          ? Math.max(0, Math.round(existingData.gold))
+          : Math.max(0, Math.round(Number(existingRow.gold || 0)));
+      const currentGems =
+        typeof existingData.gems === "number" && Number.isFinite(existingData.gems)
+          ? Math.max(0, Math.round(existingData.gems))
+          : Math.max(0, Math.round(Number(existingRow.gems || 0)));
+
+      let nextGold = currentGold;
+      let nextGems = currentGems;
+      let nextLevel = currentLevel;
+      let nextUpgrade: Record<string, any> | null = activeUpgrade;
+      const now = Date.now();
+
+      if (action === "start") {
+        if (currentLevel >= MAX_BUILDING_LEVEL) {
+          return res.status(400).json({
+            success: false,
+            code: "MAX_LEVEL_REACHED",
+            error: `لقد وصل هذا المبنى بالفعل إلى أقصى مستوى (${MAX_BUILDING_LEVEL}).`,
+          });
+        }
+        if (activeUpgrade) {
+          return res.status(409).json({
+            success: false,
+            code: "UPGRADE_ALREADY_ACTIVE",
+            error: `هناك ترقية جارية بالفعل إلى المستوى ${activeUpgrade.targetLevel}.`,
+          });
+        }
+        const targetLevel = currentLevel + 1;
+        const costGold = isShipTower
+          ? getShipHouseUpgradeCost(targetLevel)
+          : getFishHouseUpgradeCost(targetLevel);
+        if (currentGold < costGold) {
+          return res.status(400).json({
+            success: false,
+            code: "INSUFFICIENT_GOLD",
+            error: `الذهب غير كافٍ! تحتاج إلى ${costGold.toLocaleString("en-US")} ذهب للترقية إلى المستوى ${targetLevel}.`,
+          });
+        }
+        const durationMs = isShipTower
+          ? getShipHouseUpgradeDurationMs(targetLevel)
+          : getFishHouseUpgradeDurationMs(targetLevel);
+        nextGold = Math.max(0, currentGold - costGold);
+        nextUpgrade = {
+          targetLevel,
+          startTime: now,
+          endTime: now + durationMs,
+          durationMs,
+        };
+      } else if (action === "complete") {
+        if (!activeUpgrade) {
+          return res.json({
+            success: true,
+            alreadyCompleted: true,
+            building,
+            level: currentLevel,
+            upgrade: null,
+            gold: currentGold,
+            gems: currentGems,
+          });
+        }
+        if (now + 2000 < activeUpgrade.endTime) {
+          return res.status(400).json({
+            success: false,
+            code: "UPGRADE_NOT_READY",
+            error: "لم ينتهِ وقت الترقية بعد.",
+          });
+        }
+        // Strictly monotonic: never lower building level
+        nextLevel = Math.max(currentLevel, clampBuildingLevel(activeUpgrade.targetLevel, currentLevel));
+        nextUpgrade = null;
+      } else if (action === "skip") {
+        if (!activeUpgrade) {
+          return res.status(400).json({
+            success: false,
+            code: "NO_ACTIVE_UPGRADE",
+            error: "لا توجد ترقية جارية لتخطي وقتها.",
+          });
+        }
+        const targetLevel = Math.max(currentLevel, clampBuildingLevel(activeUpgrade.targetLevel, currentLevel));
+        const costGems = isShipTower
+          ? getShipHouseSkipGemCost(targetLevel)
+          : getFishHouseSkipGemCost(targetLevel);
+        if (currentGems < costGems) {
+          return res.status(400).json({
+            success: false,
+            code: "INSUFFICIENT_GEMS",
+            error: `الجواهر غير كافية! تحتاج إلى ${costGems.toLocaleString("en-US")} جوهرة لتخطي الوقت.`,
+          });
+        }
+        nextGems = Math.max(0, currentGems - costGems);
+        nextLevel = targetLevel;
+        nextUpgrade = null;
+      }
+
+      const nowIso = new Date().toISOString();
+      const updatedData: Record<string, any> = {
+        ...existingData,
+        gold: nextGold,
+        gems: nextGems,
+        [levelKey]: Math.max(currentLevel, nextLevel),
+        [upgradeKey]: nextUpgrade,
+        updatedAt: nowIso,
+      };
+      if (existingPlayerData) {
+        existingPlayerData[levelKey] = Math.max(currentLevel, nextLevel);
+        updatedData.playerData = existingPlayerData;
+      }
+
+      const { error: writeErr } = await supabase
+        .from("users")
+        .update({
+          gold: nextGold,
+          gems: nextGems,
+          data: updatedData,
+          updated_at: nowIso,
+        })
+        .eq("id", uid);
+
+      if (writeErr) {
+        console.error("[Building Upgrade Write Error]:", writeErr);
+        return res.status(500).json({ success: false, error: writeErr.message || "تعذر حفظ ترقية المبنى." });
+      }
+
+      return res.json({
+        success: true,
+        building,
+        level: updatedData[levelKey],
+        upgrade: nextUpgrade,
+        gold: nextGold,
+        gems: nextGems,
+      });
+    } catch (error: any) {
+      console.error("Building upgrade endpoint error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "تعذر تنفيذ ترقية المبنى.",
+      });
+    }
+  });
+
+  // API Route: Server-authoritative ship/submarine purchase
+  // Verifies canonical price, shipTowerLevel requirement, and 3/3 max owned cap directly in Supabase.
+  app.post("/api/db/ship/purchase", requireAuth, progressionActionLimiter, async (req: AuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        return res.status(401).json({ success: false, error: "Unauthorized: Missing user UID" });
+      }
+
+      const rawSpecLevel = Number(req.body?.specLevel);
+      const shipId = typeof req.body?.shipId === "string" ? req.body.shipId.trim() : "";
+
+      if (!Number.isSafeInteger(rawSpecLevel) || !shipId || shipId.length > 64) {
+        return res.status(400).json({ success: false, error: "بيانات شراء السفينة غير صالحة." });
+      }
+
+      const spec = getPurchasableShipSpec(rawSpecLevel);
+      if (!spec) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_SHIP_SPEC",
+          error: "هذا النوع من السفن غير متاح للشراء المباشر.",
+        });
+      }
+
+      const { data: existingRow, error: readErr } = await supabase
+        .from("users")
+        .select("id, gold, data")
+        .eq("id", uid)
+        .maybeSingle();
+
+      if (readErr) {
+        console.error("[Ship Purchase Read Error]:", readErr);
+        return res.status(500).json({ success: false, error: readErr.message || "تعذر قراءة بيانات اللاعب." });
+      }
+      if (!existingRow) {
+        return res.status(404).json({
+          success: false,
+          code: "USER_DELETED",
+          accountDeleted: true,
+          error: "تم حذف هذا الحساب من قاعدة البيانات.",
+        });
+      }
+
+      const existingData =
+        existingRow.data && typeof existingRow.data === "object" ? { ...(existingRow.data as Record<string, any>) } : {};
+      const existingPlayerData =
+        existingData.playerData && typeof existingData.playerData === "object" && !Array.isArray(existingData.playerData)
+          ? existingData.playerData
+          : {};
+
+      const dbTowerLevel = resolveMonotonicBuildingLevel(
+        existingData.shipTowerLevel,
+        existingPlayerData.shipTowerLevel,
+        1
+      );
+      const requiredTowerLevel = getRequiredTowerLevelForShip(spec.level);
+
+      if (dbTowerLevel < requiredTowerLevel) {
+        return res.status(400).json({
+          success: false,
+          code: "TOWER_LEVEL_REQUIRED",
+          requiredTowerLevel,
+          currentTowerLevel: dbTowerLevel,
+          error: isSubmarineLevel(spec.level)
+            ? "⚠️ لا يمكنك شراء الغواصة الأسطورية! يجب أولاً ترقية بيت السفن إلى المستوى 30."
+            : `⚠️ لا يمكنك شراء هذه السفينة! يجب أولاً ترقية بيت السفن إلى المستوى ${requiredTowerLevel}.`,
+        });
+      }
+
+      const liveShips: any[] = Array.isArray(existingData.ships) ? existingData.ships : [];
+      const targetShipIndex = liveShips.findIndex((s) => s && s.id === shipId);
+      if (targetShipIndex === -1) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_SHIP_SLOT",
+          error: "خانة السفينة المحددة غير موجودة.",
+        });
+      }
+
+      const ownedCount = countOwnedShipsBySpec(liveShips, spec.level);
+      if (ownedCount >= MAX_OWNED_PER_SHIP_TYPE) {
+        return res.status(400).json({
+          success: false,
+          code: "MAX_OWNED_REACHED",
+          error: `⚠️ وصلت إلى الحد الأقصى المملوك من هذا النوع (${MAX_OWNED_PER_SHIP_TYPE}/${MAX_OWNED_PER_SHIP_TYPE}).`,
+        });
+      }
+
+      const currentGold =
+        typeof existingData.gold === "number" && Number.isFinite(existingData.gold)
+          ? Math.max(0, Math.round(existingData.gold))
+          : Math.max(0, Math.round(Number(existingRow.gold || 0)));
+
+      if (currentGold < spec.price) {
+        return res.status(400).json({
+          success: false,
+          code: "INSUFFICIENT_GOLD",
+          error: `⚠️ الذهب غير كافٍ! تحتاج إلى ${spec.price.toLocaleString("en-US")} ذهب لشراء هذه السفينة.`,
+        });
+      }
+
+      const nextGold = Math.max(0, currentGold - spec.price);
+      const updatedShips = liveShips.map((s, idx) => {
+        if (idx !== targetShipIndex) return s;
+        return {
+          ...s,
+          name: spec.name,
+          level: spec.level,
+          hook: spec.hook,
+          cargo: spec.cargo,
+          maxHeart: spec.cargo,
+          heart: spec.cargo,
+          energySyncedToCargo: true,
+          durationStr: spec.durationStr,
+          power: spec.power,
+          armor: spec.armor,
+          fishTypes: spec.fishTypes,
+          imgEmoji: spec.emoji,
+          exists: true,
+          status: s.exists ? s.status : "docked",
+          scaleX: 1,
+          moving: false,
+          crewPower: 0,
+          assignedCrew: [],
+          autoFishingPaused: false,
+          upgradeFailStreak: 0,
+          isCargoShip: false,
+          customImage: undefined,
+        };
+      });
+
+      const remainingAssigned = updatedShips
+        .filter((s) => s && s.exists)
+        .flatMap((s) => (Array.isArray(s.assignedCrew) ? s.assignedCrew : []));
+      const liveServices =
+        existingData.crewServices && typeof existingData.crewServices === "object"
+          ? existingData.crewServices
+          : {};
+      const updatedCrewServices = {
+        ...liveServices,
+        golden_hunter: remainingAssigned.includes("golden_hunter") || remainingAssigned.includes("gold_fisher"),
+        gold_fisher: remainingAssigned.includes("golden_hunter") || remainingAssigned.includes("gold_fisher"),
+        luck: remainingAssigned.includes("luck"),
+        sailor: remainingAssigned.includes("sailor") || remainingAssigned.includes("sailors"),
+        sailors: remainingAssigned.includes("sailor") || remainingAssigned.includes("sailors"),
+        guide: remainingAssigned.includes("guide"),
+        cop: remainingAssigned.includes("cop") || remainingAssigned.includes("police"),
+        police: remainingAssigned.includes("cop") || remainingAssigned.includes("police"),
+        thief: remainingAssigned.includes("thief"),
+      };
+
+      const nowIso = new Date().toISOString();
+      const updatedData: Record<string, any> = {
+        ...existingData,
+        gold: nextGold,
+        ships: updatedShips,
+        crewServices: updatedCrewServices,
+        shipTowerLevel: dbTowerLevel,
+        updatedAt: nowIso,
+      };
+
+      const { error: writeErr } = await supabase
+        .from("users")
+        .update({
+          gold: nextGold,
+          data: updatedData,
+          updated_at: nowIso,
+        })
+        .eq("id", uid);
+
+      if (writeErr) {
+        console.error("[Ship Purchase Write Error]:", writeErr);
+        return res.status(500).json({ success: false, error: writeErr.message || "تعذر حفظ شراء السفينة." });
+      }
+
+      return res.json({
+        success: true,
+        gold: nextGold,
+        ships: updatedShips,
+        crewServices: updatedCrewServices,
+        shipTowerLevel: dbTowerLevel,
+        ownedCount: countOwnedShipsBySpec(updatedShips, spec.level),
+      });
+    } catch (error: any) {
+      console.error("Ship purchase endpoint error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "تعذر إتمام شراء السفينة.",
       });
     }
   });

@@ -18,6 +18,7 @@ import {
   normalizeTribeMonster,
   TribeMonsterState,
 } from '../utils/tribeProgression';
+import { resolveMonotonicBuildingLevel } from '../shared/progressionRules';
 
 /**
  * Generates a valid UUID v4 string (compatible with both PostgreSQL `uuid` and `text` columns).
@@ -264,30 +265,15 @@ export async function getUserDoc(uid: string): Promise<Record<string, any> | nul
       return q.data;
     });
     const doc = rowToUserDoc(res);
+    // Clean up any legacy client-side backup keys so player state is never served locally
     if (typeof localStorage !== 'undefined') {
       try {
-        if (doc) {
-          localStorage.setItem(`local_user_backup_${uid}`, JSON.stringify(doc));
-        } else {
-          localStorage.removeItem(`local_user_backup_${uid}`);
-          localStorage.removeItem(`pending_user_save_${uid}`);
-        }
+        localStorage.removeItem(`local_user_backup_${uid}`);
+        localStorage.removeItem(`pending_user_save_${uid}`);
       } catch {}
     }
     return doc;
   } catch (error) {
-    if (isTransientNetworkError(error) && typeof localStorage !== 'undefined') {
-      try {
-        const raw = localStorage.getItem(`local_user_backup_${uid}`);
-        if (raw) {
-          const cached = JSON.parse(raw);
-          if (cached && typeof cached === 'object') {
-            console.warn(`[Supabase getUserDoc]: Serving local cached user profile for ${uid} during offline/network error.`);
-            return cached;
-          }
-        }
-      } catch {}
-    }
     handleSupabaseError(error, OperationType.GET, 'users');
     throw error;
   }
@@ -413,18 +399,8 @@ export async function upsertUserDoc(
     }
 
     if (readErr) {
-      if (isTransientNetworkError(readErr) && typeof localStorage !== 'undefined') {
-        try {
-          const raw = localStorage.getItem(`local_user_backup_${uid}`);
-          if (raw) {
-            existingDoc = JSON.parse(raw) || {};
-          }
-        } catch {}
-      }
-      if (Object.keys(existingDoc).length === 0) {
-        handleSupabaseError(readErr, OperationType.GET, 'users');
-        throw readErr;
-      }
+      handleSupabaseError(readErr, OperationType.GET, 'users');
+      throw readErr;
     } else if (existingRow) {
       existingDoc = rowToUserDoc(existingRow) || {};
     } else if (requireExisting) {
@@ -440,6 +416,22 @@ export async function upsertUserDoc(
     userId: uid,
     updatedAt: nowIso,
   };
+
+  // Monotonic high-water mark: never allow any stale/conflicting save to lower building levels
+  if (existingDoc.shipTowerLevel !== undefined || patch.shipTowerLevel !== undefined) {
+    merged.shipTowerLevel = resolveMonotonicBuildingLevel(
+      existingDoc.shipTowerLevel,
+      patch.shipTowerLevel,
+      1
+    );
+  }
+  if (existingDoc.fishStorageLevel !== undefined || patch.fishStorageLevel !== undefined) {
+    merged.fishStorageLevel = resolveMonotonicBuildingLevel(
+      existingDoc.fishStorageLevel,
+      patch.fishStorageLevel,
+      1
+    );
+  }
 
   if (options?.increments) {
     for (const [field, delta] of Object.entries(options.increments)) {
@@ -483,11 +475,6 @@ export async function upsertUserDoc(
       throw writeErr;
     }
     handleSupabaseError(writeErr, OperationType.WRITE, 'users');
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(`local_user_backup_${uid}`, JSON.stringify(merged));
-      }
-    } catch {}
     throw writeErr;
   }
 
@@ -496,35 +483,23 @@ export async function upsertUserDoc(
     throw createUserDeletedError(uid);
   }
 
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`local_user_backup_${uid}`, JSON.stringify(merged));
-    }
-  } catch {}
+  // Ensure no legacy local player backup remains stored
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(`local_user_backup_${uid}`);
+      localStorage.removeItem(`pending_user_save_${uid}`);
+    } catch {}
+  }
 
   return rowToUserDoc(savedRow) || merged;
 }
 
-export function flushUserDocKeepalive(uid: string, docData: Record<string, any>): void {
-  if (!uid || typeof fetch !== 'function') return;
-  try {
-    const nowIso = new Date().toISOString();
-    const row = userDocToRow(uid, { ...docData, userId: uid, updatedAt: nowIso });
-    const { id: _id, ...patchBody } = row;
-    void fetch(`${SUPABASE_URL}/rest/v1/users?id=eq.${encodeURIComponent(uid)}`, {
-      method: 'PATCH',
-      keepalive: true,
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        Prefer: 'return=minimal',
-      },
-      body: JSON.stringify(patchBody),
-    }).catch(() => {});
-  } catch {
-    // Ignore unload flush errors
-  }
+/**
+ * Disabled in Server-Authoritative mode: closing or refreshing a tab must never
+ * overwrite Supabase with stale browser state.
+ */
+export function flushUserDocKeepalive(_uid: string, _docData: Record<string, any>): void {
+  // Intentionally no-op: authoritative writes go directly to server/Supabase.
 }
 
 export async function deleteUserDoc(uid: string): Promise<void> {
@@ -630,19 +605,10 @@ export function subscribeToAllUsers(
   };
 
   const loadInitial = async () => {
-    // 1. Immediately emit from local cache for instant 0ms startup
+    // Server-authoritative: always read player lists directly from Supabase, never local cache
     if (typeof localStorage !== 'undefined') {
       try {
-        const rawCached = localStorage.getItem('local_all_users_cache');
-        if (rawCached) {
-          const cachedList = JSON.parse(rawCached);
-          if (Array.isArray(cachedList) && cachedList.length > 0 && isMounted) {
-            cachedList.forEach((u: any) => {
-              if (u && u.id) usersMap.set(u.id, u);
-            });
-            emit();
-          }
-        }
+        localStorage.removeItem('local_all_users_cache');
       } catch {}
     }
 
@@ -653,11 +619,6 @@ export function subscribeToAllUsers(
       list.forEach((u) => {
         usersMap.set(u.id, u);
       });
-      if (typeof localStorage !== 'undefined') {
-        try {
-          localStorage.setItem('local_all_users_cache', JSON.stringify(list));
-        } catch {}
-      }
       emit();
     } catch (err) {
       if (!isMounted) return;
@@ -1080,69 +1041,31 @@ function isCreatedAtCompatible(stampA?: string, stampB?: string): boolean {
   return Math.abs(msA - msB) <= 15_000;
 }
 
-function readTribeMonsterLocalCache(tribeId: string): Record<string, any> | null {
-  const cleanTid = String(tribeId || '').trim();
-  if (!cleanTid || typeof localStorage === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(`tribe_monster_cache_${cleanTid}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
+function readTribeMonsterLocalCache(_tribeId: string): Record<string, any> | null {
+  return null;
 }
 
 export function cacheTribeMonsterSnapshot(
   tribeId: string,
-  monster: any,
-  tribeCreatedAt?: string,
-  lockInfo?: TribeMonsterLockInfo | null
+  _monster: any,
+  _tribeCreatedAt?: string,
+  _lockInfo?: TribeMonsterLockInfo | null
 ): void {
+  // Server-authoritative: never persist tribe monster state in localStorage
   const cleanTid = String(tribeId || '').trim();
-  if (!cleanTid || typeof localStorage === 'undefined') return;
-  try {
-    const prevParsed = readTribeMonsterLocalCache(cleanTid) || {};
-    const prevCreatedAt = prevParsed.tribeCreatedAt ? String(prevParsed.tribeCreatedAt) : undefined;
-    const resolvedCreatedAt = tribeCreatedAt || prevCreatedAt;
-    const sameInstance = !tribeCreatedAt || !prevCreatedAt || isCreatedAtCompatible(tribeCreatedAt, prevCreatedAt);
-
-    let nextMonster = monster ? normalizeTribeMonster(monster) : (sameInstance && prevParsed.monster ? normalizeTribeMonster(prevParsed.monster) : undefined);
-    if (nextMonster && sameInstance && prevParsed.monster) {
-      nextMonster = mergeTribeMonsterStates(nextMonster, prevParsed.monster);
-    }
-
-    const prevLock = sameInstance && prevParsed.lockInfo && typeof prevParsed.lockInfo === 'object' ? prevParsed.lockInfo : null;
-    const prevLockAt = Number(prevLock?.raidAt || 0) || 0;
-    const nextLockAt = Number(lockInfo?.raidAt || 0) || 0;
-    const mergedLock =
-      nextLockAt > 0 && nextLockAt >= prevLockAt
-        ? {
-            raidAt: nextLockAt,
-            raidLeader: String(lockInfo?.raidLeader || prevLock?.raidLeader || '').trim(),
-            raidId: String(lockInfo?.raidId || prevLock?.raidId || '').trim(),
-            lockReason: String(lockInfo?.lockReason || prevLock?.lockReason || '').trim(),
-          }
-        : prevLock;
-
-    const cachedPayload: Record<string, any> = {
-      ...(nextMonster ? { monster: nextMonster } : {}),
-      ...(mergedLock ? { lockInfo: mergedLock } : {}),
-      cachedAt: Date.now(),
-      ...(resolvedCreatedAt ? { tribeCreatedAt: resolvedCreatedAt } : {}),
-    };
-    localStorage.setItem(`tribe_monster_cache_${cleanTid}`, JSON.stringify(cachedPayload));
-  } catch {
-    // Ignore storage errors
+  if (cleanTid && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(`tribe_monster_cache_${cleanTid}`);
+    } catch {}
   }
 }
 
 export function cacheTribeLockSnapshot(
-  tribeId: string,
-  lockInfo: TribeMonsterLockInfo,
-  tribeCreatedAt?: string
+  _tribeId: string,
+  _lockInfo: TribeMonsterLockInfo,
+  _tribeCreatedAt?: string
 ): void {
-  cacheTribeMonsterSnapshot(tribeId, undefined, tribeCreatedAt, lockInfo);
+  // Intentionally no-op in server-authoritative mode.
 }
 
 export function getCachedTribeLock(tribeId: string, tribeCreatedAt?: string): TribeMonsterLockInfo | null {
@@ -1294,42 +1217,8 @@ export function flushTribeStateKeepalive(tribeObj: Record<string, any> | null | 
   }
 }
 
-export function getCachedTribeMonster(tribeId: string, tribeCreatedAt?: string): any | null {
-  const cleanTid = String(tribeId || '').trim();
-  if (!cleanTid) return null;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(`tribe_monster_cache_${cleanTid}`);
-      if (!saved) return null;
-      const parsed = JSON.parse(saved);
-      if (!parsed || typeof parsed !== 'object') return null;
-      if (parsed.monster) {
-        if (tribeCreatedAt) {
-          const tribeMs = new Date(tribeCreatedAt).getTime();
-          if (parsed.tribeCreatedAt) {
-            const cacheTribeMs = new Date(parsed.tribeCreatedAt).getTime();
-            if (Number.isFinite(tribeMs) && Number.isFinite(cacheTribeMs)) {
-              return Math.abs(cacheTribeMs - tribeMs) <= 15_000 ? parsed.monster : null;
-            }
-          }
-          if (typeof parsed.cachedAt === 'number' && Number.isFinite(tribeMs) && parsed.cachedAt < tribeMs - 60_000) {
-            return null;
-          }
-        }
-        return parsed.monster;
-      }
-      // Legacy un-wrapped cache format: ignore for freshly created tribes to prevent stale inheritance
-      if (tribeCreatedAt) {
-        const tribeMs = new Date(tribeCreatedAt).getTime();
-        if (Number.isFinite(tribeMs) && Date.now() - tribeMs < 86_400_000) {
-          return null;
-        }
-      }
-      return parsed;
-    }
-  } catch {
-    // Ignore storage errors
-  }
+export function getCachedTribeMonster(_tribeId: string, _tribeCreatedAt?: string): any | null {
+  // Server-authoritative: never restore tribe monster state from localStorage
   return null;
 }
 

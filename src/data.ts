@@ -20,6 +20,44 @@ export type {
   FishPriceBounds,
   SubmarineFishMarketSpec,
 } from './utils/fishMarket';
+import {
+  SHIP_HOUSE_UPGRADE_COSTS,
+  getShipHouseUpgradeCost,
+  SHIP_HOUSE_UPGRADE_DURATION_MINUTES,
+  getShipHouseUpgradeDurationMinutes,
+  getShipHouseUpgradeDurationMs,
+  SHIP_HOUSE_SKIP_GEM_COSTS,
+  getShipHouseSkipGemCost,
+  FISH_HOUSE_UPGRADE_COSTS,
+  getFishHouseUpgradeCost,
+  getFishHouseUpgradeDurationMinutes,
+  getFishHouseUpgradeDurationMs,
+  getFishHouseSkipGemCost,
+} from './shared/progressionRules';
+export {
+  MAX_BUILDING_LEVEL,
+  SUBMARINE_REQUIRED_TOWER_LEVEL,
+  SUBMARINE_BASE_LEVEL,
+  SUBMARINE_MAX_LEVEL,
+  MAX_OWNED_PER_SHIP_TYPE,
+  isSubmarineLevel,
+  getRequiredTowerLevelForShip,
+  countOwnedShipsBySpec,
+  clampBuildingLevel,
+  resolveMonotonicBuildingLevel,
+  SHIP_HOUSE_UPGRADE_COSTS,
+  getShipHouseUpgradeCost,
+  SHIP_HOUSE_UPGRADE_DURATION_MINUTES,
+  getShipHouseUpgradeDurationMinutes,
+  getShipHouseUpgradeDurationMs,
+  SHIP_HOUSE_SKIP_GEM_COSTS,
+  getShipHouseSkipGemCost,
+  FISH_HOUSE_UPGRADE_COSTS,
+  getFishHouseUpgradeCost,
+  getFishHouseUpgradeDurationMinutes,
+  getFishHouseUpgradeDurationMs,
+  getFishHouseSkipGemCost,
+} from './shared/progressionRules';
 
 export interface ShopShipSpec {
   level: number;
@@ -678,86 +716,6 @@ export const SHOP_SHIPS: ShopShipSpec[] = [
   { level: 37, name: 'غواصة الأعماق الأسطورية (المستوى Max ⭐)', subName: 'قمة التطور المطلق - تنين الأعماق الأحمر الأسطوري الخارق (المستوى Max ⭐)', hook: 2684354560000, cargo: 150000, heart: 26843545600000, durationStr: '90د', power: 53687091200, armor: 53687091200, fishTypes: ['الحوت الصيني'], price: 175000000, emoji: '🤿', image: "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/submarine_5_red_dragon.png", rarity: 'أسطورة', description: 'النجمة الخامسة MAX ⭐⭐⭐⭐⭐ لغواصة الأعماق، تفتح صيد الحوت الصيني بسعر 23 إلى 36 ذهب (أعلى ارتفاع في اللعبة كل خميس 9–10 م).' }
 ];
 
-export const SHIP_HOUSE_UPGRADE_COSTS: Record<number, number> = {
-  1: 1_000,
-  2: 2_000,
-  3: 4_500,
-  4: 7_000,
-  5: 9_000,
-  6: 12_000,
-  7: 18_000,
-  8: 24_000,
-  9: 32_000,
-  10: 50_000,
-  11: 75_000,
-  12: 90_000,
-  13: 120_000,
-  14: 150_000,
-  15: 180_000,
-  16: 215_000,
-  17: 250_000,
-  18: 300_000,
-  19: 420_000,
-  20: 560_000,
-  21: 2_000_000,
-  22: 4_000_000,
-  23: 8_500_000,
-  24: 17_000_000,
-  25: 34_000_000,
-  26: 68_000_000,
-  27: 100_000_000,
-  28: 175_000_000,
-  29: 210_000_000,
-  30: 280_000_000,
-  31: 325_000_000,
-};
-
-export const getShipHouseUpgradeCost = (targetLevel: number): number => {
-  return SHIP_HOUSE_UPGRADE_COSTS[targetLevel] || targetLevel * 1000;
-};
-
-export const SHIP_HOUSE_UPGRADE_DURATION_MINUTES: Record<number, number> = {
-  1: 5,
-  2: 5,
-  3: 10,
-  4: 15,
-  5: 20,
-  6: 30,
-  7: 45,
-  8: 60,
-  9: 90,
-  10: 120,
-  11: 180,
-  12: 240,
-  13: 300,
-  14: 360,
-  15: 480,
-  16: 600,
-  17: 720,
-  18: 960,
-  19: 1200,
-  20: 1380,
-  21: 1440,
-  22: 2160,
-  23: 2880,
-  24: 3600,
-  25: 4320,
-  26: 5040,
-  27: 5760,
-  28: 6480,
-  29: 7200,
-  30: 7920,
-  31: 10080,
-};
-
-export const getShipHouseUpgradeDurationMinutes = (targetLevel: number): number => {
-  return SHIP_HOUSE_UPGRADE_DURATION_MINUTES[targetLevel] ?? 5;
-};
-
-export const getShipHouseUpgradeDurationMs = (targetLevel: number): number => {
-  return getShipHouseUpgradeDurationMinutes(targetLevel) * 60 * 1000;
-};
-
 export const formatShipHouseUpgradeDuration = (targetLevel: number): string => {
   const totalMinutes = getShipHouseUpgradeDurationMinutes(targetLevel);
   const days = Math.floor(totalMinutes / 1440);
@@ -793,97 +751,11 @@ export const formatShipHouseUpgradeDuration = (targetLevel: number): string => {
   return parts.join(' و') || '5 دقائق';
 };
 
-export const SHIP_HOUSE_SKIP_GEM_COSTS: Record<number, number> = {
-  1: 100,
-  2: 100,
-  3: 500,
-  4: 750,
-  5: 1_000,
-  6: 2_000,
-  7: 3_000,
-  8: 4_000,
-  9: 5_000,
-  10: 6_000,
-  11: 7_000,
-  12: 8_000,
-  13: 9_000,
-  14: 10_000,
-  15: 11_000,
-  16: 12_000,
-  17: 13_000,
-  18: 14_000,
-  19: 15_000,
-  20: 16_000,
-  21: 17_000,
-  22: 18_000,
-  23: 20_000,
-  24: 25_000,
-  25: 30_000,
-  26: 35_000,
-  27: 40_000,
-  28: 45_000,
-  29: 50_000,
-  30: 60_000,
-  31: 70_000,
-};
-
-export const getShipHouseSkipGemCost = (targetLevel: number): number => {
-  return SHIP_HOUSE_SKIP_GEM_COSTS[targetLevel] ?? 100;
-};
-
-export const FISH_HOUSE_UPGRADE_COSTS: Record<number, number> = {
-  1: 1_000,
-  2: 2_000,
-  3: 4_500,
-  4: 7_000,
-  5: 9_000,
-  6: 12_000,
-  7: 18_000,
-  8: 24_000,
-  9: 32_000,
-  10: 50_000,
-  11: 75_000,
-  12: 90_000,
-  13: 120_000,
-  14: 150_000,
-  15: 180_000,
-  16: 215_000,
-  17: 250_000,
-  18: 300_000,
-  19: 420_000,
-  20: 560_000,
-  21: 2_000_000,
-  22: 4_000_000,
-  23: 8_500_000,
-  24: 17_000_000,
-  25: 34_000_000,
-  26: 68_000_000,
-  27: 100_000_000,
-  28: 175_000_000,
-  29: 210_000_000,
-  30: 280_000_000,
-  31: 325_000_000,
-};
-
-export const getFishHouseUpgradeCost = (targetLevel: number): number => {
-  return FISH_HOUSE_UPGRADE_COSTS[targetLevel] || targetLevel * 1000;
-};
-
-export const getFishHouseUpgradeDurationMinutes = (targetLevel: number): number => {
-  return getShipHouseUpgradeDurationMinutes(targetLevel);
-};
-
-export const getFishHouseUpgradeDurationMs = (targetLevel: number): number => {
-  return getShipHouseUpgradeDurationMs(targetLevel);
-};
-
 export const formatFishHouseUpgradeDuration = (targetLevel: number): string => {
   return formatShipHouseUpgradeDuration(targetLevel);
 };
 
-export const getFishHouseSkipGemCost = (targetLevel: number): number => {
-  return getShipHouseSkipGemCost(targetLevel);
-};
+
 
 export interface FishHouseLevel {
   level: number;

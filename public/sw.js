@@ -2,9 +2,57 @@
 // Handles background asset caching AND Standard Web Push (VAPID) notifications
 /* eslint-disable no-undef */
 
-const CACHE_NAME = 'king-of-deep-v4';
+const CACHE_NAME = 'king-of-deep-v5';
 const VIDEO_CACHE_NAME = 'king-of-deep-bg-video-v2';
 const BG_VIDEO_URL = '/background_video.mp4?v=2';
+
+function shouldBypassCache(request) {
+  if (!request || request.method !== 'GET') return true;
+  if (request.mode === 'navigate') return true;
+  if (request.headers && request.headers.has('authorization')) return true;
+
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return true;
+  }
+
+  const host = url.hostname.toLowerCase();
+  const path = url.pathname.toLowerCase();
+
+  // Never cache backend APIs, auth flows, or standalone admin panel
+  if (
+    path.startsWith('/api/') ||
+    path === '/api' ||
+    path.startsWith('/auth/') ||
+    path.startsWith('/admin-panel') ||
+    path.startsWith('/rest/v1/') ||
+    path.startsWith('/realtime/v1/') ||
+    path.startsWith('/storage/v1/')
+  ) {
+    return true;
+  }
+
+  // Never cache Supabase, Firebase, or Google identity/data endpoints
+  if (
+    host.endsWith('.supabase.co') ||
+    host.endsWith('.supabase.in') ||
+    host.endsWith('.firebaseio.com') ||
+    host.endsWith('googleapis.com') ||
+    host.endsWith('firebaseapp.com') ||
+    url.origin !== self.location.origin
+  ) {
+    return true;
+  }
+
+  // Never cache dynamic JSON/data responses
+  if (path.endsWith('.json')) {
+    return true;
+  }
+
+  return false;
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -25,7 +73,15 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key !== CACHE_NAME && key !== VIDEO_CACHE_NAME)
+          .map((key) => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
+  );
 });
 
 async function serveCachedVideo(request) {
@@ -84,7 +140,7 @@ async function serveCachedVideo(request) {
 }
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.url.includes('/api/') || event.request.mode === 'navigate') {
+  if (shouldBypassCache(event.request)) {
     return;
   }
 

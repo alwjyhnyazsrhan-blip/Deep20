@@ -3,7 +3,9 @@ import { ShipState, ShipTowerUpgradeState } from '../types';
 import ShipImage, { getAllShipImageUrls } from './ShipImage';
 import ShipCrewMember, { CREW_VISUAL_MAP, sanitizeShipCrew } from './ShipCrewMember';
 import { SHOP_SHIPS, GOLD_COIN_ICON, getShipDataByLevel, ShipData, SHIP_BACKGROUND_IMAGE, FISH_REWARD_DATA, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, getFishImageUrl, getFishUnitPrice, normalizeShipEnergyToCargo, getShipHouseUpgradeCost, getShipHouseUpgradeDurationMs, formatShipHouseUpgradeDuration, getShipHouseSkipGemCost } from '../data';
+import { auth } from '../firebase';
 import { dispatchOptimisticFinancialTransaction, emitToast, isNetworkOnline, notifyOfflineBlocked } from '../services/financialTransaction';
+import { callServerBuildingUpgrade } from '../services/progressionApi';
 import { SubmarineUpgradeModal } from './SubmarineUpgradeModal';
 import { preloadImageBatch } from '../utils/imagePreloader';
 import {
@@ -438,27 +440,72 @@ export default function ShipWarehouse({
                       }
 
                       const nextGems = Math.max(0, liveGems - costGems);
-                      dispatchOptimisticFinancialTransaction({
-                        gemsDelta: -costGems,
-                        shipTowerLevel: targetLvl,
-                        shipTowerUpgrade: null,
-                        reason: `تخطي وقت ترقية بيت السفن إلى المستوى ${targetLvl}`,
-                        onOptimisticApply: () => {
-                          gemsRef.current = nextGems;
-                          shipTowerLevelRef.current = targetLvl;
+                      void (async () => {
+                        const user = auth.currentUser;
+                        const serverRes = user
+                          ? await callServerBuildingUpgrade({
+                              userId: user.uid,
+                              email: user.email,
+                              name: user.displayName,
+                              building: 'shipTower',
+                              action: 'skip',
+                            })
+                          : { handled: false, success: false };
+
+                        if (serverRes.handled) {
+                          if (!serverRes.success) {
+                            emitToast(serverRes.error || '⚠️ تعذر تخطي وقت ترقية بيت السفن.', 'error');
+                            return;
+                          }
+                          const finalLevel = Math.max(shipTowerLevelRef.current, serverRes.level ?? targetLvl);
+                          const finalGems = typeof serverRes.gems === 'number' ? serverRes.gems : nextGems;
+                          gemsRef.current = finalGems;
+                          shipTowerLevelRef.current = finalLevel;
                           shipTowerUpgradeRef.current = null;
-                          setGems(nextGems);
-                          setShipTowerLevel(targetLvl);
+                          setGems(finalGems);
+                          setShipTowerLevel(finalLevel);
                           setShipTowerUpgrade(null);
-                          if (targetLvl === 30) {
+                          if (user) {
+                            window.dispatchEvent(new CustomEvent('financial-transaction-committed', {
+                              detail: {
+                                uid: user.uid,
+                                patch: { gems: finalGems, shipTowerLevel: finalLevel, shipTowerUpgrade: null },
+                                timestamp: Date.now(),
+                              },
+                            }));
+                          }
+                          if (finalLevel === 30) {
                             emitToast(`⚡💎 تم تخطي الوقت وترقية بيت السفن إلى المستوى 30! الغواصة الأسطورية متاحة الآن للشراء!`, 'success');
-                          } else if (targetLvl >= 31) {
+                          } else if (finalLevel >= 31) {
                             emitToast(`⚡💎 تم تخطي الوقت وترقية بيت السفن إلى أقصى مستوى (31)!`, 'success');
                           } else {
-                            emitToast(`⚡💎 تم تخطي الوقت وترقية بيت السفن بنجاح إلى المستوى ${targetLvl}!`, 'success');
+                            emitToast(`⚡💎 تم تخطي الوقت وترقية بيت السفن بنجاح إلى المستوى ${finalLevel}!`, 'success');
                           }
-                        },
-                      });
+                          return;
+                        }
+
+                        dispatchOptimisticFinancialTransaction({
+                          gemsDelta: -costGems,
+                          shipTowerLevel: targetLvl,
+                          shipTowerUpgrade: null,
+                          reason: `تخطي وقت ترقية بيت السفن إلى المستوى ${targetLvl}`,
+                          onOptimisticApply: () => {
+                            gemsRef.current = nextGems;
+                            shipTowerLevelRef.current = targetLvl;
+                            shipTowerUpgradeRef.current = null;
+                            setGems(nextGems);
+                            setShipTowerLevel(targetLvl);
+                            setShipTowerUpgrade(null);
+                            if (targetLvl === 30) {
+                              emitToast(`⚡💎 تم تخطي الوقت وترقية بيت السفن إلى المستوى 30! الغواصة الأسطورية متاحة الآن للشراء!`, 'success');
+                            } else if (targetLvl >= 31) {
+                              emitToast(`⚡💎 تم تخطي الوقت وترقية بيت السفن إلى أقصى مستوى (31)!`, 'success');
+                            } else {
+                              emitToast(`⚡💎 تم تخطي الوقت وترقية بيت السفن بنجاح إلى المستوى ${targetLvl}!`, 'success');
+                            }
+                          },
+                        });
+                      })();
                     }}
                     style={{
                       background: 'linear-gradient(to bottom, #3b82f6, #1d4ed8)',
@@ -516,21 +563,61 @@ export default function ShipWarehouse({
                 durationMs,
               };
 
-              dispatchOptimisticFinancialTransaction({
-                goldDelta: -upgradeCost,
-                shipTowerUpgrade: nextUpgrade,
-                reason: `بدء ترقية بيت السفن إلى المستوى ${nextLvl}`,
-                onOptimisticApply: () => {
-                  goldRef.current = nextGold;
-                  shipTowerUpgradeRef.current = nextUpgrade;
-                  setGold(nextGold);
-                  setShipTowerUpgrade(nextUpgrade);
+              void (async () => {
+                const user = auth.currentUser;
+                const serverRes = user
+                  ? await callServerBuildingUpgrade({
+                      userId: user.uid,
+                      email: user.email,
+                      name: user.displayName,
+                      building: 'shipTower',
+                      action: 'start',
+                    })
+                  : { handled: false, success: false };
+
+                if (serverRes.handled) {
+                  if (!serverRes.success) {
+                    emitToast(serverRes.error || '⚠️ تعذر بدء ترقية بيت السفن.', 'error');
+                    return;
+                  }
+                  const finalGold = typeof serverRes.gold === 'number' ? serverRes.gold : nextGold;
+                  const finalUpgrade = serverRes.upgrade || nextUpgrade;
+                  goldRef.current = finalGold;
+                  shipTowerUpgradeRef.current = finalUpgrade;
+                  setGold(finalGold);
+                  setShipTowerUpgrade(finalUpgrade);
+                  if (user) {
+                    window.dispatchEvent(new CustomEvent('financial-transaction-committed', {
+                      detail: {
+                        uid: user.uid,
+                        patch: { gold: finalGold, shipTowerUpgrade: finalUpgrade },
+                        timestamp: Date.now(),
+                      },
+                    }));
+                  }
                   emitToast(
-                    `🔨 بدأت ترقية بيت السفن إلى المستوى ${nextLvl}! الوقت المستغرق: ${formatShipHouseUpgradeDuration(nextLvl)}`,
+                    `🔨 بدأت ترقية بيت السفن إلى المستوى ${finalUpgrade.targetLevel || nextLvl}! الوقت المستغرق: ${formatShipHouseUpgradeDuration(finalUpgrade.targetLevel || nextLvl)}`,
                     'success'
                   );
-                },
-              });
+                  return;
+                }
+
+                dispatchOptimisticFinancialTransaction({
+                  goldDelta: -upgradeCost,
+                  shipTowerUpgrade: nextUpgrade,
+                  reason: `بدء ترقية بيت السفن إلى المستوى ${nextLvl}`,
+                  onOptimisticApply: () => {
+                    goldRef.current = nextGold;
+                    shipTowerUpgradeRef.current = nextUpgrade;
+                    setGold(nextGold);
+                    setShipTowerUpgrade(nextUpgrade);
+                    emitToast(
+                      `🔨 بدأت ترقية بيت السفن إلى المستوى ${nextLvl}! الوقت المستغرق: ${formatShipHouseUpgradeDuration(nextLvl)}`,
+                      'success'
+                    );
+                  },
+                });
+              })();
             }}
             style={{
               background: 'linear-gradient(to bottom, #10b981, #059669)',
@@ -1170,29 +1257,9 @@ export default function ShipWarehouse({
                     </span>
                   </div>
 
-                  {isLocked ? (
-                    <button
-                      disabled
-                      style={{
-                        background: '#291c12',
-                        color: '#fde68a',
-                        border: '2px solid #92400e',
-                        borderRadius: '14px',
-                        padding: '13px 24px',
-                        fontSize: '20px',
-                        fontWeight: '900',
-                        cursor: 'not-allowed',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px'
-                      }}
-                    >
-                      <span style={{ fontSize: '22px' }}>🔒</span>
-                      <span>{isSubmarineCard ? 'يتطلب ترقية بيت السفن لأقصى مستوى (30)' : `يتطلب بيت السفن ليفل ${spec.level}`}</span>
-                    </button>
-                  ) : isSubmarineCard ? (
-                    ownedSubmarine ? (
-                      nextSpecForUpgrade ? (
+                  {isSubmarineCard && ownedSubmarine ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
+                      {nextSpecForUpgrade ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                           <button
                             onClick={handleOpenSubmarineUpgrade}
@@ -1216,7 +1283,7 @@ export default function ShipWarehouse({
                             <span style={{ fontSize: '23px' }}>⚡</span>
                             <span>ترقية إلى {getSubmarineDisplayTier(nextLevelForUpgrade)} ({submarineSuccessPct}% نجاح) بـ {(submarineRule?.cost || nextSpecForUpgrade.price).toLocaleString('en-US')} 🪙</span>
                           </button>
-                          {ownedCount < 3 && (
+                          {ownedCount < 3 && !isLocked && (
                             <button
                               onClick={() => buyShipLevel(spec)}
                               style={{
@@ -1259,9 +1326,9 @@ export default function ShipWarehouse({
                             }}
                           >
                             <span style={{ fontSize: '23px' }}>👑</span>
-                            <span>الغواصة في أقصى مستوى (المستوى Max ⭐)</span>
+                            <span>{isMaxOwned ? 'مملوكة بالكامل بأقصى مستوى (3/3 ⭐)' : 'الغواصة في أقصى مستوى (المستوى Max ⭐)'}</span>
                           </button>
-                          {ownedCount < 3 && (
+                          {ownedCount < 3 && !isLocked && (
                             <button
                               onClick={() => buyShipLevel(spec)}
                               style={{
@@ -1284,8 +1351,75 @@ export default function ShipWarehouse({
                             </button>
                           )}
                         </div>
-                      )
-                    ) : (
+                      )}
+                      {isLocked && ownedCount < 3 && (
+                        <div style={{
+                          color: '#fde68a',
+                          fontSize: '14px',
+                          fontWeight: '800',
+                          background: 'rgba(146, 64, 14, 0.28)',
+                          border: '1px solid rgba(251, 191, 36, 0.45)',
+                          borderRadius: '8px',
+                          padding: '5px 12px'
+                        }}>
+                          ℹ️ شراء غواصة إضافية يتطلب بيت السفن مستوى 30 (الحالي: {shipTowerLevel})
+                        </div>
+                      )}
+                      {isLocked && isMaxOwned && (
+                        <div style={{
+                          color: '#fde68a',
+                          fontSize: '13.5px',
+                          fontWeight: '800',
+                          background: 'rgba(146, 64, 14, 0.24)',
+                          border: '1px solid rgba(251, 191, 36, 0.4)',
+                          borderRadius: '8px',
+                          padding: '4px 12px'
+                        }}>
+                          ⚠️ تم رصد عدم تطابق سابق في مستوى بيت السفن ({shipTowerLevel}/30) — الغواصات مملوكة بالكامل
+                        </div>
+                      )}
+                    </div>
+                  ) : isMaxOwned ? (
+                    <button
+                      disabled
+                      style={{
+                        background: 'rgba(202, 138, 4, 0.22)',
+                        color: '#fef08a',
+                        border: '2px solid #eab308',
+                        borderRadius: '14px',
+                        padding: '13px 24px',
+                        fontSize: '20px',
+                        fontWeight: '900',
+                        cursor: 'not-allowed',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}
+                    >
+                      <span style={{ fontSize: '22px' }}>⭐</span>
+                      <span>أقصى حد مملوك (3/3 سفن)</span>
+                    </button>
+                  ) : isLocked ? (
+                    <button
+                      disabled
+                      style={{
+                        background: '#291c12',
+                        color: '#fde68a',
+                        border: '2px solid #92400e',
+                        borderRadius: '14px',
+                        padding: '13px 24px',
+                        fontSize: '20px',
+                        fontWeight: '900',
+                        cursor: 'not-allowed',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}
+                    >
+                      <span style={{ fontSize: '22px' }}>🔒</span>
+                      <span>{isSubmarineCard ? 'يتطلب ترقية بيت السفن لأقصى مستوى (30)' : `يتطلب بيت السفن ليفل ${spec.level}`}</span>
+                    </button>
+                  ) : isSubmarineCard ? (
                       <button
                         onClick={() => buyShipLevel(spec)}
                         style={{
@@ -1309,27 +1443,6 @@ export default function ShipWarehouse({
                           {spec.price.toLocaleString('en-US')} 🪙
                         </span>
                       </button>
-                    )
-                  ) : isMaxOwned ? (
-                    <button
-                      disabled
-                      style={{
-                        background: 'rgba(202, 138, 4, 0.22)',
-                        color: '#fef08a',
-                        border: '2px solid #eab308',
-                        borderRadius: '14px',
-                        padding: '13px 24px',
-                        fontSize: '20px',
-                        fontWeight: '900',
-                        cursor: 'not-allowed',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px'
-                      }}
-                    >
-                      <span style={{ fontSize: '22px' }}>⭐</span>
-                      <span>أقصى حد مملوك (3/3 سفن)</span>
-                    </button>
                   ) : (
                     <button
                       onClick={() => buyShipLevel(spec)}
