@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import dotenv from "dotenv";
 import { requireAuth, AuthRequest } from "../middleware/auth";
 import { getServerSupabaseClient } from "./supabaseAdmin";
@@ -6,9 +7,11 @@ import {
   getAllowedAdminEmails,
   getConfiguredAdminSecret,
   issueAdminSessionToken,
+  issueOAuthStateToken,
   issuePlayerSessionToken,
   verifyAdminPasscodeInput,
   verifyAdminSessionToken,
+  verifyOAuthStateToken,
   verifyPlayerSessionToken,
 } from "./sessionTokens";
 import {
@@ -25,27 +28,79 @@ import {
   getPlayerDetailForAdmin,
   searchPlayersForAdmin,
 } from "./adminPlayersStore";
+import { createRateLimiter, getClientIp } from "./rateLimiter";
 
 dotenv.config();
 
-function getAdminCorsConfig(): { allowAny: boolean; allowedOrigins: Set<string> } {
+const PROTECTED_USER_DATA_FIELDS = new Set([
+  "gold",
+  "gems",
+  "redGems",
+  "exp",
+  "level",
+  "email",
+  "role",
+  "isAdmin",
+  "fulfilledPaymentIds",
+  "currentSessionId",
+  "currentDeviceId",
+  "sessionStatus",
+  "push_subscription",
+]);
+
+function safeJsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function getAllowedAdminOrigins(): Set<string> {
   const raw = String(process.env.ADMIN_ALLOWED_ORIGINS || "").trim();
-  if (!raw || raw === "*") {
-    return { allowAny: true, allowedOrigins: new Set() };
+  const allowed = new Set<string>();
+  if (raw && raw !== "*") {
+    raw
+      .split(",")
+      .map((origin) => origin.trim().replace(/\/+$/, ""))
+      .filter((o) => o && o !== "*")
+      .forEach((o) => allowed.add(o));
   }
-  const tokens = raw
-    .split(",")
-    .map((origin) => origin.trim().replace(/\/+$/, ""))
-    .filter(Boolean);
-
-  if (tokens.length === 0 || tokens.includes("*")) {
-    return { allowAny: true, allowedOrigins: new Set() };
+  const appUrl = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
+  if (appUrl && /^https?:\/\//i.test(appUrl)) {
+    try {
+      allowed.add(new URL(appUrl).origin);
+    } catch {
+      // ignore invalid APP_URL
+    }
   }
+  return allowed;
+}
 
-  return {
-    allowAny: false,
-    allowedOrigins: new Set(tokens),
-  };
+function isOriginAllowedForAdmin(requestOrigin: string, req: express.Request): boolean {
+  if (!requestOrigin) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(requestOrigin);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+
+  const allowedOrigins = getAllowedAdminOrigins();
+  if (allowedOrigins.has(parsed.origin)) return true;
+
+  const host = String(req.get("host") || "").trim().toLowerCase();
+  if (host && parsed.host.toLowerCase() === host) return true;
+
+  if (
+    process.env.NODE_ENV !== "production" &&
+    (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function isStandaloneAdminCorsPath(pathname: string): boolean {
@@ -142,19 +197,90 @@ function requireSupabase(res: express.Response) {
 
 export function createApiApp(): express.Express {
   const app = express();
+  app.disable("x-powered-by");
 
-  // CORS support for the standalone Admin Panel hosted on a separate origin
+  const adminAuthLimiter = createRateLimiter({
+    keyPrefix: "admin_auth",
+    windowMs: 15 * 60 * 1000,
+    max: 8,
+    message: "تم تجاوز الحد المسموح لمحاولات الدخول الإداري. يرجى الانتظار 15 دقيقة والمحاولة مجدداً.",
+  });
+
+  const adminApiLimiter = createRateLimiter({
+    keyPrefix: "admin_api",
+    windowMs: 60 * 1000,
+    max: 120,
+    message: "طلبات إدارية كثيرة جداً. يرجى الانتظار قليلاً والمحاولة مجدداً.",
+  });
+
+  const playerSessionLimiter = createRateLimiter({
+    keyPrefix: "player_session",
+    windowMs: 5 * 60 * 1000,
+    max: 20,
+    message: "تم تجاوز عدد محاولات بدء الجلسة. يرجى المحاولة بعد عدة دقائق.",
+  });
+
+  const verifyTokenLimiter = createRateLimiter({
+    keyPrefix: "verify_token",
+    windowMs: 5 * 60 * 1000,
+    max: 40,
+    message: "تم تجاوز عدد محاولات التحقق من الجلسة مؤقتاً.",
+  });
+
+  const deleteAccountLimiter = createRateLimiter({
+    keyPrefix: "delete_account",
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: "تم تجاوز عدد محاولات حذف الحساب. يرجى الانتظار قليلاً.",
+  });
+
+  const oauthLimiter = createRateLimiter({
+    keyPrefix: "oauth",
+    windowMs: 5 * 60 * 1000,
+    max: 20,
+    message: "تم تجاوز عدد محاولات تسجيل الدخول عبر Google مؤقتاً.",
+  });
+
+  const transferOrderIpLimiter = createRateLimiter({
+    keyPrefix: "transfer_order_ip",
+    windowMs: 15 * 60 * 1000,
+    max: 12,
+    message: "تم إرسال عدة طلبات تحويل من نفس الشبكة. يرجى الانتظار 15 دقيقة.",
+  });
+
+  const transferOrderUserLimiter = createRateLimiter({
+    keyPrefix: "transfer_order_user",
+    windowMs: 15 * 60 * 1000,
+    max: 6,
+    keyGenerator: (req) => String((req as AuthRequest).user?.uid || getClientIp(req)),
+    message: "تم إرسال عدة طلبات تحويل خلال وقت قصير. يرجى الانتظار 15 دقيقة قبل إرسال طلب جديد.",
+  });
+
+  // Baseline security headers (safe for iframe preview; omits X-Frame-Options: DENY)
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    next();
+  });
+
+  // CORS support for the standalone Admin Panel (never emits wildcard '*' on authenticated /api/admin/* routes)
   app.use((req, res, next) => {
     if (!isStandaloneAdminCorsPath(req.path)) {
       return next();
     }
 
-    const { allowAny, allowedOrigins } = getAdminCorsConfig();
     const requestOrigin = String(req.headers.origin || "").trim().replace(/\/+$/, "");
+    const isAdminRoute = req.path === "/api/admin" || req.path.startsWith("/api/admin/");
 
-    if (allowAny) {
-      res.setHeader("Access-Control-Allow-Origin", "*");
-    } else if (requestOrigin && allowedOrigins.has(requestOrigin)) {
+    if (isAdminRoute) {
+      if (isOriginAllowedForAdmin(requestOrigin, req)) {
+        res.setHeader("Access-Control-Allow-Origin", requestOrigin);
+        res.setHeader("Vary", "Origin");
+      } else {
+        res.setHeader("Vary", "Origin");
+      }
+    } else if (requestOrigin && isOriginAllowedForAdmin(requestOrigin, req)) {
       res.setHeader("Access-Control-Allow-Origin", requestOrigin);
       res.setHeader("Vary", "Origin");
     } else {
@@ -172,7 +298,9 @@ export function createApiApp(): express.Express {
     return next();
   });
 
-  app.use(express.json({ limit: "8mb" }));
+  app.use("/api/admin", adminApiLimiter);
+
+  app.use(express.json({ limit: "6mb" }));
 
   // Handle malformed JSON request bodies clearly with JSON 400
   app.use(
@@ -193,16 +321,12 @@ export function createApiApp(): express.Express {
     }
   );
 
-  // Health check endpoint (exposes configuration readiness booleans/names only, never secret values)
+  // Health check endpoint (returns readiness boolean only; never exposes env variable names or secrets)
   app.get("/api/health", (_req, res) => {
     const sb = getServerSupabaseClient();
     res.json({
       status: "ok",
-      authMode: "supabase_and_server_session",
-      firebaseRequired: false,
       supabaseConfigured: sb.ok,
-      supabaseKeyType: sb.env.keyType,
-      missingSupabaseEnv: sb.env.missingVars,
     });
   });
 
@@ -210,15 +334,15 @@ export function createApiApp(): express.Express {
   // Supabase-Backed Player Session Issuance (100% Free of Firebase Auth/Admin)
   // ============================================================================
 
-  app.post("/api/auth/player-session", async (req, res) => {
+  app.post("/api/auth/player-session", playerSessionLimiter, async (req, res) => {
     const supabase = requireSupabase(res);
     if (!supabase) return;
 
     try {
-      const userId = typeof req.body?.userId === "string" ? req.body.userId.trim() : "";
-      const sessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId.trim() : "";
-      const deviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId.trim() : "";
-      const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      const userId = typeof req.body?.userId === "string" ? req.body.userId.trim().slice(0, 128) : "";
+      const sessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId.trim().slice(0, 200) : "";
+      const deviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId.trim().slice(0, 200) : "";
+      const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 160) : "";
 
       if (!userId) {
         return res.status(400).json({
@@ -289,10 +413,17 @@ export function createApiApp(): express.Express {
             error: "تعذر مطابقة معرّف الجهاز الحالي مع قاعدة البيانات.",
           });
         }
-      } else if (dbEmail && email && email !== dbEmail) {
+      } else if (dbEmail) {
+        if (!email || email !== dbEmail) {
+          return res.status(401).json({
+            success: false,
+            error: "بيانات البريد الإلكتروني غير مطابقة لسجل الحساب في Supabase.",
+          });
+        }
+      } else {
         return res.status(401).json({
           success: false,
-          error: "بيانات البريد الإلكتروني غير مطابقة لسجل الحساب في Supabase.",
+          error: "تعذر التحقق من هوية صاحب الحساب. يرجى إعادة تسجيل الدخول والمحاولة مجدداً.",
         });
       }
 
@@ -350,7 +481,12 @@ export function createApiApp(): express.Express {
   });
 
   // Create a new PENDING transfer order (never credits gems/ships automatically)
-  app.post("/api/transfer-orders", requireAuth, async (req: AuthRequest, res) => {
+  app.post(
+    "/api/transfer-orders",
+    transferOrderIpLimiter,
+    requireAuth,
+    transferOrderUserLimiter,
+    async (req: AuthRequest, res) => {
     const supabase = requireSupabase(res);
     if (!supabase) return;
 
@@ -473,8 +609,8 @@ export function createApiApp(): express.Express {
     });
   });
 
-  // Hidden Admin Passcode login (requires ADMIN_PANEL_SECRET env var; returns short-lived HMAC token held in React memory only)
-  app.post("/api/admin/auth", (req, res) => {
+  // Hidden Admin Passcode login (requires ADMIN_PANEL_SECRET env var; rate-limited; returns short-lived HMAC token held in memory only)
+  app.post("/api/admin/auth", adminAuthLimiter, (req, res) => {
     const configuredSecret = getConfiguredAdminSecret();
     if (!configuredSecret) {
       return res.status(403).json({
@@ -754,16 +890,21 @@ export function createApiApp(): express.Express {
         });
       }
 
+      const rawData = row.data && typeof row.data === "object" ? { ...(row.data as Record<string, any>) } : {};
+      for (const secretKey of ["currentSessionId", "currentDeviceId", "sessionStatus", "fulfilledPaymentIds", "push_subscription"]) {
+        delete rawData[secretKey];
+      }
+
       const userPayload = {
-        ...(row.data && typeof row.data === "object" ? row.data : {}),
+        ...rawData,
         id: row.id,
         userId: row.id,
-        username: row.data?.username || row.name || "",
-        email: row.data?.email || row.email || "",
-        avatar: row.data?.avatar || row.avatar || "⚓",
-        gold: typeof row.data?.gold === "number" ? row.data.gold : Number(row.gold || 0),
-        gems: typeof row.data?.gems === "number" ? row.data.gems : Number(row.gems || 0),
-        updatedAt: row.data?.updatedAt || row.updated_at,
+        username: rawData.username || row.name || "",
+        email: rawData.email || row.email || "",
+        avatar: rawData.avatar || row.avatar || "⚓",
+        gold: typeof row.data?.gold === "number" ? Math.max(0, Math.round(row.data.gold)) : Math.max(0, Number(row.gold || 0)),
+        gems: typeof row.data?.gems === "number" ? Math.max(0, Math.round(row.data.gems)) : Math.max(0, Number(row.gems || 0)),
+        updatedAt: rawData.updatedAt || row.updated_at,
       };
 
       res.json({ success: true, user: userPayload });
@@ -782,12 +923,30 @@ export function createApiApp(): express.Express {
 
     try {
       const uid = req.user?.uid;
-      const email = String(req.user?.email || req.body?.email || "").toLowerCase().trim();
       if (!uid) {
         return res.status(401).json({ success: false, error: "Unauthorized: Missing user UID" });
       }
 
-      const { username, avatar, playerData, gold, gems, exp, server } = req.body || {};
+      const { username, avatar, server, playerData } = req.body || {};
+
+      // Reject attempts to arbitrarily mutate protected balances/level/permissions via this endpoint
+      if (
+        req.body?.gold !== undefined ||
+        req.body?.gems !== undefined ||
+        req.body?.redGems !== undefined ||
+        req.body?.exp !== undefined ||
+        req.body?.level !== undefined ||
+        req.body?.role !== undefined ||
+        req.body?.isAdmin !== undefined ||
+        req.body?.fulfilledPaymentIds !== undefined
+      ) {
+        return res.status(403).json({
+          success: false,
+          code: "PROTECTED_FIELDS_REJECTED",
+          error: "لا يُسمح بتعديل الذهب أو الجواهر أو المستوى أو الصلاحيات مباشرة من الواجهة.",
+        });
+      }
+
       const { data: existingRow, error: readErr } = await supabase
         .from("users")
         .select("*")
@@ -820,26 +979,38 @@ export function createApiApp(): express.Express {
         userId: uid,
         updatedAt: nowIso,
       };
-      if (username) mergedData.username = username;
-      if (avatar) mergedData.avatar = avatar;
-      if (email) mergedData.email = email;
-      if (server) mergedData.server = server;
-      if (gold !== undefined) mergedData.gold = gold;
-      if (gems !== undefined) mergedData.gems = gems;
-      if (exp !== undefined) mergedData.exp = exp;
-      if (playerData) mergedData.playerData = playerData;
-
-      const resolvedExp = typeof mergedData.exp === "number" ? mergedData.exp : 0;
-      const computedLevel = Math.max(1, Math.floor(Math.sqrt(Math.max(0, resolvedExp)) / 10) + 1);
+      if (typeof username === "string" && username.trim()) {
+        mergedData.username = username.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 60);
+      }
+      if (typeof avatar === "string" && avatar.trim()) {
+        const cleanAvatar = avatar.trim().slice(0, 300);
+        if (
+          !cleanAvatar.toLowerCase().startsWith("javascript:") &&
+          !cleanAvatar.toLowerCase().startsWith("data:")
+        ) {
+          mergedData.avatar = cleanAvatar;
+        }
+      }
+      if (typeof server === "string" && server.trim()) {
+        mergedData.server = server.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40);
+      }
+      if (playerData && typeof playerData === "object" && !Array.isArray(playerData)) {
+        const sanitizedPlayerData: Record<string, any> = {
+          ...(existingData.playerData && typeof existingData.playerData === "object"
+            ? existingData.playerData
+            : {}),
+        };
+        for (const [k, v] of Object.entries(playerData)) {
+          if (PROTECTED_USER_DATA_FIELDS.has(k)) continue;
+          if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+          sanitizedPlayerData[k] = v;
+        }
+        mergedData.playerData = sanitizedPlayerData;
+      }
 
       const updateRow = {
         name: String(mergedData.username || existingRow.name || "قبطان"),
-        email: String(mergedData.email || existingRow.email || ""),
         avatar: String(mergedData.avatar || existingRow.avatar || "⚓"),
-        gold: Math.max(0, Math.round(Number(mergedData.gold ?? existingRow.gold ?? 0) || 0)),
-        gems: Math.max(0, Math.round(Number(mergedData.gems ?? existingRow.gems ?? 0) || 0)),
-        level: computedLevel,
-        tribe_id: mergedData.tribeId ? String(mergedData.tribeId) : existingRow.tribe_id || null,
         data: mergedData,
         updated_at: nowIso,
       };
@@ -848,7 +1019,7 @@ export function createApiApp(): express.Express {
         .from("users")
         .update(updateRow)
         .eq("id", uid)
-        .select("*")
+        .select("id, name, avatar, gold, gems, level, updated_at, data")
         .maybeSingle();
 
       if (writeErr) {
@@ -868,7 +1039,15 @@ export function createApiApp(): express.Express {
         });
       }
 
-      res.json({ success: true, user: savedRow.data || mergedData });
+      const safeSavedData =
+        savedRow.data && typeof savedRow.data === "object"
+          ? { ...(savedRow.data as Record<string, any>) }
+          : {};
+      for (const secretKey of ["currentSessionId", "currentDeviceId", "sessionStatus", "fulfilledPaymentIds", "push_subscription"]) {
+        delete safeSavedData[secretKey];
+      }
+
+      res.json({ success: true, user: safeSavedData });
     } catch (error: any) {
       console.error("Failed to sync user with Supabase:", error);
       res.status(500).json({
@@ -879,7 +1058,7 @@ export function createApiApp(): express.Express {
   });
 
   // API Route: Verify Player Auth Token (Server session token or Supabase Auth JWT)
-  app.post("/api/auth/verify-token", async (req, res) => {
+  app.post("/api/auth/verify-token", verifyTokenLimiter, async (req, res) => {
     const authHeader = req.headers.authorization;
     const token =
       req.body?.token || (authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7) : null);
@@ -1013,29 +1192,33 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // API Route: Delete Account Permanently
-  app.post("/api/auth/delete-account", async (req, res) => {
-    try {
-      const { userId, email } = req.body || {};
+  // API Route: Delete Account Permanently (authenticated; operates strictly on the caller's own UID)
+  app.post(
+    "/api/auth/delete-account",
+    deleteAccountLimiter,
+    requireAuth,
+    async (req: AuthRequest, res) => {
+      try {
+        const uid = req.user?.uid;
+        if (!uid) {
+          return res.status(401).json({ success: false, error: "يجب تسجيل الدخول أولاً لحذف الحساب." });
+        }
 
-      if (!userId && !email) {
-        return res.status(400).json({ success: false, error: "معرف المستخدم أو البريد الإلكتروني مطلوب" });
+        console.log(`[AUTH] Permanent account deletion requested by authenticated user: userId=${uid}`);
+
+        return res.json({
+          success: true,
+          message: "تم استلام وتأكيد طلب حذف الحساب نهائياً من قاعدة بيانات السيرفر والقوائم العالمية.",
+        });
+      } catch (err: any) {
+        console.error("Delete account API error:", err);
+        return res.status(500).json({ success: false, error: "فشل معالجة حذف الحساب على السيرفر" });
       }
-
-      console.log(`[AUTH] Permanent account deletion requested: userId=${userId}, email=${email}`);
-
-      return res.json({
-        success: true,
-        message: "تم استلام وتأكيد طلب حذف الحساب نهائياً من قاعدة بيانات السيرفر والقوائم العالمية.",
-      });
-    } catch (err: any) {
-      console.error("Delete account API error:", err);
-      return res.status(500).json({ success: false, error: "فشل معالجة حذف الحساب على السيرفر" });
     }
-  });
+  );
 
-  // API Route: Get Google OAuth Authorization URL
-  app.get("/api/auth/google/url", (req, res) => {
+  // API Route: Get Google OAuth Authorization URL (with HMAC-signed CSRF state)
+  app.get("/api/auth/google/url", oauthLimiter, (req, res) => {
     const client_id = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID;
 
     if (!client_id) {
@@ -1045,12 +1228,13 @@ export function createApiApp(): express.Express {
       });
     }
 
-    let origin = process.env.APP_URL;
+    let origin = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
     if (!origin && req.get("host")) {
-      const protocol = req.headers["x-forwarded-proto"] || req.protocol || "http";
-      origin = `${protocol}://${req.get("host")}`;
+      const proto = req.headers["x-forwarded-proto"] === "https" || req.protocol === "https" ? "https" : "http";
+      origin = `${proto}://${req.get("host")}`;
     }
     const redirectUri = `${origin}/auth/google/callback`;
+    const state = issueOAuthStateToken(origin);
 
     const params = new URLSearchParams({
       client_id: client_id,
@@ -1058,17 +1242,23 @@ export function createApiApp(): express.Express {
       response_type: "code",
       scope: "openid email profile",
       prompt: "select_account",
+      state,
     });
 
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
     return res.json({ success: true, url: authUrl });
   });
 
-  // Google OAuth callback endpoint
-  app.get("/auth/google/callback", async (req, res) => {
-    const { code } = req.query;
-    if (!code) {
+  // Google OAuth callback endpoint (verifies CSRF state and restricts postMessage target origin)
+  app.get("/auth/google/callback", oauthLimiter, async (req, res) => {
+    const { code, state } = req.query;
+    if (typeof code !== "string" || !code.trim()) {
       return res.status(400).send("No authorization code provided by Google.");
+    }
+
+    const verifiedState = typeof state === "string" ? verifyOAuthStateToken(state) : null;
+    if (!verifiedState) {
+      return res.status(400).send("Invalid or expired OAuth state parameter.");
     }
 
     try {
@@ -1079,11 +1269,7 @@ export function createApiApp(): express.Express {
         throw new Error("Missing Google OAuth credentials (CLIENT_ID or CLIENT_SECRET) on the server.");
       }
 
-      let origin = process.env.APP_URL;
-      if (!origin && req.get("host")) {
-        const protocol = req.headers["x-forwarded-proto"] || req.protocol || "http";
-        origin = `${protocol}://${req.get("host")}`;
-      }
+      const origin = verifiedState.origin;
       const redirectUri = `${origin}/auth/google/callback`;
 
       const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
@@ -1092,7 +1278,7 @@ export function createApiApp(): express.Express {
           "Content-Type": "application/x-www-form-urlencoded",
         },
         body: new URLSearchParams({
-          code: code as string,
+          code: code.trim(),
           client_id: client_id,
           client_secret: client_secret,
           redirect_uri: redirectUri,
@@ -1119,11 +1305,14 @@ export function createApiApp(): express.Express {
       }
 
       const userData: any = await userResponse.json();
-      const email = userData.email;
-      const name = userData.name || email.split("@")[0];
-      const avatarImg = userData.picture || "";
+      const email = String(userData.email || "").trim().toLowerCase();
+      const name = String(userData.name || email.split("@")[0] || "قبطان").trim();
+      const avatarImg =
+        typeof userData.picture === "string" && /^https?:\/\//i.test(userData.picture)
+          ? userData.picture
+          : "";
 
-      const token = `g_session_${Buffer.from(email + Date.now()).toString("base64").slice(0, 32)}`;
+      const token = `oauth_${crypto.randomBytes(24).toString("base64url")}`;
 
       return res.send(`
         <!DOCTYPE html>
@@ -1179,15 +1368,16 @@ export function createApiApp(): express.Express {
             const responsePayload = {
               type: 'OAUTH_AUTH_SUCCESS',
               user: {
-                email: ${JSON.stringify(email)},
-                name: ${JSON.stringify(name)},
-                avatarImg: ${JSON.stringify(avatarImg)}
+                email: ${safeJsonForScript(email)},
+                name: ${safeJsonForScript(name)},
+                avatarImg: ${safeJsonForScript(avatarImg)}
               },
-              token: ${JSON.stringify(token)}
+              token: ${safeJsonForScript(token)}
             };
+            const targetOrigin = ${safeJsonForScript(origin)};
             
             if (window.opener) {
-              window.opener.postMessage(responsePayload, '*');
+              window.opener.postMessage(responsePayload, targetOrigin);
               window.close();
             } else {
               window.location.href = '/';

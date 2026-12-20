@@ -77,6 +77,22 @@ async function sendTelegramOrderAlert(order: ManualTransferOrder): Promise<void>
   );
 }
 
+function isDisallowedWebhookHost(hostname: string): boolean {
+  const h = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h) return true;
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local")) return true;
+  if (h === "0.0.0.0" || h === "::1" || h === "::") return true;
+  if (/^127\./.test(h)) return true;
+  if (/^10\./.test(h)) return true;
+  if (/^192\.168\./.test(h)) return true;
+  if (/^169\.254\./.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  if (/^(fc|fd)[0-9a-f:]+$/i.test(h)) return true;
+  if (/^fe80:/i.test(h)) return true;
+  if (h === "metadata.google.internal") return true;
+  return false;
+}
+
 async function sendWebhookOrderAlert(order: ManualTransferOrder): Promise<void> {
   const webhookUrl = String(process.env.ORDER_ALERT_WEBHOOK_URL || "").trim();
   if (!webhookUrl) {
@@ -96,6 +112,11 @@ async function sendWebhookOrderAlert(order: ManualTransferOrder): Promise<void> 
     return;
   }
 
+  if (isDisallowedWebhookHost(parsedUrl.hostname)) {
+    console.warn("[OrderNotifications] Blocked disallowed internal/metadata webhook host.");
+    return;
+  }
+
   try {
     const response = await fetch(parsedUrl.toString(), {
       method: "POST",
@@ -108,6 +129,7 @@ async function sendWebhookOrderAlert(order: ManualTransferOrder): Promise<void> 
         text: formatOrderAlertText(order),
         order,
       }),
+      redirect: "error",
       signal: AbortSignal.timeout(3500),
     });
 

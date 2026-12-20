@@ -103,6 +103,14 @@ function parseAndValidateReceiptImage(
   }
 
   const rawDataUrl = String(input.dataUrl).trim();
+  const maxBase64Chars = Math.ceil((MAX_RECEIPT_BYTES * 4) / 3) + 256;
+  if (rawDataUrl.length > maxBase64Chars) {
+    return {
+      ok: false,
+      status: 400,
+      error: "حجم صورة الإيصال يتجاوز الحد الأقصى المسموح به (4 ميجابايت).",
+    };
+  }
   const match = rawDataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif|bmp));base64,([A-Za-z0-9+/=\s]+)$/i);
   if (!match) {
     return {
@@ -123,6 +131,13 @@ function parseAndValidateReceiptImage(
   };
   const ext = extMap[mimeType] || "jpg";
   const base64Body = match[2].replace(/\s+/g, "");
+  if (base64Body.length > Math.ceil((MAX_RECEIPT_BYTES * 4) / 3) + 16) {
+    return {
+      ok: false,
+      status: 400,
+      error: "حجم صورة الإيصال يتجاوز الحد الأقصى المسموح به (4 ميجابايت).",
+    };
+  }
   const buffer = Buffer.from(base64Body, "base64");
 
   if (!buffer || buffer.length === 0) {
@@ -350,6 +365,35 @@ function describeSupabaseError(error: any, tableName: string, fallbackMessage: s
   };
 }
 
+function stripControlChars(raw: string, maxLen: number): string {
+  return String(raw || "")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeReceiptUrlForClient(raw: unknown): string {
+  const clean = String(raw || "").trim();
+  if (!clean) return "";
+  if (clean.startsWith("https://") || clean.startsWith("http://")) {
+    try {
+      const parsed = new URL(clean);
+      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : "";
+    } catch {
+      return "";
+    }
+  }
+  if (/^[a-zA-Z0-9_./-]+$/.test(clean) && !clean.includes("..")) {
+    return clean;
+  }
+  return "";
+}
+
+function isValidOrderId(raw: string): boolean {
+  const id = String(raw || "").trim();
+  return id.length >= 4 && id.length <= 128 && /^[A-Za-z0-9_-]+$/.test(id);
+}
+
 function mapSupabaseRowToOrder(row: any): ManualTransferOrder {
   const pkg = getRechargePackageById(String(row.package_id || ""));
   return {
@@ -367,7 +411,7 @@ function mapSupabaseRowToOrder(row: any): ManualTransferOrder {
     normalizedReference: String(row.normalized_reference || ""),
     senderName: String(row.sender_name || ""),
     proofNote: String(row.proof_note || ""),
-    receiptUrl: String(row.receipt_url || ""),
+    receiptUrl: sanitizeReceiptUrlForClient(row.receipt_url),
     status: (row.status === "approved" || row.status === "rejected" ? row.status : "pending") as TransferOrderStatus,
     createdAt: String(row.created_at || new Date().toISOString()),
     reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
@@ -601,19 +645,19 @@ export async function createPendingTransferOrder(
     const order: ManualTransferOrder = {
       id: orderId,
       userId: input.userId,
-      playerName: (resolvedPlayerName || input.playerEmail.split("@")[0] || "قبطان").slice(0, 80),
-      playerEmail: input.playerEmail.trim().toLowerCase().slice(0, 120),
+      playerName: stripControlChars(resolvedPlayerName || input.playerEmail.split("@")[0] || "قبطان", 80),
+      playerEmail: stripControlChars(input.playerEmail.toLowerCase(), 120),
       packageId: pkg.id,
       packageTitle: pkg.title,
       amountSar: Number(pkg.price),
       currency: "SAR",
       givesGems: Math.max(0, Math.round(Number(pkg.givesGems) || 0)),
       hasCargoShips: Boolean(pkg.givesCargoShips && pkg.givesCargoShips.length > 0),
-      referenceNumber: hasExplicitRef ? trimmedRef.slice(0, 80) : "",
+      referenceNumber: hasExplicitRef ? stripControlChars(trimmedRef, 80) : "",
       normalizedReference: storedNormalizedRef,
-      senderName: input.senderName.trim().slice(0, 80),
-      proofNote: input.proofNote.trim().slice(0, 500),
-      receiptUrl,
+      senderName: stripControlChars(input.senderName, 80),
+      proofNote: stripControlChars(input.proofNote, 500),
+      receiptUrl: sanitizeReceiptUrlForClient(receiptUrl),
       status: "pending",
       createdAt: nowIso,
       reviewedAt: null,
@@ -937,8 +981,8 @@ export async function approveTransferOrder(
   | { ok: false; status: number; error: string }
 > {
   const orderId = params.orderId.trim();
-  if (!orderId) {
-    return { ok: false, status: 400, error: "معرف الطلب مطلوب." };
+  if (!isValidOrderId(orderId)) {
+    return { ok: false, status: 400, error: "معرف الطلب غير صالح." };
   }
   if (processingOrderIds.has(orderId)) {
     return { ok: false, status: 409, error: "جاري معالجة هذا الطلب حالياً." };
@@ -1046,8 +1090,8 @@ export async function rejectTransferOrder(
   }
 ): Promise<{ ok: true; order: ManualTransferOrder } | { ok: false; status: number; error: string }> {
   const orderId = params.orderId.trim();
-  if (!orderId) {
-    return { ok: false, status: 400, error: "معرف الطلب مطلوب." };
+  if (!isValidOrderId(orderId)) {
+    return { ok: false, status: 400, error: "معرف الطلب غير صالح." };
   }
   if (processingOrderIds.has(orderId)) {
     return { ok: false, status: 409, error: "جاري معالجة هذا الطلب حالياً." };

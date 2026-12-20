@@ -352,7 +352,18 @@ function GoogleLoginTunnelHelper() {
             throw new Error('لم يتم استرجاع رمز Google (idToken). يرجى التأكد من تسجيل الدخول بشكل صحيح.');
           }
 
-          const parentOrigin = new URLSearchParams(window.location.search).get('parent_origin') || '*';
+          const rawParentOrigin = new URLSearchParams(window.location.search).get('parent_origin') || '';
+          let safeParentOrigin = window.location.origin;
+          if (rawParentOrigin) {
+            try {
+              const parsedParent = new URL(rawParentOrigin);
+              if (parsedParent.protocol === 'https:' || parsedParent.protocol === 'http:') {
+                safeParentOrigin = parsedParent.origin;
+              }
+            } catch {
+              safeParentOrigin = window.location.origin;
+            }
+          }
           
           if (window.opener) {
             window.opener.postMessage({
@@ -361,7 +372,7 @@ function GoogleLoginTunnelHelper() {
               email: user.email,
               displayName: user.displayName || user.email.split('@')[0],
               photoURL: user.photoURL
-            }, parentOrigin);
+            }, safeParentOrigin);
           }
           
           setStatus('success');
@@ -373,12 +384,23 @@ function GoogleLoginTunnelHelper() {
         }
       } catch (err: any) {
         console.error('Tunnel OAuth Error:', err);
-        const parentOrigin = new URLSearchParams(window.location.search).get('parent_origin') || '*';
+        const rawParentOrigin = new URLSearchParams(window.location.search).get('parent_origin') || '';
+        let safeParentOrigin = window.location.origin;
+        if (rawParentOrigin) {
+          try {
+            const parsedParent = new URL(rawParentOrigin);
+            if (parsedParent.protocol === 'https:' || parsedParent.protocol === 'http:') {
+              safeParentOrigin = parsedParent.origin;
+            }
+          } catch {
+            safeParentOrigin = window.location.origin;
+          }
+        }
         if (window.opener) {
           window.opener.postMessage({
             type: 'GOOGLE_TUNNEL_ERROR',
             error: err.message || String(err)
-          }, parentOrigin);
+          }, safeParentOrigin);
         }
         setStatus('error');
         setErrMsg(err.message || 'خطأ غير معروف');
@@ -7235,6 +7257,7 @@ export default function App() {
       const myUidList = getMyUidList();
       const myUidSet = new Set(myUidList);
       const dmOrFilter = myUidList
+        .filter((uid) => typeof uid === 'string' && /^[A-Za-z0-9._-]+$/.test(uid))
         .flatMap((uid) => [`channel.like.dm_${uid}__%`, `channel.like.dm_%__${uid}`])
         .join(',');
       try {
@@ -12226,7 +12249,18 @@ export default function App() {
     quantity?: number;
     targetShipId?: string;
   }): Promise<boolean> => {
-    const { category, itemId, itemName, costType, price, quantity = 1, targetShipId } = params;
+    const { category, itemId, itemName, costType, targetShipId } = params;
+    const rawQty = params.quantity ?? 1;
+    if (!Number.isSafeInteger(rawQty) || rawQty < 1 || rawQty > 99_999) {
+      showToast('❌ الكمية غير صالحة! يرجى إدخال عدد صحيح موجب.', 'error');
+      return false;
+    }
+    const quantity = rawQty;
+    const price = params.price;
+    if (typeof price !== 'number' || !Number.isFinite(price) || price < 0 || !Number.isSafeInteger(Math.round(price))) {
+      showToast('❌ قيمة السعر غير صالحة!', 'error');
+      return false;
+    }
 
     if (!isNetworkOnline()) {
       notifyOfflineBlocked(`شراء [${itemName}]`);
@@ -12557,13 +12591,26 @@ export default function App() {
 
   const buyWeaponItem = async (itemId: string, costType: 'gold' | 'blueGems', costValue: number, quantity: number = 1) => {
     const spec = WEAPONS_DATA.find(w => w.key === itemId || w.id === itemId);
-    const name = spec?.name || itemId;
+    if (!spec) {
+      showToast('❌ هذا السلاح غير موجود في الكتالوج.', 'error');
+      return;
+    }
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 99_999) {
+      showToast('❌ كمية السلاح غير صالحة! يجب أن تكون بين 1 و 99,999.', 'error');
+      return;
+    }
+    const canonicalCostType: 'gold' | 'blueGems' = spec.costType === 'gold' ? 'gold' : 'blueGems';
+    const canonicalUnitPrice = spec.price;
+    if (!Number.isFinite(canonicalUnitPrice) || canonicalUnitPrice <= 0) {
+      showToast('❌ سعر السلاح غير صالح.', 'error');
+      return;
+    }
     await handlePurchase({
       category: 'weapon',
-      itemId,
-      itemName: name,
-      costType: costType === 'gold' ? 'gold' : 'blueGems',
-      price: costValue * quantity,
+      itemId: spec.key || itemId,
+      itemName: spec.name,
+      costType: canonicalCostType,
+      price: canonicalUnitPrice * quantity,
       quantity
     });
   };
@@ -12578,9 +12625,17 @@ export default function App() {
     quantity: number = 1
   ) => {
     const spec = CREW_SHOP_ITEMS.find(item => item.id === key);
-    const actualCostType = costType || (spec ? spec.costType : 'gems');
+    const actualCostType = spec ? spec.costType : (costType || 'gems');
     const unitPrice = spec ? spec.price : price;
-    const finalQty = Math.max(1, quantity || 1);
+    if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice) || unitPrice < 0) {
+      showToast('❌ سعر عنصر الطاقم غير صالح.', 'error');
+      return;
+    }
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 999) {
+      showToast('❌ كمية الطاقم غير صالحة! يجب أن تكون بين 1 و 999.', 'error');
+      return;
+    }
+    const finalQty = quantity;
     const totalPrice = unitPrice * finalQty;
     await handlePurchase({
       category: 'crew',

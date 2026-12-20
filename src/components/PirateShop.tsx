@@ -1913,8 +1913,8 @@ export default function PirateShop({
                     max="99999"
                     value={globalWeaponMultiplier}
                     onChange={(e) => {
-                      const val = parseInt(e.target.value);
-                      const next = isNaN(val) || val < 1 ? 1 : val;
+                      const val = parseInt(e.target.value, 10);
+                      const next = Number.isNaN(val) || val < 1 ? 1 : Math.min(99999, val);
                       setGlobalWeaponMultiplier(next);
                       const updated: Record<string, number> = {};
                       WEAPONS_DATA.forEach(w => { updated[w.key] = next; });
@@ -2095,8 +2095,8 @@ export default function PirateShop({
                           value={selectedQty}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => {
-                            const val = parseInt(e.target.value);
-                            const next = isNaN(val) || val < 1 ? 1 : val;
+                            const val = parseInt(e.target.value, 10);
+                            const next = Number.isNaN(val) || val < 1 ? 1 : Math.min(99999, val);
                             setWeaponBuyMultipliers(prev => ({ ...prev, [item.key]: next }));
                           }}
                           style={{
@@ -2275,8 +2275,8 @@ export default function PirateShop({
                     max="999"
                     value={globalCrewMultiplier}
                     onChange={(e) => {
-                      const val = parseInt(e.target.value);
-                      const next = isNaN(val) || val < 1 ? 1 : val;
+                      const val = parseInt(e.target.value, 10);
+                      const next = Number.isNaN(val) || val < 1 ? 1 : Math.min(999, val);
                       setGlobalCrewMultiplier(next);
                       const updated: Record<string, number> = {};
                       CREW_SHOP_ITEMS.forEach(c => { updated[c.id] = next; });
@@ -2614,8 +2614,8 @@ export default function PirateShop({
                           value={selectedCrewQty}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => {
-                            const val = parseInt(e.target.value);
-                            const next = isNaN(val) || val < 1 ? 1 : val;
+                            const val = parseInt(e.target.value, 10);
+                            const next = Number.isNaN(val) || val < 1 ? 1 : Math.min(999, val);
                             setCrewBuyMultipliers(prev => ({ ...prev, [item.id]: next }));
                           }}
                           style={{
