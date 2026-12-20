@@ -104,6 +104,16 @@
             <span id="sidebarPendingBadge" class="nav-count tabular-nums">0</span>
           </button>
 
+          <button type="button" class="nav-item" data-tab="players">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </span>
+            <span class="nav-label">بحث عن لاعب</span>
+          </button>
+
           <button type="button" class="nav-item" data-tab="config">
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -245,6 +255,60 @@
             </div>
 
             <div id="ordersListContainer" class="orders-list"></div>
+          </section>
+
+          <!-- تبويب: البحث عن لاعب وعرض ملفه الكامل -->
+          <section id="playersSection" class="tab-section hidden">
+            <div class="toolbar-panel players-toolbar">
+              <form id="playerSearchForm" class="player-search-form" novalidate>
+                <input
+                  id="playerSearchInput"
+                  type="search"
+                  class="input-control player-search-input"
+                  placeholder="ابحث بالمعرّف (id) أو اسم اللاعب أو البريد الإلكتروني..."
+                  maxlength="80"
+                />
+                <button id="playerSearchBtn" type="submit" class="btn btn-primary btn-sm">
+                  بحث
+                </button>
+                <button id="playerClearBtn" type="button" class="btn btn-secondary btn-sm">
+                  مسح
+                </button>
+              </form>
+
+              <div class="player-sort-row">
+                <span class="player-sort-label">فرز سريع:</span>
+                <div class="segmented-filters player-sort-group" role="tablist" aria-label="فرز اللاعبين">
+                  <button type="button" class="seg-btn player-sort-btn active" data-sort="gold">
+                    الأعلى ذهباً
+                  </button>
+                  <button type="button" class="seg-btn player-sort-btn" data-sort="gems">
+                    الأعلى رصيداً/جواهر
+                  </button>
+                  <button type="button" class="seg-btn player-sort-btn" data-sort="profits">
+                    الأعلى أرباحاً
+                  </button>
+                  <button type="button" class="seg-btn player-sort-btn" data-sort="assets">
+                    الأعلى سفناً/أسلحة
+                  </button>
+                  <button type="button" class="seg-btn player-sort-btn" data-sort="recent">
+                    الأحدث نشاطاً
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="players-layout">
+              <aside class="players-results-panel" aria-label="نتائج البحث عن اللاعبين">
+                <div class="players-results-head">
+                  <strong>نتائج اللاعبين</strong>
+                  <span id="playersResultMeta" class="muted-meta tabular-nums">—</span>
+                </div>
+                <div id="playersListContainer" class="players-list"></div>
+              </aside>
+
+              <div id="playerDetailContainer" class="player-detail-panel" aria-live="polite"></div>
+            </div>
           </section>
 
           <!-- تبويب: إعدادات التحويل البنكي -->

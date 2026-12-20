@@ -21,6 +21,10 @@ import {
   saveTransferConfig,
 } from "./transferOrdersStore";
 import { notifyNewTransferOrder } from "./orderNotifications";
+import {
+  getPlayerDetailForAdmin,
+  searchPlayersForAdmin,
+} from "./adminPlayersStore";
 
 dotenv.config();
 
@@ -656,6 +660,63 @@ export function createApiApp(): express.Express {
       return res.status(status).json({
         success: false,
         error: error?.message || "تعذر حفظ بيانات التحويل المباشر.",
+      });
+    }
+  });
+
+  // Admin: search players by id/name/email with quick sort options
+  app.get("/api/admin/players", requireAdmin, async (req: AdminAuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    try {
+      const result = await searchPlayersForAdmin(supabase, {
+        query: req.query.q,
+        sort: req.query.sort,
+        limit: req.query.limit,
+      });
+
+      return res.json({
+        success: true,
+        players: result.players,
+        totalMatched: result.totalMatched,
+        scannedCount: result.scannedCount,
+        sort: result.sort,
+        truncatedScan: result.truncatedScan,
+      });
+    } catch (error: any) {
+      console.error("[GET /api/admin/players] error:", error);
+      const status = Number(error?.statusCode) >= 400 ? Number(error.statusCode) : 500;
+      return res.status(status).json({
+        success: false,
+        error: error?.message || "تعذر جلب قائمة اللاعبين من قاعدة البيانات.",
+      });
+    }
+  });
+
+  // Admin: fetch a single player's full sanitized profile and linked transfer orders
+  app.get("/api/admin/players/:playerId", requireAdmin, async (req: AdminAuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    try {
+      const result = await getPlayerDetailForAdmin(supabase, req.params.playerId);
+      if (!result.ok) {
+        return res.status(result.status).json({
+          success: false,
+          error: result.error,
+        });
+      }
+      return res.json({
+        success: true,
+        player: result.player,
+      });
+    } catch (error: any) {
+      console.error("[GET /api/admin/players/:playerId] error:", error);
+      const status = Number(error?.statusCode) >= 400 ? Number(error.statusCode) : 500;
+      return res.status(status).json({
+        success: false,
+        error: error?.message || "تعذر جلب ملف اللاعب من قاعدة البيانات.",
       });
     }
   });

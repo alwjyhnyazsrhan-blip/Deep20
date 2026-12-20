@@ -29,7 +29,20 @@
     soundEnabled: loadBoolPref(STORAGE_KEYS.soundEnabled, true),
     browserNotifyEnabled: loadBoolPref(STORAGE_KEYS.browserNotifyEnabled, false),
     pollTimerId: null,
+    playerTimerIntervalId: null,
     audioCtx: null,
+    players: [],
+    playersTotalMatched: 0,
+    playersScannedCount: 0,
+    playersTruncatedScan: false,
+    playersSort: "gold",
+    playersQuery: "",
+    playersLoading: false,
+    playersLoadedOnce: false,
+    selectedPlayerId: "",
+    selectedPlayerDetail: null,
+    playerDetailLoading: false,
+    playerDetailError: "",
   };
 
   const els = {
@@ -66,6 +79,7 @@
     globalToastBox: document.getElementById("globalToastBox"),
 
     ordersSection: document.getElementById("ordersSection"),
+    playersSection: document.getElementById("playersSection"),
     configSection: document.getElementById("configSection"),
     notificationsSection: document.getElementById("notificationsSection"),
 
@@ -77,9 +91,18 @@
     filterCountApproved: document.getElementById("filterCountApproved"),
     filterCountRejected: document.getElementById("filterCountRejected"),
     filterCountAll: document.getElementById("filterCountAll"),
-    filterButtons: Array.from(document.querySelectorAll(".seg-btn")),
+    filterButtons: Array.from(document.querySelectorAll(".seg-btn[data-status]")),
     orderSearchInput: document.getElementById("orderSearchInput"),
     ordersListContainer: document.getElementById("ordersListContainer"),
+
+    playerSearchForm: document.getElementById("playerSearchForm"),
+    playerSearchInput: document.getElementById("playerSearchInput"),
+    playerSearchBtn: document.getElementById("playerSearchBtn"),
+    playerClearBtn: document.getElementById("playerClearBtn"),
+    playerSortButtons: Array.from(document.querySelectorAll(".player-sort-btn[data-sort]")),
+    playersResultMeta: document.getElementById("playersResultMeta"),
+    playersListContainer: document.getElementById("playersListContainer"),
+    playerDetailContainer: document.getElementById("playerDetailContainer"),
 
     transferConfigForm: document.getElementById("transferConfigForm"),
     cfgBankName: document.getElementById("cfgBankName"),
@@ -393,14 +416,60 @@
     }
   }
 
+  function stopPlayerCountdownTicker() {
+    if (state.playerTimerIntervalId) {
+      clearInterval(state.playerTimerIntervalId);
+      state.playerTimerIntervalId = null;
+    }
+  }
+
+  function startPlayerCountdownTicker() {
+    stopPlayerCountdownTicker();
+    state.playerTimerIntervalId = setInterval(() => {
+      if (state.activeTab !== "players" || !state.adminToken) return;
+      const nodes = els.playerDetailContainer.querySelectorAll("[data-expires-at]");
+      const nowMs = Date.now();
+      nodes.forEach((node) => {
+        const expMs = Number(node.getAttribute("data-expires-at") || 0);
+        if (!expMs) return;
+        const remaining = expMs - nowMs;
+        if (remaining > 0) {
+          node.textContent = formatRemainingMs(remaining);
+          node.classList.add("active");
+          node.classList.remove("expired");
+        } else {
+          node.textContent = "منتهي";
+          node.classList.remove("active");
+          node.classList.add("expired");
+        }
+      });
+    }, 1000);
+  }
+
   function logout(authErrorMsg = "") {
     stopPolling();
+    stopPlayerCountdownTicker();
     state.adminToken = "";
     state.adminIdentity = "";
     state.orders = [];
     state.counts = { all: 0, pending: 0, approved: 0, rejected: 0 };
     state.knownPendingIds = new Set();
     state.hasLoadedBaseline = false;
+
+    state.players = [];
+    state.playersTotalMatched = 0;
+    state.playersScannedCount = 0;
+    state.playersTruncatedScan = false;
+    state.playersQuery = "";
+    state.playersLoadedOnce = false;
+    state.selectedPlayerId = "";
+    state.selectedPlayerDetail = null;
+    state.playerDetailLoading = false;
+    state.playerDetailError = "";
+    if (els.playerSearchInput) els.playerSearchInput.value = "";
+    if (els.playersListContainer) els.playersListContainer.textContent = "";
+    if (els.playerDetailContainer) els.playerDetailContainer.textContent = "";
+    if (els.playersResultMeta) els.playersResultMeta.textContent = "—";
 
     els.passcodeInput.value = "";
     els.newOrderBanner.classList.add("hidden");
@@ -421,16 +490,30 @@
     });
 
     els.ordersSection.classList.toggle("hidden", tabName !== "orders");
+    els.playersSection.classList.toggle("hidden", tabName !== "players");
     els.configSection.classList.toggle("hidden", tabName !== "config");
     els.notificationsSection.classList.toggle("hidden", tabName !== "notifications");
 
     if (tabName === "orders") {
+      stopPlayerCountdownTicker();
       els.topbarTitle.textContent = "طلبات التحويل المباشر";
       els.topbarSubtitle.textContent = "فحص دوري كل 20 ثانية للطلبات الجديدة قيد المراجعة";
+    } else if (tabName === "players") {
+      els.topbarTitle.textContent = "بحث عن لاعب وملفه الكامل";
+      els.topbarSubtitle.textContent = "بيانات اللاعبين من Supabase (موارد، سفن، طاقم، أسلحة، بطاقات، وطلبات تحويل)";
+      startPlayerCountdownTicker();
+      if (state.adminToken && !state.playersLoadedOnce && !state.playersLoading) {
+        fetchPlayers();
+      } else {
+        renderPlayersList();
+        renderPlayerDetail();
+      }
     } else if (tabName === "config") {
+      stopPlayerCountdownTicker();
       els.topbarTitle.textContent = "إعدادات الحساب البنكي";
       els.topbarSubtitle.textContent = "تحديث بيانات التحويل الظاهرة للاعبين داخل المتجر";
     } else {
+      stopPlayerCountdownTicker();
       els.topbarTitle.textContent = "التنبيهات والإشعارات";
       els.topbarSubtitle.textContent = "إعداد الصوت وإشعارات المتصفح والتكامل الفوري مع Telegram";
     }
@@ -615,14 +698,42 @@
         refContainer.appendChild(noRefSpan);
       }
 
+      const playerLinkWrap = document.createElement("div");
+      if (order.userId) {
+        const playerLinkBtn = document.createElement("button");
+        playerLinkBtn.type = "button";
+        playerLinkBtn.className = "inline-link-btn";
+        playerLinkBtn.textContent = order.playerName
+          ? `${order.playerName}${order.playerEmail ? ` (${order.playerEmail})` : ""}`
+          : order.playerEmail || order.userId;
+        playerLinkBtn.title = "فتح الملف الكامل للاعب";
+        playerLinkBtn.addEventListener("click", () => {
+          openPlayerProfile(order.userId);
+        });
+        playerLinkWrap.appendChild(playerLinkBtn);
+      } else {
+        playerLinkWrap.textContent = order.playerName || order.playerEmail || "—";
+      }
+
+      const userIdLinkWrap = document.createElement("div");
+      if (order.userId) {
+        const idBtn = document.createElement("button");
+        idBtn.type = "button";
+        idBtn.className = "inline-link-btn mono-input";
+        idBtn.dir = "ltr";
+        idBtn.textContent = order.userId;
+        idBtn.title = "فتح ملف اللاعب";
+        idBtn.addEventListener("click", () => {
+          openPlayerProfile(order.userId);
+        });
+        userIdLinkWrap.appendChild(idBtn);
+      } else {
+        userIdLinkWrap.textContent = "—";
+      }
+
       grid.append(
-        createMetaCell(
-          "اللاعب",
-          order.playerName
-            ? `${order.playerName}${order.playerEmail ? ` (${order.playerEmail})` : ""}`
-            : order.playerEmail || order.userId
-        ),
-        createMetaCell("معرف اللاعب (User ID)", order.userId || "—"),
+        createMetaCell("اللاعب", playerLinkWrap),
+        createMetaCell("معرف اللاعب (User ID)", userIdLinkWrap),
         createMetaCell("اسم المحوّل البنكي", order.senderName || "غير مرفق"),
         createMetaCell("رقم المرجع / العملية", refContainer)
       );
@@ -893,6 +1004,740 @@
     }
   }
 
+  // ============================================================================
+  // Standalone Admin Panel: Players Search & Full Profile View
+  // ============================================================================
+
+  function formatNumber(val) {
+    const num = Number(val || 0);
+    if (!Number.isFinite(num)) return "0";
+    return Math.round(num).toLocaleString("en-US");
+  }
+
+  function formatRemainingMs(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    if (days > 0) {
+      return `${days}d ${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+    }
+    return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  }
+
+  function copyToClipboard(text, label) {
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    navigator.clipboard
+      ?.writeText(clean)
+      .then(() => showToast(`تم نسخ ${label}: ${clean}`))
+      .catch(() => {});
+  }
+
+  function createAvatarElement(rawAvatar, isLarge = false) {
+    const wrap = document.createElement("div");
+    wrap.className = isLarge ? "player-avatar-chip player-avatar-chip-lg" : "player-avatar-chip";
+    const safeUrl = sanitizeHttpUrl(rawAvatar);
+    if (safeUrl) {
+      const img = document.createElement("img");
+      img.src = safeUrl;
+      img.alt = "صورة اللاعب";
+      img.loading = "lazy";
+      img.addEventListener("error", () => {
+        img.remove();
+        wrap.textContent = "⚓";
+      });
+      wrap.appendChild(img);
+    } else {
+      const text = String(rawAvatar || "⚓").trim();
+      wrap.textContent = text.length <= 4 ? text : "⚓";
+    }
+    return wrap;
+  }
+
+  function createBadge(text, variant = "muted") {
+    const badge = document.createElement("span");
+    badge.className = `player-badge player-badge-${variant}`;
+    badge.textContent = text;
+    return badge;
+  }
+
+  function createPlayerKpiTile(labelText, valueText, noteText, colorClass = "") {
+    const tile = document.createElement("div");
+    tile.className = "player-kpi-tile";
+
+    const label = document.createElement("span");
+    label.className = "kpi-label";
+    label.textContent = labelText;
+
+    const val = document.createElement("strong");
+    val.className = `kpi-value tabular-nums${colorClass ? ` ${colorClass}` : ""}`;
+    val.textContent = valueText;
+
+    tile.append(label, val);
+    if (noteText) {
+      const note = document.createElement("span");
+      note.className = "kpi-note";
+      note.textContent = noteText;
+      tile.appendChild(note);
+    }
+    return tile;
+  }
+
+  function syncPlayerSortButtons() {
+    els.playerSortButtons.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.sort === state.playersSort);
+    });
+  }
+
+  function createMiniStat(label, valueText) {
+    const row = document.createElement("div");
+    row.className = "player-row-stat";
+    const lbl = document.createElement("span");
+    lbl.textContent = label;
+    const val = document.createElement("strong");
+    val.className = "tabular-nums";
+    val.textContent = valueText;
+    row.append(lbl, val);
+    return row;
+  }
+
+  function renderPlayersList() {
+    els.playersListContainer.textContent = "";
+
+    if (state.playersLoading) {
+      els.playersResultMeta.textContent = "جاري التحميل...";
+      const loading = document.createElement("div");
+      loading.className = "empty-state";
+      loading.textContent = "جاري جلب قائمة اللاعبين من Supabase...";
+      els.playersListContainer.appendChild(loading);
+      return;
+    }
+
+    const totalText = state.playersTruncatedScan
+      ? `${state.players.length} من ${state.playersTotalMatched} (أحدث ${state.playersScannedCount})`
+      : `${state.players.length} من ${state.playersTotalMatched}`;
+    els.playersResultMeta.textContent = totalText;
+
+    if (state.players.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = state.playersQuery
+        ? "لا توجد نتائج مطابقة لهذا المعرّف أو الاسم."
+        : "لا يوجد لاعبون لعرضهم حالياً.";
+      els.playersListContainer.appendChild(empty);
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    state.players.forEach((player) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `player-row-card${player.id === state.selectedPlayerId ? " active" : ""}`;
+      btn.addEventListener("click", () => {
+        fetchPlayerDetail(player.id);
+      });
+
+      const top = document.createElement("div");
+      top.className = "player-row-top";
+
+      const identity = document.createElement("div");
+      identity.className = "player-row-identity";
+      identity.appendChild(createAvatarElement(player.avatar, false));
+
+      const nameWrap = document.createElement("div");
+      nameWrap.className = "player-row-name-wrap";
+      const nameEl = document.createElement("div");
+      nameEl.className = "player-row-name";
+      nameEl.textContent = player.name || "قبطان بدون اسم";
+      const idEl = document.createElement("div");
+      idEl.className = "player-row-id";
+      idEl.dir = "ltr";
+      idEl.textContent = player.id;
+      nameWrap.append(nameEl, idEl);
+      identity.appendChild(nameWrap);
+
+      const lvlEl = document.createElement("span");
+      lvlEl.className = "player-row-lvl tabular-nums";
+      lvlEl.textContent = `م.${player.level}`;
+
+      top.append(identity, lvlEl);
+
+      const stats = document.createElement("div");
+      stats.className = "player-row-stats";
+      stats.append(
+        createMiniStat("الذهب", formatNumber(player.gold)),
+        createMiniStat("الجواهر", formatNumber(player.gems)),
+        createMiniStat("الأرباح", formatNumber(player.totalProfits)),
+        createMiniStat("سفن/أسلحة", `${player.shipsCount} / ${formatNumber(player.weaponsTotal)}`)
+      );
+
+      btn.append(top, stats);
+      fragment.appendChild(btn);
+    });
+
+    els.playersListContainer.appendChild(fragment);
+  }
+
+  function createDetailSectionCard(titleText, badgeText, badgeVariant) {
+    const card = document.createElement("article");
+    card.className = "player-detail-card";
+    const head = document.createElement("div");
+    head.className = "detail-section-head";
+    const title = document.createElement("h4");
+    title.textContent = titleText;
+    head.appendChild(title);
+    if (badgeText) {
+      head.appendChild(createBadge(badgeText, badgeVariant || "muted"));
+    }
+    card.appendChild(head);
+    return card;
+  }
+
+  function renderCountChipsSection(titleText, items, emptyText) {
+    const totalOwned = items.reduce((sum, item) => sum + Number(item.count || 0), 0);
+    const card = createDetailSectionCard(
+      titleText,
+      `الإجمالي: ${formatNumber(totalOwned)}`,
+      totalOwned > 0 ? "ok" : "muted"
+    );
+
+    if (!items || items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "detail-empty-note";
+      empty.textContent = emptyText;
+      card.appendChild(empty);
+      return card;
+    }
+
+    const grid = document.createElement("div");
+    grid.className = "items-chip-grid";
+    items.forEach((item) => {
+      const tile = document.createElement("div");
+      tile.className = `item-stat-tile${item.count <= 0 ? " is-zero" : ""}`;
+
+      const info = document.createElement("div");
+      const label = document.createElement("div");
+      label.className = "item-stat-label";
+      label.textContent = item.label || item.key;
+      const sub = document.createElement("div");
+      sub.className = "item-stat-sub";
+      sub.dir = "ltr";
+      sub.textContent = item.key;
+      info.append(label, sub);
+
+      const val = document.createElement("div");
+      val.className = "item-stat-value tabular-nums";
+      val.textContent = formatNumber(item.count);
+
+      tile.append(info, val);
+      grid.appendChild(tile);
+    });
+
+    card.appendChild(grid);
+    return card;
+  }
+
+  function renderPlayerDetail() {
+    els.playerDetailContainer.textContent = "";
+
+    if (state.playerDetailLoading) {
+      const box = document.createElement("div");
+      box.className = "empty-state";
+      box.textContent = "جاري تحميل الملف الكامل للاعب...";
+      els.playerDetailContainer.appendChild(box);
+      return;
+    }
+
+    if (state.playerDetailError) {
+      const box = document.createElement("div");
+      box.className = "alert-box alert-error";
+      box.textContent = state.playerDetailError;
+      els.playerDetailContainer.appendChild(box);
+      return;
+    }
+
+    const p = state.selectedPlayerDetail;
+    if (!p) {
+      const box = document.createElement("div");
+      box.className = "empty-state";
+      box.textContent = "اختر لاعباً من القائمة لعرض ملفه الكامل، أو ابحث بالمعرّف (id) أو الاسم.";
+      els.playerDetailContainer.appendChild(box);
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+
+    // 1. Header & Identity Card
+    const headerCard = document.createElement("article");
+    headerCard.className = "player-detail-card";
+
+    const headerTop = document.createElement("div");
+    headerTop.className = "player-detail-header";
+
+    const hero = document.createElement("div");
+    hero.className = "player-detail-hero";
+    hero.appendChild(createAvatarElement(p.avatar, true));
+
+    const heroText = document.createElement("div");
+    const nameEl = document.createElement("h3");
+    nameEl.className = "player-detail-name";
+    nameEl.textContent = p.name || "قبطان بدون اسم";
+
+    const idRow = document.createElement("div");
+    idRow.className = "player-detail-id-row";
+    const idCode = document.createElement("code");
+    idCode.className = "ref-code";
+    idCode.dir = "ltr";
+    idCode.textContent = p.id;
+    const copyIdBtn = document.createElement("button");
+    copyIdBtn.type = "button";
+    copyIdBtn.className = "btn btn-ghost btn-sm";
+    copyIdBtn.textContent = "نسخ المعرّف";
+    copyIdBtn.addEventListener("click", () => copyToClipboard(p.id, "معرّف اللاعب"));
+    idRow.append(idCode, copyIdBtn);
+
+    heroText.append(nameEl, idRow);
+    hero.appendChild(heroText);
+
+    const statusBadges = document.createElement("div");
+    statusBadges.style.display = "flex";
+    statusBadges.style.flexWrap = "wrap";
+    statusBadges.style.gap = "6px";
+    statusBadges.appendChild(createBadge(`مستوى القبطان ${formatNumber(p.level)}`, "info"));
+    if (p.portDestroyed) {
+      statusBadges.appendChild(createBadge(`الميناء محترق/مدمر (${formatNumber(p.blackDeathHits)})`, "danger"));
+    } else {
+      statusBadges.appendChild(createBadge("الميناء سليم", "ok"));
+    }
+    if (p.fishFreshnessFrozen) {
+      statusBadges.appendChild(createBadge("السمك مجمّد", "info"));
+    }
+
+    const reloadDetailBtn = document.createElement("button");
+    reloadDetailBtn.type = "button";
+    reloadDetailBtn.className = "btn btn-secondary btn-sm";
+    reloadDetailBtn.textContent = "تحديث الملف";
+    reloadDetailBtn.addEventListener("click", () => fetchPlayerDetail(p.id));
+    statusBadges.appendChild(reloadDetailBtn);
+
+    headerTop.append(hero, statusBadges);
+
+    const metaRow = document.createElement("div");
+    metaRow.className = "player-detail-meta";
+    const metaItems = [
+      `البريد: ${p.email || "—"}`,
+      `السيرفر: ${p.server || "—"}`,
+      `القبيلة: ${p.tribeName || p.tribeId || "بدون قبيلة"}`,
+      `الأصدقاء: ${formatNumber(p.friendsCount)}`,
+      `آخر نشاط: ${formatDateTime(p.lastActiveAt)}`,
+      `آخر تحديث: ${formatDateTime(p.updatedAt)}`,
+    ];
+    metaItems.forEach((txt) => {
+      const span = document.createElement("span");
+      span.textContent = txt;
+      metaRow.appendChild(span);
+    });
+
+    const kpiGrid = document.createElement("div");
+    kpiGrid.className = "player-kpi-grid";
+    kpiGrid.append(
+      createPlayerKpiTile("الذهب الحالي", formatNumber(p.gold), `سمك بالمخزن: ${formatNumber(p.storedFishTotal)}`, "kpi-amber"),
+      createPlayerKpiTile(
+        "الرصيد / الجواهر",
+        formatNumber(p.gems),
+        `جواهر حمراء: ${formatNumber(p.redGems)}`,
+        "kpi-emerald"
+      ),
+      createPlayerKpiTile(
+        "مجموع الأرباح",
+        formatNumber(p.totalProfits),
+        `${p.totalProfitsSourceLabel} • فوز ${p.battleWins} / خسارة ${p.battleLosses}`,
+        ""
+      ),
+      createPlayerKpiTile(
+        "مستوى السوق / بيت السمك",
+        `مستوى ${formatNumber(p.marketLevel)}`,
+        `بيت السفن: مستوى ${formatNumber(p.shipTowerLevel)}`,
+        ""
+      ),
+      createPlayerKpiTile(
+        "السفن والغواصات",
+        `${formatNumber(p.shipsCount)} سفينة`,
+        `عادية ${p.regularShipsCount} • شحن ${p.cargoShipsCount} • غواصات ${p.submarinesCount}`,
+        ""
+      ),
+      createPlayerKpiTile(
+        "الأسلحة والبطاقات",
+        `${formatNumber(p.weaponsTotal)} / ${formatNumber(p.cardsTotal)}`,
+        `سلاح / بطاقة ودرع • عدادات نشطة: ${formatNumber(p.activeTimersCount)}`,
+        ""
+      )
+    );
+
+    headerCard.append(headerTop, metaRow, kpiGrid);
+    fragment.appendChild(headerCard);
+
+    // 2. Ships Breakdown
+    const shipsCard = createDetailSectionCard(
+      "السفن والغواصات (العدد والمستوى)",
+      `الإجمالي: ${formatNumber(p.shipsCount)} • أعلى مستوى: ${formatNumber(p.maxShipLevel)}`,
+      p.shipsCount > 0 ? "info" : "muted"
+    );
+
+    if (!p.ships || p.ships.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "detail-empty-note";
+      empty.textContent = "لا يمتلك اللاعب أي سفن مسجلة حالياً.";
+      shipsCard.appendChild(empty);
+    } else {
+      const wrap = document.createElement("div");
+      wrap.className = "detail-table-wrap";
+      const table = document.createElement("table");
+      table.className = "detail-table";
+
+      const thead = document.createElement("thead");
+      const hRow = document.createElement("tr");
+      ["السفينة", "النوع / المستوى", "الحالة", "الطاقة / السعة", "القوة / الدرع", "الطاقم المعيّن"].forEach(
+        (col) => {
+          const th = document.createElement("th");
+          th.textContent = col;
+          hRow.appendChild(th);
+        }
+      );
+      thead.appendChild(hRow);
+
+      const tbody = document.createElement("tbody");
+      p.ships.forEach((ship) => {
+        const tr = document.createElement("tr");
+
+        const tdName = document.createElement("td");
+        const strongName = document.createElement("strong");
+        strongName.textContent = ship.name || ship.id || "سفينة";
+        tdName.appendChild(strongName);
+        if (ship.id) {
+          const idSub = document.createElement("div");
+          idSub.className = "item-stat-sub";
+          idSub.dir = "ltr";
+          idSub.textContent = ship.id;
+          tdName.appendChild(idSub);
+        }
+
+        const tdTier = document.createElement("td");
+        tdTier.textContent = ship.displayTier;
+
+        const tdStatus = document.createElement("td");
+        const statusMap = {
+          docked: { label: "راسية", variant: "muted" },
+          fishing: { label: "في الصيد", variant: "ok" },
+          stealing: { label: "في سرقة", variant: "warn" },
+          other: { label: "أخرى", variant: "muted" },
+        };
+        const sMeta = statusMap[ship.status] || statusMap.other;
+        tdStatus.appendChild(createBadge(sMeta.label, sMeta.variant));
+
+        const tdHeart = document.createElement("td");
+        tdHeart.className = "tabular-nums";
+        tdHeart.textContent = `${formatNumber(ship.heart)} / ${formatNumber(ship.maxHeart || ship.cargo)}`;
+
+        const tdPower = document.createElement("td");
+        tdPower.className = "tabular-nums";
+        tdPower.textContent = `${formatNumber(ship.power)} / ${formatNumber(ship.armor)}`;
+
+        const tdCrew = document.createElement("td");
+        tdCrew.textContent =
+          ship.assignedCrew && ship.assignedCrew.length > 0 ? ship.assignedCrew.join("، ") : "—";
+
+        tr.append(tdName, tdTier, tdStatus, tdHeart, tdPower, tdCrew);
+        tbody.appendChild(tr);
+      });
+
+      table.append(thead, tbody);
+      wrap.appendChild(table);
+      shipsCard.appendChild(wrap);
+    }
+    fragment.appendChild(shipsCard);
+
+    // 3. Crew Services & Active Timers
+    const crewCard = createDetailSectionCard(
+      "الطاقم والعدادات النشطة",
+      `نشط الآن: ${formatNumber(p.activeTimersCount)}`,
+      p.activeTimersCount > 0 ? "ok" : "muted"
+    );
+
+    const timersTitle = document.createElement("div");
+    timersTitle.className = "muted-meta";
+    timersTitle.textContent = "العدادات والمؤقتات (الطاقم، الترقيات، التجميد، والرحلات الجارية):";
+    crewCard.appendChild(timersTitle);
+
+    if (!p.activeTimers || p.activeTimers.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "detail-empty-note";
+      empty.textContent = "لا توجد عدادات أو مؤقتات نشطة مسجلة حالياً.";
+      crewCard.appendChild(empty);
+    } else {
+      const timersList = document.createElement("div");
+      timersList.className = "timers-list";
+      const nowMs = Date.now();
+      p.activeTimers.forEach((timer) => {
+        const isActive = Number(timer.expiresAt) > nowMs;
+        const row = document.createElement("div");
+        row.className = `timer-row ${isActive ? "is-active" : "is-expired"}`;
+
+        const info = document.createElement("div");
+        info.className = "timer-info";
+        const lbl = document.createElement("strong");
+        lbl.textContent = timer.label;
+        const det = document.createElement("span");
+        det.textContent = `${timer.detail} • ينتهي: ${formatDateTime(new Date(timer.expiresAt).toISOString())}`;
+        info.append(lbl, det);
+
+        const rem = document.createElement("div");
+        rem.className = `timer-remaining ${isActive ? "active" : "expired"}`;
+        rem.setAttribute("data-expires-at", String(timer.expiresAt));
+        rem.textContent = isActive ? formatRemainingMs(timer.expiresAt - nowMs) : "منتهي";
+
+        row.append(info, rem);
+        timersList.appendChild(row);
+      });
+      crewCard.appendChild(timersList);
+    }
+
+    if (p.crewServices && p.crewServices.length > 0) {
+      const svcLabel = document.createElement("div");
+      svcLabel.className = "muted-meta";
+      svcLabel.textContent = "خدمات الطاقم:";
+      crewCard.appendChild(svcLabel);
+
+      const svcGrid = document.createElement("div");
+      svcGrid.className = "items-chip-grid";
+      p.crewServices.forEach((svc) => {
+        const tile = document.createElement("div");
+        tile.className = `item-stat-tile${svc.active ? "" : " is-zero"}`;
+
+        const info = document.createElement("div");
+        const lbl = document.createElement("div");
+        lbl.className = "item-stat-label";
+        lbl.textContent = svc.label || svc.key;
+        const sub = document.createElement("div");
+        sub.className = "item-stat-sub";
+        sub.dir = "ltr";
+        sub.textContent = svc.key;
+        info.append(lbl, sub);
+
+        const badge =
+          svc.count !== null
+            ? createBadge(formatNumber(svc.count), svc.count > 0 ? "ok" : "muted")
+            : createBadge(svc.active ? "مفعّل" : "غير مفعّل", svc.active ? "ok" : "muted");
+
+        tile.append(info, badge);
+        svcGrid.appendChild(tile);
+      });
+      crewCard.appendChild(svcGrid);
+    }
+
+    if (p.crewInventory && p.crewInventory.length > 0) {
+      const invLabel = document.createElement("div");
+      invLabel.className = "muted-meta";
+      invLabel.textContent = "مخزون عناصر الطاقم:";
+      crewCard.appendChild(invLabel);
+
+      const invGrid = document.createElement("div");
+      invGrid.className = "items-chip-grid";
+      p.crewInventory.forEach((item) => {
+        const tile = document.createElement("div");
+        tile.className = `item-stat-tile${item.count <= 0 ? " is-zero" : ""}`;
+        const info = document.createElement("div");
+        const lbl = document.createElement("div");
+        lbl.className = "item-stat-label";
+        lbl.textContent = item.label || item.key;
+        const sub = document.createElement("div");
+        sub.className = "item-stat-sub";
+        sub.dir = "ltr";
+        sub.textContent = item.key;
+        info.append(lbl, sub);
+        const val = document.createElement("div");
+        val.className = "item-stat-value tabular-nums";
+        val.textContent = formatNumber(item.count);
+        tile.append(info, val);
+        invGrid.appendChild(tile);
+      });
+      crewCard.appendChild(invGrid);
+    }
+
+    fragment.appendChild(crewCard);
+
+    // 4. Weapons & Cards
+    fragment.appendChild(
+      renderCountChipsSection("الأسلحة والذخائر", p.weapons || [], "لا يمتلك اللاعب أي أسلحة حالياً.")
+    );
+    fragment.appendChild(
+      renderCountChipsSection(
+        "البطاقات والدروع",
+        p.cards || [],
+        "لا يمتلك اللاعب أي بطاقات أو دروع مسجلة حالياً."
+      )
+    );
+
+    // 5. Linked Manual Transfer Orders
+    const ordersCount = Array.isArray(p.transferOrders) ? p.transferOrders.length : 0;
+    const transfersCard = createDetailSectionCard(
+      "سجل طلبات التحويل المرتبطة",
+      ordersCount > 0
+        ? `${ordersCount} طلب • معتمد: ${formatNumber(p.approvedTransfersSar)} ر.س (${formatNumber(p.approvedTransfersGems)} جوهرة)`
+        : "لا توجد طلبات",
+      p.pendingTransfersCount > 0 ? "warn" : ordersCount > 0 ? "ok" : "muted"
+    );
+
+    if (p.transferOrdersError) {
+      const errBox = document.createElement("div");
+      errBox.className = "alert-box alert-error";
+      errBox.textContent = p.transferOrdersError;
+      transfersCard.appendChild(errBox);
+    } else if (ordersCount === 0) {
+      const empty = document.createElement("div");
+      empty.className = "detail-empty-note";
+      empty.textContent = "لا توجد طلبات تحويل مرتبطة بهذا اللاعب.";
+      transfersCard.appendChild(empty);
+    } else {
+      const wrap = document.createElement("div");
+      wrap.className = "detail-table-wrap";
+      const table = document.createElement("table");
+      table.className = "detail-table";
+
+      const thead = document.createElement("thead");
+      const hRow = document.createElement("tr");
+      ["التاريخ", "الباقة", "المبلغ / المكافأة", "رقم المرجع", "الحالة", "الإيصال"].forEach((c) => {
+        const th = document.createElement("th");
+        th.textContent = c;
+        hRow.appendChild(th);
+      });
+      thead.appendChild(hRow);
+
+      const tbody = document.createElement("tbody");
+      p.transferOrders.forEach((ord) => {
+        const tr = document.createElement("tr");
+
+        const tdDate = document.createElement("td");
+        tdDate.className = "tabular-nums";
+        tdDate.textContent = formatDateTime(ord.createdAt);
+
+        const tdPkg = document.createElement("td");
+        tdPkg.textContent = ord.packageTitle || ord.packageId;
+
+        const tdAmt = document.createElement("td");
+        tdAmt.className = "tabular-nums";
+        tdAmt.textContent = ord.hasCargoShips
+          ? `${ord.amountSar} ${ord.currency} • ${formatNumber(ord.givesGems)} جوهرة + سفن`
+          : `${ord.amountSar} ${ord.currency} • ${formatNumber(ord.givesGems)} جوهرة`;
+
+        const tdRef = document.createElement("td");
+        tdRef.className = "mono-input";
+        tdRef.dir = "ltr";
+        tdRef.textContent = ord.referenceNumber || "—";
+
+        const tdStatus = document.createElement("td");
+        const statusText =
+          ord.status === "pending"
+            ? "قيد المراجعة"
+            : ord.status === "approved"
+              ? "معتمد"
+              : "مرفوض";
+        const statusVariant =
+          ord.status === "pending" ? "warn" : ord.status === "approved" ? "ok" : "danger";
+        tdStatus.appendChild(createBadge(statusText, statusVariant));
+
+        const tdReceipt = document.createElement("td");
+        const safeUrl = sanitizeHttpUrl(ord.receiptSignedUrl || ord.receiptUrl);
+        if (safeUrl) {
+          const viewBtn = document.createElement("button");
+          viewBtn.type = "button";
+          viewBtn.className = "btn btn-ghost btn-sm";
+          viewBtn.textContent = "عرض";
+          viewBtn.addEventListener("click", () => {
+            openReceiptLightbox(safeUrl, `إيصال التحويل — ${ord.referenceNumber || ord.id}`);
+          });
+          tdReceipt.appendChild(viewBtn);
+        } else {
+          tdReceipt.textContent = "—";
+        }
+
+        tr.append(tdDate, tdPkg, tdAmt, tdRef, tdStatus, tdReceipt);
+        tbody.appendChild(tr);
+      });
+
+      table.append(thead, tbody);
+      wrap.appendChild(table);
+      transfersCard.appendChild(wrap);
+    }
+
+    fragment.appendChild(transfersCard);
+    els.playerDetailContainer.appendChild(fragment);
+  }
+
+  async function fetchPlayers() {
+    if (!state.adminToken) return;
+    state.playersLoading = true;
+    renderPlayersList();
+
+    try {
+      const params = new URLSearchParams();
+      if (state.playersQuery.trim()) {
+        params.set("q", state.playersQuery.trim());
+      }
+      params.set("sort", state.playersSort);
+      params.set("limit", "50");
+
+      const data = await apiFetch(`/api/admin/players?${params.toString()}`);
+      state.players = Array.isArray(data.players) ? data.players : [];
+      state.playersTotalMatched = Number(data.totalMatched || state.players.length);
+      state.playersScannedCount = Number(data.scannedCount || state.players.length);
+      state.playersTruncatedScan = Boolean(data.truncatedScan);
+      state.playersLoadedOnce = true;
+      state.playersLoading = false;
+
+      renderPlayersList();
+      if (!state.selectedPlayerId && state.players.length > 0 && state.playersQuery.trim()) {
+        fetchPlayerDetail(state.players[0].id);
+      } else {
+        renderPlayerDetail();
+      }
+    } catch (err) {
+      state.playersLoading = false;
+      renderPlayersList();
+      showToast(err.message || "تعذر البحث في قائمة اللاعبين.", "error");
+    }
+  }
+
+  async function fetchPlayerDetail(playerId) {
+    if (!state.adminToken || !playerId) return;
+    state.selectedPlayerId = String(playerId);
+    state.playerDetailLoading = true;
+    state.playerDetailError = "";
+    renderPlayersList();
+    renderPlayerDetail();
+
+    try {
+      const data = await apiFetch(`/api/admin/players/${encodeURIComponent(state.selectedPlayerId)}`);
+      state.selectedPlayerDetail = data.player || null;
+      state.playerDetailLoading = false;
+      renderPlayerDetail();
+    } catch (err) {
+      state.selectedPlayerDetail = null;
+      state.playerDetailLoading = false;
+      state.playerDetailError = err.message || "تعذر تحميل ملف اللاعب من الخادم.";
+      renderPlayerDetail();
+    }
+  }
+
+  function openPlayerProfile(playerId) {
+    if (!playerId) return;
+    switchTab("players");
+    fetchPlayerDetail(playerId);
+  }
+
   async function handleLoginSubmit(event) {
     event.preventDefault();
     clearAuthError();
@@ -993,9 +1838,43 @@
       unlockAudioContext();
       els.manualRefreshBtn.disabled = true;
       els.manualRefreshBtn.textContent = "جاري التحديث...";
-      await fetchOrders({ silent: false, isPoll: true });
+      if (state.activeTab === "players") {
+        await fetchPlayers();
+        if (state.selectedPlayerId) {
+          await fetchPlayerDetail(state.selectedPlayerId);
+        }
+      } else {
+        await fetchOrders({ silent: false, isPoll: true });
+      }
       els.manualRefreshBtn.disabled = false;
       els.manualRefreshBtn.textContent = "تحديث الآن";
+    });
+
+    if (els.playerSearchForm) {
+      els.playerSearchForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        state.playersQuery = (els.playerSearchInput.value || "").trim();
+        fetchPlayers();
+      });
+    }
+
+    if (els.playerClearBtn) {
+      els.playerClearBtn.addEventListener("click", () => {
+        els.playerSearchInput.value = "";
+        state.playersQuery = "";
+        state.selectedPlayerId = "";
+        state.selectedPlayerDetail = null;
+        state.playerDetailError = "";
+        fetchPlayers();
+      });
+    }
+
+    els.playerSortButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.playersSort = btn.dataset.sort || "gold";
+        syncPlayerSortButtons();
+        fetchPlayers();
+      });
     });
 
     const toggleSound = () => {
