@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 interface TopBarHudProps {
   gold: number;
@@ -22,6 +22,7 @@ interface TopBarHudProps {
   onOpenWarLog: () => void;
   onClickShipSlot: (shipId?: string) => void;
   onClickOfflineBanner: () => void;
+  onRefreshPage?: () => void;
 }
 
 export const TopBarHud: React.FC<TopBarHudProps> = ({
@@ -41,7 +42,21 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
   onOpenWarLog,
   onClickShipSlot,
   onClickOfflineBanner,
+  onRefreshPage,
 }) => {
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleRefreshPage = () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    window.setTimeout(() => {
+      if (onRefreshPage) {
+        onRefreshPage();
+      } else {
+        window.location.reload();
+      }
+    }, 60);
+  };
   const formattedGold = gold.toLocaleString('en-US');
   const formattedGems = gems.toLocaleString('en-US');
   const formattedFish = fishCount.toLocaleString('en-US');
@@ -455,71 +470,130 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
         )}
       </div>
 
-      {/* Floating Right-Side Alerts Tile ("التنبيهات") */}
-      <button
-        type="button"
-        onClick={onOpenWarLog}
-        title="سجل التنبيهات والمعارك والغارات 💀"
-        aria-label="التنبيهات"
+      {/* Floating Right-Side Action Stack ("التنبيهات" + "تحديث الصفحة") */}
+      <div
         style={{
           position: 'absolute',
           top: '101.5%',
           right: '0.6%',
           width: '9.8%',
-          aspectRatio: '120 / 125',
-          padding: 0,
-          border: 'none',
-          borderRadius: '4px',
-          overflow: 'hidden',
-          background: '#1c1814',
-          boxShadow: '0 8px 22px rgba(0, 0, 0, 0.8)',
-          cursor: 'pointer',
-          pointerEvents: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '8px',
+          pointerEvents: 'none',
           zIndex: 16,
         }}
       >
-        <img
-          src="/assets/alerts_tile.png"
-          alt="التنبيهات"
-          width={120}
-          height={125}
-          loading="eager"
-          decoding="async"
-          draggable={false}
+        {/* Alerts Tile ("التنبيهات") */}
+        <button
+          type="button"
+          onClick={onOpenWarLog}
+          title="سجل التنبيهات والمعارك والغارات 💀"
+          aria-label="التنبيهات"
           style={{
+            position: 'relative',
             width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            display: 'block',
-            pointerEvents: 'none',
+            aspectRatio: '120 / 125',
+            padding: 0,
+            border: 'none',
+            borderRadius: '4px',
+            overflow: 'hidden',
+            background: '#1c1814',
+            boxShadow: '0 8px 22px rgba(0, 0, 0, 0.8)',
+            cursor: 'pointer',
+            pointerEvents: 'auto',
           }}
-        />
-        {unavengedAlertsCount > 0 && (
-          <span
+        >
+          <img
+            src="/assets/alerts_tile.png"
+            alt="التنبيهات"
+            width={120}
+            height={125}
+            loading="eager"
+            decoding="async"
+            draggable={false}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              display: 'block',
+              pointerEvents: 'none',
+            }}
+          />
+          {unavengedAlertsCount > 0 && (
+            <span
+              style={{
+                position: 'absolute',
+                top: '4px',
+                left: '4px',
+                background: 'linear-gradient(135deg, #ef4444 0%, #b91c1c 100%)',
+                color: '#fff',
+                fontSize: '11px',
+                fontWeight: '900',
+                padding: '2px 7px',
+                borderRadius: '9999px',
+                border: '1.5px solid #fecaca',
+                boxShadow: '0 0 10px #ef4444',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '3px',
+                animation: 'pulse 1.2s infinite',
+                zIndex: 2,
+              }}
+            >
+              <span>💥</span>
+              <span>{unavengedAlertsCount}</span>
+            </span>
+          )}
+        </button>
+
+        {/* Refresh Page Button ("تحديث الصفحة" - circular icon only) */}
+        <button
+          type="button"
+          onClick={handleRefreshPage}
+          disabled={isRefreshing}
+          title="تحديث الصفحة"
+          aria-label="تحديث الصفحة"
+          className="transition-transform duration-200 hover:scale-105 active:scale-95"
+          style={{
+            position: 'relative',
+            width: '86%',
+            aspectRatio: '1 / 1',
+            padding: 0,
+            border: '3.5px solid #f59e0b',
+            borderRadius: '50%',
+            overflow: 'hidden',
+            background: '#052b7e',
+            boxShadow:
+              'inset 0 0 0 2px rgba(254, 240, 138, 0.9), 0 0 0 1.5px #451a03, 0 8px 20px rgba(0, 0, 0, 0.85), 0 0 14px rgba(56, 189, 248, 0.35)',
+            cursor: isRefreshing ? 'wait' : 'pointer',
+            pointerEvents: 'auto',
+            opacity: isRefreshing ? 0.78 : 1,
+            transform: isRefreshing ? 'rotate(180deg) scale(0.95)' : undefined,
+          }}
+        >
+          <img
+            src="/assets/aistudio/IMG-20261220-WA0030_625f1b1f.jpg"
+            alt="تحديث الصفحة"
+            width={179}
+            height={238}
+            loading="eager"
+            decoding="async"
+            draggable={false}
             style={{
               position: 'absolute',
-              top: '4px',
-              left: '4px',
-              background: 'linear-gradient(135deg, #ef4444 0%, #b91c1c 100%)',
-              color: '#fff',
-              fontSize: '11px',
-              fontWeight: '900',
-              padding: '2px 7px',
-              borderRadius: '9999px',
-              border: '1.5px solid #fecaca',
-              boxShadow: '0 0 10px #ef4444',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '3px',
-              animation: 'pulse 1.2s infinite',
-              zIndex: 2,
+              width: '198.89%',
+              height: '264.44%',
+              maxWidth: 'none',
+              left: '-52.22%',
+              top: '-58.33%',
+              display: 'block',
+              pointerEvents: 'none',
             }}
-          >
-            <span>💥</span>
-            <span>{unavengedAlertsCount}</span>
-          </span>
-        )}
-      </button>
+          />
+        </button>
+      </div>
 
       {/* Offline Status Warning Badge (when disconnected) */}
       {!isOnline && (
