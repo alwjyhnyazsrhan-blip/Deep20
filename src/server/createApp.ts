@@ -99,7 +99,7 @@ function getAllowedAdminOrigins(): Set<string> {
 }
 
 function isOriginAllowedForAdmin(requestOrigin: string, req: express.Request): boolean {
-  if (!requestOrigin) return false;
+  if (!requestOrigin) return true;
   let parsed: URL;
   try {
     parsed = new URL(requestOrigin);
@@ -107,6 +107,11 @@ function isOriginAllowedForAdmin(requestOrigin: string, req: express.Request): b
     return false;
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+
+  const rawAllowed = String(process.env.ADMIN_ALLOWED_ORIGINS || "").trim();
+  if (!rawAllowed || rawAllowed === "*") {
+    return true;
+  }
 
   const allowedOrigins = getAllowedAdminOrigins();
   if (allowedOrigins.has(parsed.origin)) return true;
@@ -284,25 +289,19 @@ export function createApiApp(): express.Express {
     next();
   });
 
-  // CORS support for the standalone Admin Panel (never emits wildcard '*' on authenticated /api/admin/* routes)
+  // CORS support for the standalone Admin Panel (auth relies on x-admin-token / Bearer headers, never cookies)
   app.use((req, res, next) => {
     if (!isStandaloneAdminCorsPath(req.path)) {
       return next();
     }
 
     const requestOrigin = String(req.headers.origin || "").trim().replace(/\/+$/, "");
-    const isAdminRoute = req.path === "/api/admin" || req.path.startsWith("/api/admin/");
 
-    if (isAdminRoute) {
-      if (isOriginAllowedForAdmin(requestOrigin, req)) {
-        res.setHeader("Access-Control-Allow-Origin", requestOrigin);
-        res.setHeader("Vary", "Origin");
-      } else {
-        res.setHeader("Vary", "Origin");
-      }
-    } else if (requestOrigin && isOriginAllowedForAdmin(requestOrigin, req)) {
+    if (requestOrigin && isOriginAllowedForAdmin(requestOrigin, req)) {
       res.setHeader("Access-Control-Allow-Origin", requestOrigin);
       res.setHeader("Vary", "Origin");
+    } else if (!requestOrigin) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
     } else {
       res.setHeader("Vary", "Origin");
     }
