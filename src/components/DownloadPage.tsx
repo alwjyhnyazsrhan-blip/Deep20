@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, Share, X } from 'lucide-react';
+import { ChevronDown, Download, X } from 'lucide-react';
 import heroSceneImg from '../assets/images/landing_hero_scene_1797870644180.jpg';
 import oceanMidImg from '../assets/images/landing_ocean_mid_1797870649553.jpg';
 import footerTreasureImg from '../assets/images/landing_footer_treasure_1797870644873.jpg';
@@ -157,7 +157,6 @@ const NOTCHED_CLIP_INNER =
 
 export const DownloadPage: React.FC = () => {
   const { isInstallable, isInstalled, platform, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [activeFaqIndex, setActiveFaqIndex] = useState<number | null>(null);
   const [statusNotice, setStatusNotice] = useState('');
   const noticeTimerRef = useRef<number | null>(null);
@@ -229,6 +228,17 @@ export const DownloadPage: React.FC = () => {
       return;
     }
     showTransientNotice('جاري تجهيز مثبّت Windows (.exe) الرسمي للتحميل المباشر.');
+  };
+
+  const handleIOSAction = async () => {
+    if (isInstallable) {
+      const outcome = await install();
+      if (outcome === 'accepted') {
+        showTransientNotice('تم تثبيت التطبيق بنجاح!');
+      }
+      return;
+    }
+    showTransientNotice('تثبيت نسخة الآيفون متاح مباشرة عبر الشاشة الرئيسية.');
   };
 
   const activeFaq = activeFaqIndex !== null ? FAQ_ITEMS[activeFaqIndex] : null;
@@ -718,7 +728,7 @@ export const DownloadPage: React.FC = () => {
                   <div className="flex w-full flex-col" style={{ marginTop: 'clamp(10px, 1.4vh, 24px)' }}>
                     <button
                       type="button"
-                      onClick={() => setShowIOSGuide(true)}
+                      onClick={handleIOSAction}
                       className="flex w-full items-center justify-center gap-2 rounded-full border-[2px] border-[#93c5fd]/85 px-4 font-black text-white whitespace-nowrap transition duration-150 hover:brightness-110 active:scale-[0.97] cursor-pointer"
                       style={{
                         paddingTop: 'clamp(7px, 0.85vh, 12px)',
@@ -979,85 +989,6 @@ export const DownloadPage: React.FC = () => {
         </div>
       )}
 
-      {/* ==================== iOS GUIDE MODAL (iPhone & iPad only) ==================== */}
-      {showIOSGuide && (
-        <div
-          dir="rtl"
-          onClick={() => setShowIOSGuide(false)}
-          className="fixed inset-0 z-[100090] flex items-center justify-center bg-black/82 p-6 backdrop-blur-xs"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[620px] p-[4px] shadow-2xl"
-            style={{
-              clipPath: NOTCHED_CLIP,
-              background: 'linear-gradient(180deg, #fef08a 0%, #d97706 52%, #fef08a 100%)',
-            }}
-          >
-            <div
-              className="relative bg-gradient-to-b from-[#0d2240] via-[#08172b] to-[#030b17] p-8 text-white"
-              style={{ clipPath: NOTCHED_CLIP_INNER }}
-            >
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                aria-label="إغلاق"
-                className="absolute left-5 top-5 flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white hover:bg-white/20 cursor-pointer"
-              >
-                <X size={24} />
-              </button>
-
-              <h3 className="m-0 mb-4 text-[28px] font-black text-[#fde047]">
-                تثبيت «ملوك الأعماق» على آيفون وآيباد
-              </h3>
-
-              <ol className="m-0 list-none space-y-3.5 rounded-xl border border-sky-500/35 bg-[#051224] p-5 text-[21px] leading-relaxed text-slate-100">
-                <li className="flex items-start gap-3">
-                  <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-400 text-[17px] font-black text-[#041428]">
-                    1
-                  </span>
-                  <span>
-                    افتح هذه الصفحة في متصفح <strong>Safari</strong>.
-                  </span>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-400 text-[17px] font-black text-[#041428]">
-                    2
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span>
-                      اضغط على زر <strong>مشاركة</strong>
-                    </span>
-                    <span className="inline-flex items-center justify-center rounded-md border border-sky-400/60 bg-sky-500/20 px-2 py-0.5 text-sky-200">
-                      <Share size={18} />
-                    </span>
-                    <span>أسفل المتصفح.</span>
-                  </span>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-400 text-[17px] font-black text-[#041428]">
-                    3
-                  </span>
-                  <span>
-                    اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong> ثم اضغط <strong>«إضافة»</strong>.
-                  </span>
-                </li>
-              </ol>
-
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full rounded-full border-2 border-[#93c5fd]/75 py-3 text-[20px] font-black text-white hover:brightness-110 cursor-pointer"
-                style={{
-                  background: 'linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%)',
-                }}
-              >
-                حسناً، فهمت
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
