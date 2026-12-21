@@ -29,40 +29,18 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Sync version & target URL into electron/
-        shell: pwsh
+      - name: Sync version, target URL, and verify icon assets in electron/
         env:
           INPUT_URL: ${{ github.event.inputs.app_url }}
           VAR_URL: ${{ vars.APP_URL }}
-        run: |
-          $rootPkg = Get-Content -Raw -Path "package.json" | ConvertFrom-Json
-          $version = if ($rootPkg.version) { $rootPkg.version } else { "1.0.0" }
-
-          $electronPkgPath = "electron/package.json"
-          $electronPkg = Get-Content -Raw -Path $electronPkgPath | ConvertFrom-Json
-          $electronPkg.version = $version
-          $electronPkg | ConvertTo-Json -Depth 10 | Set-Content -Path $electronPkgPath -Encoding UTF8
-
-          $rawUrl = if ($env:INPUT_URL) { $env:INPUT_URL } elseif ($env:VAR_URL) { $env:VAR_URL } else { "https://kingsofthedeep.vercel.app" }
-          $rawUrl = $rawUrl.Trim().TrimEnd('/')
-          if (-not $rawUrl.StartsWith("https://")) {
-            throw "APP_URL must start with https://"
-          }
-
-          $cfg = @{ appUrl = $rawUrl } | ConvertTo-Json -Depth 3
-          $cfg | Set-Content -Path "electron/app-config.json" -Encoding UTF8
-
-          if (Test-Path "public/icon-512.png") {
-            New-Item -ItemType Directory -Force -Path "electron/build" | Out-Null
-            Copy-Item -Force "public/icon-512.png" "electron/build/icon.png"
-          }
-
-          Write-Host "Configured Electron build v$version -> $rawUrl"
+        run: node .github/scripts/prepare-electron.mjs
 
       - name: Install isolated Electron dependencies
-        run: npm --prefix electron install
+        working-directory: electron
+        run: npm install --no-audit --no-fund
 
       - name: Build Windows NSIS installer (.exe)
+        working-directory: electron
         shell: pwsh
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -72,7 +50,7 @@ jobs:
             $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
             Write-Host "No CSC_LINK secret configured; building unsigned Windows installer."
           }
-          & ".\electron\node_modules\.bin\electron-builder.cmd" --win nsis --x64 --config electron-builder.yml --publish never
+          & ".\node_modules\.bin\electron-builder.cmd" --win nsis --x64 --config ..\electron-builder.yml --publish never
 
       - name: List built installer
         shell: pwsh

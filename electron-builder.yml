@@ -1,11 +1,11 @@
 appId: com.kingsofthedeep.app
 productName: Kings of the Deep
 copyright: Copyright © 2026 Kings of the Deep
+npmRebuild: false
 
 directories:
-  app: electron
-  buildResources: electron/build
-  output: release/windows
+  buildResources: build
+  output: ../release/windows
 
 files:
   - main.cjs
@@ -14,6 +14,7 @@ files:
   - app-config.json
   - package.json
   - build/icon.png
+  - build/icon.ico
 
 asar: true
 
@@ -22,9 +23,9 @@ win:
     - target: nsis
       arch:
         - x64
-  icon: electron/build/icon.ico
+  icon: build/icon.ico
   artifactName: Kings-of-the-Deep-Setup-${version}.${ext}
-  publisherName: Kings of the Deep
+  verifyUpdateCodeSignature: false
 
 nsis:
   oneClick: false
@@ -35,6 +36,6 @@ nsis:
   shortcutName: ملوك الأعماق
   uninstallDisplayName: ملوك الأعماق
   deleteAppDataOnUninstall: false
-  installerIcon: electron/build/icon.ico
-  uninstallerIcon: electron/build/icon.ico
-  installerHeaderIcon: electron/build/icon.ico
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
