@@ -43,40 +43,70 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
-
-      - name: Configure Android SDK paths and accept all licenses
+      - name: Configure preinstalled Android SDK and accept licenses
         shell: bash
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ] && [ -d "/usr/local/lib/android/sdk" ]; then
+            SDK_DIR="/usr/local/lib/android/sdk"
+          fi
           if [ ! -d "$SDK_DIR" ]; then
             echo "Android SDK directory not found at $SDK_DIR" >&2
             exit 1
           fi
+
           echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
-          echo "${SDK_DIR}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "${SDK_DIR}/platform-tools" >> "$GITHUB_PATH"
 
-          SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager || true)"
+          # Locate sdkmanager under cmdline-tools without relying on deprecated `tools` package
+          SDKMANAGER=""
+          if [ -x "${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "${SDK_DIR}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
           fi
           if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager executable not found!" >&2
-            exit 1
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           fi
 
-          # Avoid SIGPIPE (exit 141) from `yes` terminating the step under `set -o pipefail`
-          set +o pipefail
-          yes | "$SDKMANAGER" --sdk_root="${SDK_DIR}" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="${SDK_DIR}" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-          yes | "$SDKMANAGER" --sdk_root="${SDK_DIR}" --licenses >/dev/null || true
-          ls -la "${SDK_DIR}/licenses"
+          echo "Using SDK_DIR=${SDK_DIR}"
+          echo "Using SDKMANAGER=${SDKMANAGER:-none}"
+          echo "Preinstalled platforms:"
+          ls -1 "${SDK_DIR}/platforms" 2>/dev/null || true
+          echo "Preinstalled build-tools:"
+          ls -1 "${SDK_DIR}/build-tools" 2>/dev/null || true
+
+          if [ -n "$SDKMANAGER" ]; then
+            # Avoid SIGPIPE (exit 141) from `yes` terminating the step under `set -o pipefail`
+            set +o pipefail
+            yes | "$SDKMANAGER" --sdk_root="${SDK_DIR}" --licenses >/dev/null 2>&1 || true
+
+            MISSING_PKGS=""
+            if [ ! -d "${SDK_DIR}/platform-tools" ]; then
+              MISSING_PKGS="${MISSING_PKGS} platform-tools"
+            fi
+            if [ ! -d "${SDK_DIR}/platforms/android-35" ]; then
+              MISSING_PKGS="${MISSING_PKGS} platforms;android-35"
+            fi
+            if [ ! -d "${SDK_DIR}/build-tools/35.0.0" ]; then
+              MISSING_PKGS="${MISSING_PKGS} build-tools;35.0.0"
+            fi
+
+            if [ -n "$MISSING_PKGS" ]; then
+              echo "Installing missing Android SDK packages:${MISSING_PKGS}"
+              # shellcheck disable=SC2086
+              "$SDKMANAGER" --sdk_root="${SDK_DIR}" ${MISSING_PKGS}
+              yes | "$SDKMANAGER" --sdk_root="${SDK_DIR}" --licenses >/dev/null 2>&1 || true
+            else
+              echo "All required Android SDK packages (platform-tools, android-35, build-tools 35.0.0) are already preinstalled."
+            fi
+          fi
+
+          ls -la "${SDK_DIR}/licenses" 2>/dev/null || true
 
       - name: Install ImageMagick for crisp launcher icons
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick
@@ -122,15 +152,20 @@ jobs:
           printf 'sdk.dir=%s\n' "$SDK_DIR" > android/local.properties
 
           # Ensure Gradle's compileSdkVersion platform package is installed & licensed
-          SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager || true)"
-          fi
           COMPILE_SDK="$(grep -Eo 'compileSdkVersion[[:space:]]*=[[:space:]]*[0-9]+' android/variables.gradle 2>/dev/null | grep -Eo '[0-9]+' | head -n 1 || true)"
-          if [ -n "$COMPILE_SDK" ] && [ -n "$SDKMANAGER" ]; then
-            set +o pipefail
-            yes | "$SDKMANAGER" --sdk_root="${SDK_DIR}" --licenses >/dev/null || true
-            "$SDKMANAGER" --sdk_root="${SDK_DIR}" "platforms;android-${COMPILE_SDK}" || true
+          if [ -n "$COMPILE_SDK" ] && [ ! -d "${SDK_DIR}/platforms/android-${COMPILE_SDK}" ]; then
+            SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKMANAGER" ]; then
+              SDKMANAGER="$(find "${SDK_DIR}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+            fi
+            if [ -z "$SDKMANAGER" ]; then
+              SDKMANAGER="$(command -v sdkmanager || true)"
+            fi
+            if [ -n "$SDKMANAGER" ]; then
+              set +o pipefail
+              yes | "$SDKMANAGER" --sdk_root="${SDK_DIR}" --licenses >/dev/null 2>&1 || true
+              "$SDKMANAGER" --sdk_root="${SDK_DIR}" "platforms;android-${COMPILE_SDK}" || true
+            fi
           fi
 
       - name: Decode optional Android release keystore
