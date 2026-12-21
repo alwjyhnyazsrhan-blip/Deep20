@@ -1,0 +1,17 @@
+{
+  "name": "king-of-deep-desktop",
+  "productName": "Kings of the Deep",
+  "version": "1.0.0",
+  "description": "تطبيق سطح المكتب الرسمي للعبة ملوك الأعماق",
+  "author": "Kings of the Deep",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64 --config ../electron-builder.yml"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  }
+}
