@@ -146,7 +146,6 @@ import RealisticBurnEffect from './components/RealisticBurnEffect';
 import HarborInfernoOverlay from './components/HarborInfernoOverlay';
 import HarborLoadingScreen from './components/HarborLoadingScreen';
 import { TribeMonsterHarborBattle } from './components/TribeMonsterHarborBattle';
-import PWAInstallButton from './components/PWAInstallButton';
 import tribeMonsterIconImg from './assets/images/tribe_monster_icon_1796481600139.jpg';
 
 import { auth } from './firebase';
@@ -14577,6 +14576,32 @@ export default function App() {
       handleLoginSuccess(name, selectedAvatar, 'سيرفر الأسطورة 1', 'صياد البحار');
     };
 
+    const renderDownloadLink = () => (
+      <div
+        dir="rtl"
+        className="fixed bottom-4 left-1/2 z-[100040] -translate-x-1/2"
+      >
+        <a
+          href="/download"
+          onClick={(e) => {
+            e.preventDefault();
+            window.history.pushState({}, '', '/download');
+            window.dispatchEvent(new Event('kod-navigate'));
+          }}
+          className="flex items-center gap-3 rounded-full border-[2.5px] border-[#facc15] bg-gradient-to-r from-[#071a33]/95 via-[#0c355c]/95 to-[#071a33]/95 px-6 py-3 text-[20px] font-black text-[#fef08a] no-underline shadow-[0_12px_32px_rgba(0,0,0,0.85),0_0_20px_rgba(56,189,248,0.35)] backdrop-blur-xs transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer whitespace-nowrap font-['Cairo',_sans-serif]"
+        >
+          <img
+            src="/icon-192.png"
+            alt=""
+            width={32}
+            height={32}
+            className="rounded-lg border border-[#facc15]/80"
+          />
+          <span>تحميل التطبيق (أندرويد • ويندوز • آيفون)</span>
+        </a>
+      </div>
+    );
+
     if (authScreen === 'login') {
       return (
         <>
@@ -14586,7 +14611,7 @@ export default function App() {
             onNavigateToRegister={() => setAuthScreen('register')}
             onNavigateToLanding={() => setAuthScreen('login')}
           />
-          <PWAInstallButton variant="floating" />
+          {renderDownloadLink()}
         </>
       );
     }
@@ -14600,7 +14625,7 @@ export default function App() {
             onNavigateToLogin={() => setAuthScreen('login')}
             onNavigateToLanding={() => setAuthScreen('login')}
           />
-          <PWAInstallButton variant="floating" />
+          {renderDownloadLink()}
         </>
       );
     }

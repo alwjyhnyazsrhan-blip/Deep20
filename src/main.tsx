@@ -1,7 +1,7 @@
-import React, { StrictMode, Component, ReactNode, ErrorInfo } from 'react';
+import React, { StrictMode, Component, ReactNode, ErrorInfo, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
-import AppDownloadGate from './components/AppDownloadGate.tsx';
+import DownloadPage from './components/DownloadPage.tsx';
 import './index.css';
 
 interface ErrorBoundaryProps {
@@ -107,6 +107,43 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 }
 
+function normalizePath(pathname: string): string {
+  const cleaned = String(pathname || '/').replace(/\/+$/, '');
+  return cleaned || '/';
+}
+
+const RootRouter: React.FC = () => {
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '/'
+  );
+
+  useEffect(() => {
+    const syncPath = () => {
+      setPathname(normalizePath(window.location.pathname));
+    };
+    window.addEventListener('popstate', syncPath);
+    window.addEventListener('kod-navigate', syncPath);
+    return () => {
+      window.removeEventListener('popstate', syncPath);
+      window.removeEventListener('kod-navigate', syncPath);
+    };
+  }, []);
+
+  const navigate = (to: string) => {
+    const nextPath = normalizePath(to);
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+  };
+
+  if (pathname === '/download') {
+    return <DownloadPage onPlayNow={() => navigate('/')} />;
+  }
+
+  return <App />;
+};
+
 if (typeof window !== 'undefined') {
   window.addEventListener('unhandledrejection', (event) => {
     const msg = event.reason?.message || String(event.reason || '');
@@ -124,9 +161,7 @@ if (rootElement) {
   createRoot(rootElement).render(
     <StrictMode>
       <ErrorBoundary>
-        <AppDownloadGate>
-          <App />
-        </AppDownloadGate>
+        <RootRouter />
       </ErrorBoundary>
     </StrictMode>
   );

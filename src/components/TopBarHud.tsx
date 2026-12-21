@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Download } from 'lucide-react';
+import { isInstalledAppContext } from '../hooks/usePWAInstall';
 
 interface TopBarHudProps {
   gold: number;
@@ -592,6 +594,45 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
             }}
           />
         </button>
+
+        {/* Compact Download Page Shortcut (shown in browser only, hidden in installed app) */}
+        {!isInstalledAppContext() && (
+          <a
+            href="/download"
+            onClick={(e) => {
+              e.preventDefault();
+              window.history.pushState({}, '', '/download');
+              window.dispatchEvent(new Event('kod-navigate'));
+            }}
+            title="تحميل التطبيق (أندرويد • ويندوز • آيفون)"
+            aria-label="تحميل التطبيق"
+            className="transition-transform duration-150 hover:scale-105 active:scale-95"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              width: '100%',
+              padding: '7px 4px',
+              borderRadius: '12px',
+              border: '2px solid #facc15',
+              background: 'linear-gradient(180deg, #0c4a6e 0%, #07203a 100%)',
+              color: '#fef08a',
+              textDecoration: 'none',
+              fontFamily: '"Cairo", sans-serif',
+              fontSize: '12px',
+              fontWeight: 900,
+              lineHeight: 1.15,
+              textAlign: 'center',
+              boxShadow: '0 6px 14px rgba(0,0,0,0.8)',
+              pointerEvents: 'auto',
+            }}
+          >
+            <Download size={18} strokeWidth={2.7} color="#fde047" />
+            <span>التطبيق</span>
+          </a>
+        )}
       </div>
 
       {/* Offline Status Warning Badge (when disconnected) */}
