@@ -112,8 +112,15 @@ if (fs.existsSync(buildGradlePath)) {
     );
   }
 
+  if (!gradle.includes('androidx.webkit:webkit')) {
+    gradle = gradle.replace(
+      /dependencies\s*\{/,
+      `dependencies {\n    implementation "androidx.webkit:webkit:1.12.1"`
+    );
+  }
+
   fs.writeFileSync(buildGradlePath, gradle, 'utf8');
-  console.log(`[patch-android] Updated build.gradle (v${versionName} / code ${versionCode})`);
+  console.log(`[patch-android] Updated build.gradle (v${versionName} / code ${versionCode} + androidx.webkit:webkit:1.12.1)`);
 }
 
 // 5. Find and patch MainActivity.java to flag native app context before page scripts run
