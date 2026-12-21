@@ -776,7 +776,6 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                         className="w-full py-1.5 px-2 rounded-lg flex items-center justify-between gap-1.5 border border-sky-400/30"
                         style={{
                           background: 'rgba(2, 6, 23, 0.75)',
-                          backdropFilter: 'blur(4px)',
                         }}
                       >
                         <div className="flex items-center gap-1">
@@ -1382,7 +1381,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
       {/* ------------------ SELL ALL CONFIRMATION MODAL ------------------ */}
       {showConfirmSellAll && (
-        <div className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[150] bg-black/80 flex items-center justify-center p-4">
           <div className="bg-slate-900 border-3 border-amber-400/90 rounded-3xl p-6 sm:p-7 max-w-md w-[95%] text-center shadow-2xl font-['Cairo',_sans-serif] animate-in zoom-in-95" dir="rtl">
             <div className="w-18 h-18 mx-auto bg-amber-500/20 border-2 border-amber-400 rounded-full flex items-center justify-center text-4xl mb-3 shadow-inner">
               💰
@@ -1505,7 +1504,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
       {/* ------------------ UPGRADE CONFIRMATION MODAL ------------------ */}
       {showConfirmUpgrade && !fishStorageUpgrade && !building.isMaxLevel && (
-        <div className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[150] bg-black/80 flex items-center justify-center p-4">
           <div className="bg-slate-900 border-3 border-amber-400 rounded-3xl p-6 sm:p-8 max-w-md w-[95%] text-center shadow-2xl font-['Cairo',_sans-serif]" dir="rtl">
             <h4 className="text-amber-300 font-black text-2xl sm:text-3xl mb-3">ترقية بيت السمك</h4>
             <p className="text-slate-200 text-base sm:text-lg mb-4 font-bold leading-relaxed">
@@ -1539,7 +1538,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
       {/* ------------------ ENLARGED & CLEAR FULL MARKET PRICE BOARD MODAL ------------------ */}
       {showMarketBoard && (
         <div
-          className="fixed inset-0 z-[155] bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-[155] bg-black/90 flex items-center justify-center p-2 sm:p-4"
           onClick={() => setShowMarketBoard(false)}
         >
           <div

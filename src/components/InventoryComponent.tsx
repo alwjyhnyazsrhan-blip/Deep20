@@ -438,7 +438,6 @@ export default function InventoryComponent({
           alignItems: 'center',
           justifyContent: 'space-between',
           boxShadow: '0 4px 20px rgba(0,0,0,0.6)',
-          backdropFilter: 'blur(6px)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -501,7 +500,6 @@ export default function InventoryComponent({
           gap: '12px',
           overflowX: 'auto',
           justifyContent: 'space-around',
-          backdropFilter: 'blur(8px)',
         }}
       >
         <button
@@ -961,7 +959,6 @@ export default function InventoryComponent({
                         fontWeight: '900',
                         padding: '5px 12px',
                         boxShadow: '0 3px 10px rgba(0,0,0,0.7)',
-                        backdropFilter: 'blur(4px)',
                       }}
                     >
                       {costType === 'gold' ? `🪙 ${unitPrice.toLocaleString()}` : `💎 ${unitPrice}`}
@@ -977,7 +974,6 @@ export default function InventoryComponent({
                     left: 0,
                     right: 0,
                     background: 'linear-gradient(to top, rgba(6, 10, 22, 0.99) 0%, rgba(6, 10, 22, 0.96) 85%, rgba(6, 10, 22, 0.6) 96%, rgba(6, 10, 22, 0) 100%)',
-                    backdropFilter: 'blur(10px)',
                     padding: '14px 16px 12px 16px',
                     borderTop: '1.5px solid rgba(250, 204, 21, 0.35)',
                     display: 'flex',
@@ -2206,7 +2202,6 @@ export default function InventoryComponent({
             inset: 0,
             zIndex: 350,
             background: 'rgba(0,0,0,0.85)',
-            backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

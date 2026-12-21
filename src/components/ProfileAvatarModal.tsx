@@ -140,7 +140,6 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
         inset: 0,
         zIndex: 100020,
         backgroundColor: 'rgba(2, 8, 18, 0.86)',
-        backdropFilter: 'blur(6px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

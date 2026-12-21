@@ -994,7 +994,6 @@ export default function RegisterScreen({
             justifyContent: 'center',
             padding: '24px',
             background: 'rgba(2, 6, 15, 0.85)',
-            backdropFilter: 'blur(8px)',
           }}
         >
           <div

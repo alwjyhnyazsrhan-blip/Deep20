@@ -82,6 +82,7 @@ import { MediumRocketExplosion } from './components/MediumRocketExplosion';
 import { SmallRocketExplosion } from './components/SmallRocketExplosion';
 import { FlyingNavalMissile, AdBombStrike } from './components/NavalRocketEffects';
 import { AtomicBombExplosion } from './components/AtomicBombExplosion';
+import { LiveCountdown } from './components/LiveCountdown';
 import { 
   playLargeRocketIncomingSound, 
   playLargeRocketExplosionSound,
@@ -4880,6 +4881,7 @@ export default function App() {
   const shipMenuRef = useRef<HTMLDivElement>(null);
   const [timerNow, setTimerNow] = useState<number>(() => Date.now());
   const lastTimerNowUpdateRef = useRef<number>(0);
+  const lastAutoSaveTimeRef = useRef<number>(0);
   const syncTimerNow = useCallback((now: number, force = false) => {
     if (!force && typeof document !== 'undefined' && document.hidden) return;
     if (force || now - lastTimerNowUpdateRef.current >= 950) {
@@ -5298,6 +5300,7 @@ export default function App() {
   // --- Random Dynamic Weather Loop ---
   useEffect(() => {
     const interval = setInterval(() => {
+      if (document.hidden) return;
       const rand = Math.random();
       let nextWeather: 'clear' | 'rain' | 'fog' | 'storm' = 'clear';
       if (rand < 0.45) {
@@ -5327,10 +5330,12 @@ export default function App() {
 
     let lightningTimeout: any;
     const triggerLightning = () => {
-      setLightningActive(true);
-      setTimeout(() => {
-        setLightningActive(false);
-      }, 450);
+      if (!document.hidden) {
+        setLightningActive(true);
+        setTimeout(() => {
+          setLightningActive(false);
+        }, 450);
+      }
 
       const nextDelay = 8000 + Math.random() * 14000;
       lightningTimeout = setTimeout(triggerLightning, nextDelay);
@@ -5373,6 +5378,7 @@ export default function App() {
   // --- Automatic Tide Cycle ---
   useEffect(() => {
     const interval = setInterval(() => {
+      if (document.hidden) return;
       const phases: ('low' | 'incoming' | 'high' | 'outgoing')[] = ['low', 'incoming', 'high', 'outgoing'];
       const nextIndex = (phases.indexOf(tide) + 1) % phases.length;
       changeTide(phases[nextIndex]);
@@ -7048,9 +7054,13 @@ export default function App() {
       }
     };
 
+    const elapsedSinceLastSave = Date.now() - (lastAutoSaveTimeRef.current || 0);
+    const delayMs = elapsedSinceLastSave < 5000 ? Math.max(2000, 5000 - elapsedSinceLastSave) : 2000;
+
     saveTimeoutRef.current = setTimeout(() => {
+      lastAutoSaveTimeRef.current = Date.now();
       saveData();
-    }, 400);
+    }, delayMs);
 
     return () => {
       if (saveTimeoutRef.current) {
@@ -11385,7 +11395,9 @@ export default function App() {
 
     const checkAndTickCrew = () => {
       const now = Date.now();
-      syncTimerNow(now);
+      if (activeTab === 'inventory' || activeTab === 'shop' || crewModal || shipDetailsModalShipId) {
+        syncTimerNow(now);
+      }
 
       const currentExps = crewExpirationsRef.current;
       const currentShips = shipsRef.current;
@@ -11458,7 +11470,6 @@ export default function App() {
       const activeUpgrade = shipTowerUpgradeRef.current;
       if (!activeUpgrade) return;
       const now = Date.now();
-      syncTimerNow(now);
 
       if (now < activeUpgrade.endTime || completingTowerUpgradeRef.current) return;
       completingTowerUpgradeRef.current = true;
@@ -11546,7 +11557,6 @@ export default function App() {
       const activeUpgrade = fishStorageUpgradeRef.current;
       if (!activeUpgrade) return;
       const now = Date.now();
-      syncTimerNow(now);
 
       if (now < activeUpgrade.endTime || completingFishUpgradeRef.current) return;
       completingFishUpgradeRef.current = true;
@@ -14400,7 +14410,7 @@ export default function App() {
         <div
           role="alert"
           aria-live="polite"
-          className={`pointer-events-auto relative max-w-md sm:max-w-lg w-auto min-w-[280px] rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-xl ${toastConfig.bg} border-2 ${toastConfig.border} flex items-center justify-between gap-3 shadow-2xl transition-all duration-200`}
+          className={`pointer-events-auto relative max-w-md sm:max-w-lg w-auto min-w-[280px] rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 ${toastConfig.bg} border-2 ${toastConfig.border} flex items-center justify-between gap-3 shadow-2xl transition-all duration-200`}
         >
           {/* Accent top highlight */}
           <div className={`absolute top-0 left-4 right-4 h-0.5 rounded-full ${toastConfig.accentBar} opacity-90`} />
@@ -14442,7 +14452,6 @@ export default function App() {
           position: 'fixed',
           inset: 0,
           backgroundColor: 'rgba(5, 5, 8, 0.96)',
-          backdropFilter: 'blur(12px)',
           zIndex: 999999,
           display: 'flex',
           alignItems: 'center',
@@ -15631,8 +15640,8 @@ export default function App() {
         }
 
         @keyframes pulseMedallion {
-          0% { box-shadow: 0 0 10px #0284c7, inset 0 0 8px rgba(56, 189, 248, 0.5); }
-          100% { box-shadow: 0 0 20px #38bdf8, inset 0 0 16px rgba(56, 189, 248, 0.9); }
+          0% { opacity: 0.82; transform: scale(0.985); }
+          100% { opacity: 1; transform: scale(1.015); }
         }
 
         .nav-item.active .plaque-btn {
@@ -15718,8 +15727,6 @@ export default function App() {
             left: var(--overlay-left);
             width: var(--overlay-width);
             background: rgba(15, 12, 9, 0.95);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
             border: var(--overlay-border);
             border-radius: var(--overlay-radius);
             z-index: 20;
@@ -15995,7 +16002,9 @@ export default function App() {
                       textAlign: 'center',
                       direction: 'ltr'
                     }}>
-                      🔨 م.{fishStorageUpgrade.targetLevel} ({formatFishingCountdown(Math.max(0, fishStorageUpgrade.endTime - timerNow))})
+                      🔨 م.{fishStorageUpgrade.targetLevel} (
+                      <LiveCountdown targetTimeMs={fishStorageUpgrade.endTime} formatter={formatFishingCountdown} />
+                      )
                     </div>
                   )}
                 </div>
@@ -16102,7 +16111,9 @@ export default function App() {
                       textAlign: 'center',
                       direction: 'ltr'
                     }}>
-                      🔨 م.{shipTowerUpgrade.targetLevel} ({formatFishingCountdown(Math.max(0, shipTowerUpgrade.endTime - timerNow))})
+                      🔨 م.{shipTowerUpgrade.targetLevel} (
+                      <LiveCountdown targetTimeMs={shipTowerUpgrade.endTime} formatter={formatFishingCountdown} />
+                      )
                     </div>
                   )}
                 </div>
@@ -16235,9 +16246,11 @@ export default function App() {
                             >
                               <span>🏴‍☠️</span>
                               <span>تسرق</span>
-                              <span className="bg-black/45 px-1.5 py-0.5 rounded text-amber-200 font-mono">
-                                {formatFishingCountdown(Math.max(0, (ship.stealEndTime || 0) - timerNow))}
-                              </span>
+                              <LiveCountdown
+                                targetTimeMs={ship.stealEndTime || 0}
+                                formatter={formatFishingCountdown}
+                                className="bg-black/45 px-1.5 py-0.5 rounded text-amber-200 font-mono"
+                              />
                               <span className="bg-rose-700/90 px-1.5 py-0.5 rounded text-[10px] text-white border border-rose-300/60">
                                 إيقاف / استمرار
                               </span>
@@ -18897,7 +18910,6 @@ export default function App() {
           position: 'fixed',
           inset: 0,
           background: 'rgba(0, 0, 0, 0.8)',
-          backdropFilter: 'blur(10px)',
           zIndex: 9999,
           display: 'flex',
           alignItems: 'center',
@@ -19899,33 +19911,27 @@ export default function App() {
               }
               @keyframes fall-down {
                 0% {
-                  top: -140px;
-                  transform: translateX(-50%) scale(0.65) rotate(4deg);
-                  filter: brightness(1);
+                  transform: translate3d(-50%, -140px, 0) scale(0.65) rotate(4deg);
                   opacity: 0;
                 }
                 10% {
                   opacity: 1;
                 }
                 58% {
-                  top: 48%;
-                  transform: translateX(-50%) scale(0.95) rotate(0deg);
-                  filter: brightness(1.2) drop-shadow(0 0 16px rgba(255, 152, 0, 0.85));
+                  transform: translate3d(-50%, 48vh, 0) scale(0.95) rotate(0deg);
+                  opacity: 1;
                 }
                 64% {
-                  top: 52%;
-                  transform: translateX(-50%) scale(1.0) rotate(0deg);
-                  filter: brightness(1.35) drop-shadow(0 0 20px #38bdf8);
+                  transform: translate3d(-50%, 52vh, 0) scale(1.0) rotate(0deg);
+                  opacity: 1;
                 }
                 82% {
-                  top: 59%;
-                  transform: translateX(-50%) scale(0.9) rotate(0deg);
-                  filter: hue-rotate(170deg) brightness(0.7) contrast(1.2) drop-shadow(0 0 25px #0284c7);
+                  transform: translate3d(-50%, 59vh, 0) scale(0.9) rotate(0deg);
+                  opacity: 0.88;
                 }
                 100% {
-                  top: 65%;
-                  transform: translateX(-50%) scale(1.05) rotate(0deg);
-                  filter: hue-rotate(170deg) brightness(2.4) drop-shadow(0 0 45px #ffffff);
+                  transform: translate3d(-50%, 65vh, 0) scale(1.05) rotate(0deg);
+                  opacity: 0.95;
                 }
               }
               @keyframes water-landing-splash {
@@ -19987,12 +19993,10 @@ export default function App() {
                 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
               }
               @keyframes camera-flash-and-grade {
-                0% { filter: contrast(1) brightness(1) saturate(1); }
-                1% { filter: contrast(3.5) brightness(4.0) saturate(0) invert(0.1); }
-                8% { filter: contrast(2.5) brightness(2.5) saturate(0.5) hue-rotate(-15deg); }
-                25% { filter: contrast(1.8) brightness(1.6) saturate(2.2) hue-rotate(-5deg); }
-                50% { filter: contrast(1.4) brightness(1.2) saturate(1.6); }
-                100% { filter: contrast(1) brightness(1) saturate(1); }
+                0% { opacity: 1; }
+                1% { opacity: 0.92; }
+                12% { opacity: 0.97; }
+                100% { opacity: 1; }
               }
               @keyframes nuclear-flash {
                 0% { opacity: 0; background: #ffffff; }
@@ -20004,90 +20008,68 @@ export default function App() {
               }
               @keyframes shockwave-expand-realistic {
                 0% {
-                  width: 10px;
-                  height: 10px;
+                  transform: translate(-50%, -50%) scale(0.08);
                   opacity: 1;
-                  border-width: 32px;
-                  filter: blur(1px) brightness(3);
                 }
                 15% {
-                  opacity: 0.95;
-                  border-width: 20px;
-                  filter: blur(3px) brightness(2.2);
+                  opacity: 0.92;
                 }
                 60% {
-                  opacity: 0.6;
-                  border-width: 6px;
-                  filter: blur(8px) brightness(1.2);
+                  opacity: 0.55;
                 }
                 100% {
-                  width: 1700px;
-                  height: 1700px;
+                  transform: translate(-50%, -50%) scale(4.5);
                   opacity: 0;
-                  border-width: 0.5px;
-                  filter: blur(25px) brightness(0.5);
                 }
               }
               @keyframes mushroom-cap-billow {
                 0% {
-                  transform: translate(-50%, -50%) scale(0.08);
+                  transform: translate3d(-50%, -50%, 0) scale(0.08);
                   opacity: 0;
-                  filter: blur(2px) brightness(3) contrast(1.5);
                 }
                 6% {
                   opacity: 1;
-                  filter: blur(0px) brightness(2.2) contrast(1.2);
                 }
                 35% {
-                  transform: translate(-50%, -72%) scale(1.2);
+                  transform: translate3d(-50%, -72%, 0) scale(1.2);
                   opacity: 0.98;
-                  filter: brightness(1.4) contrast(1.1);
                 }
                 70% {
-                  transform: translate(-50%, -85%) scale(1.6) rotate(3deg);
+                  transform: translate3d(-50%, -85%, 0) scale(1.6) rotate(3deg);
                   opacity: 0.85;
-                  filter: brightness(0.85) contrast(0.9) grayscale(0.2);
                 }
                 100% {
-                  transform: translate(-50%, -95%) scale(2.0) rotate(6deg);
+                  transform: translate3d(-50%, -95%, 0) scale(2.0) rotate(6deg);
                   opacity: 0;
-                  filter: blur(40px) brightness(0.2) grayscale(0.8);
                 }
               }
               @keyframes stem-rise-volumetric {
                 0% {
-                  height: 0px;
-                  transform: translateX(-50%) scaleX(0.1);
+                  transform: translate3d(-50%, 0, 0) scale(0.1, 0.05);
                   opacity: 0;
-                  filter: brightness(3);
                 }
                 10% {
-                  height: 40px;
-                  transform: translateX(-50%) scaleX(0.6);
+                  transform: translate3d(-50%, 0, 0) scale(0.6, 0.25);
                   opacity: 1;
                 }
                 40% {
-                  height: 250px;
-                  transform: translateX(-50%) scaleX(1.3);
+                  transform: translate3d(-50%, 0, 0) scale(1.3, 0.85);
                   opacity: 0.95;
-                  filter: brightness(1.5);
                 }
                 100% {
-                  height: 310px;
-                  transform: translateX(-50%) scaleX(1.8);
+                  transform: translate3d(-50%, 0, 0) scale(1.8, 1.05);
                   opacity: 0;
-                  filter: blur(25px) brightness(0.1);
                 }
               }
               @keyframes central-fire-core {
-                0% { transform: scale(0.5) rotate(0deg); opacity: 1; filter: brightness(3); }
-                50% { transform: scale(1.15) rotate(180deg); opacity: 0.95; filter: brightness(2) contrast(1.4); }
-                100% { transform: scale(1.3) rotate(360deg); opacity: 0; filter: blur(20px) brightness(0.2); }
+                0% { transform: scale(0.5) rotate(0deg); opacity: 1; }
+                50% { transform: scale(1.15) rotate(180deg); opacity: 0.9; }
+                100% { transform: scale(1.3) rotate(360deg); opacity: 0; }
               }
               @keyframes base-dust-ring {
-                0% { transform: translate(-50%, -10%) scale(0.1); opacity: 0; filter: blur(3px); }
+                0% { transform: translate3d(-50%, -10%, 0) scale(0.1); opacity: 0; }
                 15% { opacity: 0.9; }
-                100% { transform: translate(-50%, -30%) scale(2.4); opacity: 0; filter: blur(35px); }
+                100% { transform: translate3d(-50%, -30%, 0) scale(2.4); opacity: 0; }
               }
               @keyframes float-xp {
                 0% { transform: translate(-50%, 40px) scale(0.7); opacity: 0; }
@@ -23000,8 +22982,6 @@ export default function App() {
               position: 'fixed',
               inset: 0,
               backgroundColor: 'rgba(0,0,0,0.88)',
-              backdropFilter: 'blur(8px)',
-              WebkitBackdropFilter: 'blur(8px)',
               zIndex: 10600,
               display: 'flex',
               alignItems: 'center',
@@ -23907,7 +23887,7 @@ export default function App() {
 
         return (
           <div
-            className="fixed inset-0 z-[145] flex items-center justify-center bg-black/75 backdrop-blur-sm p-5 overflow-y-auto"
+            className="fixed inset-0 z-[145] flex items-center justify-center bg-black/75 p-5 overflow-y-auto"
             dir="rtl"
             onClick={() => setExpectedFishModalShipId(null)}
           >
@@ -24479,7 +24459,7 @@ export default function App() {
 
         return (
           <div
-            className="fixed inset-0 z-[135] flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
+            className="fixed inset-0 z-[135] flex items-center justify-center bg-black/55] p-4"
             onClick={(e) => {
               e.stopPropagation();
               setMenu(prev => ({ ...prev, visible: false }));
@@ -24624,7 +24604,7 @@ export default function App() {
 
         return (
           <div
-            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto"
+            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/75 p-4 sm:p-6 overflow-y-auto"
             dir="rtl"
             onClick={(e) => {
               if (e.target === e.currentTarget) setShipDetailsModalShipId(null);
@@ -25729,8 +25709,6 @@ export default function App() {
               inset: 0,
               zIndex: 100020,
               background: 'rgba(0, 0, 0, 0.8)',
-              backdropFilter: 'blur(4px)',
-              WebkitBackdropFilter: 'blur(4px)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -25872,8 +25850,6 @@ export default function App() {
             inset: 0,
             zIndex: 100025,
             background: 'rgba(0, 0, 0, 0.72)',
-            backdropFilter: 'blur(3px)',
-            WebkitBackdropFilter: 'blur(3px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -25951,8 +25927,6 @@ export default function App() {
                 inset: 0,
                 zIndex: 10050,
                 background: 'rgba(2, 10, 24, 0.72)',
-                backdropFilter: 'blur(4px)',
-                WebkitBackdropFilter: 'blur(4px)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -26149,8 +26123,6 @@ export default function App() {
             inset: 0,
             zIndex: 10060,
             background: 'rgba(2, 10, 24, 0.78)',
-            backdropFilter: 'blur(4px)',
-            WebkitBackdropFilter: 'blur(4px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

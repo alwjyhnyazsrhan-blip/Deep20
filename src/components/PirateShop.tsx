@@ -980,8 +980,6 @@ export default function PirateShop({
           zIndex: 20,
           width: '100%',
           background: 'linear-gradient(180deg, rgba(3, 10, 24, 0.97) 0%, rgba(6, 16, 34, 0.94) 100%)',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
           borderBottom: '1.5px solid rgba(212, 175, 55, 0.45)',
           boxShadow: '0 4px 16px rgba(0,0,0,0.65)',
           display: 'flex',
@@ -1217,8 +1215,6 @@ export default function PirateShop({
           whiteSpace: 'nowrap',
           justifyContent: 'flex-start',
           alignItems: 'center',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
           flexShrink: 0,
         }}
       >
@@ -1299,8 +1295,6 @@ export default function PirateShop({
                 border: '1.5px solid rgba(56, 189, 248, 0.5)',
                 borderRadius: '16px',
                 padding: '14px 22px',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
                 boxShadow: '0 8px 30px rgba(0,0,0,0.8), 0 0 20px rgba(56, 189, 248, 0.3)',
                 maxWidth: '380px',
               }}
@@ -1367,8 +1361,6 @@ export default function PirateShop({
             <div
               style={{
                 background: 'linear-gradient(135deg, rgba(24, 14, 52, 0.94) 0%, rgba(44, 16, 68, 0.94) 55%, rgba(62, 28, 12, 0.94) 100%)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
                 border: '2.5px solid #eab308',
                 borderRadius: '22px',
                 padding: '22px 24px',
@@ -1443,8 +1435,6 @@ export default function PirateShop({
                   key={shipSpec.image}
                   style={{
                     background: 'linear-gradient(180deg, rgba(16, 12, 34, 0.94) 0%, rgba(8, 6, 20, 0.98) 100%)',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
                     border: `2.5px solid ${shipSpec.accentColor}`,
                     borderRadius: '22px',
                     padding: '18px 14px 20px',
@@ -1967,8 +1957,6 @@ export default function PirateShop({
                     key={item.id}
                     style={{
                       background: 'linear-gradient(to bottom, rgba(42, 15, 5, 0.92), rgba(20, 6, 2, 0.97))',
-                      backdropFilter: 'blur(8px)',
-                      WebkitBackdropFilter: 'blur(8px)',
                       border: '2px solid rgba(249, 115, 22, 0.78)',
                       borderRadius: '18px',
                       padding: '20px 20px',
@@ -2440,7 +2428,6 @@ export default function PirateShop({
                         fontWeight: '900',
                         padding: '6px 14px',
                         boxShadow: '0 2px 8px rgba(0,0,0,0.65)',
-                        backdropFilter: 'blur(4px)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '6px',
@@ -2505,7 +2492,6 @@ export default function PirateShop({
                       position: 'relative',
                       marginTop: 'auto',
                       background: 'linear-gradient(to top, rgba(6, 10, 22, 0.98) 0%, rgba(6, 10, 22, 0.95) 84%, rgba(6, 10, 22, 0.74) 100%)',
-                      backdropFilter: 'blur(8px)',
                       padding: '18px 18px 18px 18px',
                       borderTop: '2px solid rgba(250, 204, 21, 0.38)',
                       display: 'flex',
@@ -2773,8 +2759,6 @@ export default function PirateShop({
             <div
               style={{
                 background: 'linear-gradient(90deg, rgba(30, 27, 75, 0.9), rgba(49, 16, 63, 0.9))',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
                 border: '2px solid rgba(168, 85, 247, 0.75)',
                 borderRadius: '14px',
                 padding: '14px 20px',
@@ -2799,8 +2783,6 @@ export default function PirateShop({
                   key={item.key}
                   style={{
                     background: 'linear-gradient(to bottom, rgba(24, 9, 43, 0.88), rgba(12, 4, 23, 0.95))',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
                     border: '2px solid rgba(168, 85, 247, 0.7)',
                     borderRadius: '16px',
                     padding: '22px 16px',
@@ -2943,8 +2925,6 @@ export default function PirateShop({
                 <div
                   style={{
                     background: 'linear-gradient(90deg, rgba(124, 45, 18, 0.92), rgba(14, 116, 144, 0.92))',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
                     border: '2px solid rgba(251, 146, 60, 0.85)',
                     borderRadius: '14px',
                     padding: '14px 20px',
@@ -2965,8 +2945,6 @@ export default function PirateShop({
                     width: '100%',
                     margin: '0 auto',
                     background: 'linear-gradient(180deg, rgba(124, 45, 18, 0.28) 0%, rgba(12, 24, 42, 0.96) 58%, rgba(6, 12, 24, 0.99) 100%)',
-                    backdropFilter: 'blur(10px)',
-                    WebkitBackdropFilter: 'blur(10px)',
                     border: isFreezeActiveNow
                       ? '3px solid #38bdf8'
                       : '2.5px solid rgba(251, 146, 60, 0.85)',
@@ -3196,8 +3174,6 @@ export default function PirateShop({
             <div
               style={{
                 background: 'linear-gradient(90deg, rgba(6, 78, 59, 0.9), rgba(2, 44, 34, 0.9))',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
                 border: '2px solid rgba(16, 185, 129, 0.75)',
                 borderRadius: '14px',
                 padding: '14px 20px',
@@ -3982,8 +3958,6 @@ export default function PirateShop({
             position: 'fixed',
             inset: 0,
             background: 'rgba(2, 6, 18, 0.92)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
             zIndex: 300,
             display: 'flex',
             alignItems: 'center',

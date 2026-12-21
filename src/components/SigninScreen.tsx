@@ -1003,7 +1003,6 @@ export default function SigninScreen({
             justifyContent: 'center',
             padding: '24px',
             background: 'rgba(2, 6, 15, 0.88)',
-            backdropFilter: 'blur(8px)',
           }}
         >
           <div

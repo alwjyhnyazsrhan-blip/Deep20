@@ -320,6 +320,69 @@ const PIRATE_FORTRESS_HARBOR_LAYOUT: HarborThemeLayout = {
   },
 };
 
+const LONDON_HARBOR_LAYOUT: HarborThemeLayout = {
+  fishHouse: { left: '8%', top: '36%' },
+  shipTowerOwn: { left: '75%', top: '27%' },
+  shipTowerVisited: { left: '75%', top: '22%' },
+  woodenSign: { left: '27.8%', top: '39.5%' },
+  docks: {
+    s1: { l: '29%', t: '32%' },
+    s2: { l: '32%', t: '44%' },
+    s3: { l: '29%', t: '56%' },
+    s4: { l: '36%', t: '67%' },
+    s5: { l: '44%', t: '76%' },
+  },
+  fishSpots: {
+    s1: { l: '57%', t: '40%' },
+    s2: { l: '60%', t: '50%' },
+    s3: { l: '56%', t: '60%' },
+    s4: { l: '61%', t: '69%' },
+    s5: { l: '58%', t: '77%' },
+  },
+};
+
+const GREEN_COAST_HARBOR_LAYOUT: HarborThemeLayout = {
+  fishHouse: { left: '8%', top: '36%' },
+  shipTowerOwn: { left: '75%', top: '27%' },
+  shipTowerVisited: { left: '75%', top: '22%' },
+  woodenSign: { left: '27.8%', top: '39.5%' },
+  docks: {
+    s1: { l: '36%', t: '43%' },
+    s2: { l: '29%', t: '52%' },
+    s3: { l: '33%', t: '61%' },
+    s4: { l: '37%', t: '70%' },
+    s5: { l: '45%', t: '77%' },
+  },
+  fishSpots: {
+    s1: { l: '59%', t: '41%' },
+    s2: { l: '62%', t: '50%' },
+    s3: { l: '57%', t: '59%' },
+    s4: { l: '62%', t: '68%' },
+    s5: { l: '60%', t: '76%' },
+  },
+};
+
+const AMALFI_HARBOR_LAYOUT: HarborThemeLayout = {
+  fishHouse: { left: '8%', top: '36%' },
+  shipTowerOwn: { left: '75%', top: '27%' },
+  shipTowerVisited: { left: '75%', top: '22%' },
+  woodenSign: { left: '27.8%', top: '39.5%' },
+  docks: {
+    s1: { l: '58%', t: '44%' },
+    s2: { l: '45%', t: '51.5%' },
+    s3: { l: '50%', t: '59%' },
+    s4: { l: '54%', t: '66.5%' },
+    s5: { l: '47%', t: '73%' },
+  },
+  fishSpots: {
+    s1: { l: '69%', t: '44%' },
+    s2: { l: '63%', t: '51.5%' },
+    s3: { l: '68%', t: '59%' },
+    s4: { l: '62%', t: '66%' },
+    s5: { l: '58%', t: '71%' },
+  },
+};
+
 export const getHarborThemeLayout = (
   bgTheme?: string,
   _portDestroyed?: boolean
@@ -329,6 +392,15 @@ export const getHarborThemeLayout = (
   }
   if (bgTheme === 'pirate_fortress') {
     return PIRATE_FORTRESS_HARBOR_LAYOUT;
+  }
+  if (bgTheme === 'london_day' || bgTheme === 'london_night') {
+    return LONDON_HARBOR_LAYOUT;
+  }
+  if (bgTheme === 'green_coast_day' || bgTheme === 'green_coast_night') {
+    return GREEN_COAST_HARBOR_LAYOUT;
+  }
+  if (bgTheme === 'amalfi_day' || bgTheme === 'amalfi_night') {
+    return AMALFI_HARBOR_LAYOUT;
   }
   return PIRATE_BAY_HARBOR_LAYOUT;
 };

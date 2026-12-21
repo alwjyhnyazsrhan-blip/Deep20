@@ -28,6 +28,7 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<Particle[]>([]);
   const animationRef = useRef<number | null>(null);
+  const logicalSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
 
   // Resize handler to keep canvas aligned with its parent
   useEffect(() => {
@@ -36,8 +37,14 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
       if (!canvas) return;
       const rect = canvas.parentElement?.getBoundingClientRect();
       if (rect && rect.width > 0 && rect.height > 0) {
-        canvas.width = rect.width;
-        canvas.height = rect.height;
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        logicalSizeRef.current = { w: rect.width, h: rect.height };
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
       }
     };
 
@@ -91,7 +98,8 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
       lastDrawTime = now;
 
       const particles = particlesRef.current;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const { w: lw, h: lh } = logicalSizeRef.current;
+      ctx.clearRect(0, 0, lw || canvas.width, lh || canvas.height);
 
       if (particles.length === 0) {
         stopLoop();
@@ -214,10 +222,12 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
   // Function to spawn particles at dynamic coordinates
   const spawnExplosion = (pctX: number, pctY: number, count = 30, type: string = 'explosion') => {
     const canvas = canvasRef.current;
-    if (!canvas || canvas.width === 0 || canvas.height === 0) return;
+    const lw = logicalSizeRef.current.w || canvas?.width || 0;
+    const lh = logicalSizeRef.current.h || canvas?.height || 0;
+    if (!canvas || lw === 0 || lh === 0) return;
 
-    const px = (pctX / 100) * canvas.width;
-    const py = (pctY / 100) * canvas.height;
+    const px = (pctX / 100) * lw;
+    const py = (pctY / 100) * lh;
 
     const particles = particlesRef.current;
 

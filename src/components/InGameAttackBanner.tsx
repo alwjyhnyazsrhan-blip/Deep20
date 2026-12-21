@@ -52,7 +52,7 @@ export const InGameAttackBanner: React.FC<InGameAttackBannerProps> = ({
       dir="rtl"
     >
       <div
-        className={`relative overflow-hidden rounded-2xl border-2 backdrop-blur-md shadow-2xl transition-all ${
+        className={`relative overflow-hidden rounded-2xl border-2 shadow-2xl transition-all ${
           isCriticalAttack
             ? 'bg-gradient-to-r from-red-950/95 via-neutral-900/95 to-red-950/95 border-red-500 shadow-[0_0_35px_rgba(239,68,68,0.5)]'
             : 'bg-gradient-to-r from-neutral-950/95 via-amber-950/80 to-neutral-950/95 border-amber-500/90 shadow-[0_0_30px_rgba(245,158,11,0.4)]'

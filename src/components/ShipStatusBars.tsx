@@ -81,7 +81,7 @@ const BoltBarIcon: React.FC = () => (
   </svg>
 );
 
-export const ShipStatusBars: React.FC<ShipStatusBarsProps> = ({
+export const ShipStatusBars: React.FC<ShipStatusBarsProps> = React.memo(({
   fishingPct,
   energyPct,
   isFishing,
@@ -306,4 +306,4 @@ export const ShipStatusBars: React.FC<ShipStatusBarsProps> = ({
       </div>
     </div>
   );
-};
+});

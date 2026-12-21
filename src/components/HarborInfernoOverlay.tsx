@@ -117,6 +117,27 @@ const PIRATE_BAY_HOTSPOTS: FireHotspot[] = [
   { nx: 0.22, ny: 0.78, scale: 0.85, waterReflectY: 0.84, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
 ];
 
+const LONDON_HOTSPOTS: FireHotspot[] = [
+  { nx: 0.28, ny: 0.27, scale: 1.08, waterReflectY: 0.32, waterReflectSpan: 0.20, waterReflectWidth: 0.24 },
+  { nx: 0.84, ny: 0.33, scale: 0.96, waterReflectY: 0.39, waterReflectSpan: 0.18, waterReflectWidth: 0.20 },
+  { nx: 0.15, ny: 0.45, scale: 0.94, waterReflectY: 0.51, waterReflectSpan: 0.14, waterReflectWidth: 0.16 },
+  { nx: 0.19, ny: 0.76, scale: 0.84, waterReflectY: 0.82, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
+];
+
+const GREEN_COAST_HOTSPOTS: FireHotspot[] = [
+  { nx: 0.38, ny: 0.31, scale: 0.96, waterReflectY: 0.46, waterReflectSpan: 0.16, waterReflectWidth: 0.20 },
+  { nx: 0.84, ny: 0.33, scale: 0.96, waterReflectY: 0.40, waterReflectSpan: 0.18, waterReflectWidth: 0.20 },
+  { nx: 0.15, ny: 0.45, scale: 0.94, waterReflectY: 0.51, waterReflectSpan: 0.14, waterReflectWidth: 0.16 },
+  { nx: 0.19, ny: 0.76, scale: 0.84, waterReflectY: 0.82, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
+];
+
+const AMALFI_HOTSPOTS: FireHotspot[] = [
+  { nx: 0.15, ny: 0.45, scale: 1.04, waterReflectY: 0.54, waterReflectSpan: 0.16, waterReflectWidth: 0.20 },
+  { nx: 0.65, ny: 0.44, scale: 1.00, waterReflectY: 0.53, waterReflectSpan: 0.20, waterReflectWidth: 0.22 },
+  { nx: 0.84, ny: 0.33, scale: 0.95, waterReflectY: 0.45, waterReflectSpan: 0.16, waterReflectWidth: 0.18 },
+  { nx: 0.26, ny: 0.76, scale: 0.84, waterReflectY: 0.80, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
+];
+
 /**
  * Photorealistic harbor-wide burning atmosphere:
  * - Back canvas (zIndex 6): real-time shimmering fire reflections on water, shoreline volumetric smoke plumes,
@@ -146,6 +167,12 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
         ? CLASSIC_HOTSPOTS
         : bgTheme === 'pirate_fortress'
         ? PIRATE_FORTRESS_HOTSPOTS
+        : bgTheme === 'london_day' || bgTheme === 'london_night'
+        ? LONDON_HOTSPOTS
+        : bgTheme === 'green_coast_day' || bgTheme === 'green_coast_night'
+        ? GREEN_COAST_HOTSPOTS
+        : bgTheme === 'amalfi_day' || bgTheme === 'amalfi_night'
+        ? AMALFI_HOTSPOTS
         : PIRATE_BAY_HOTSPOTS;
 
     // Work at a crisp but mobile-friendly logical resolution scaled to cover the harbor container
@@ -157,8 +184,9 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
       if (!parent) return;
       const rect = parent.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      // Keep internal resolution bounded for silky 60fps across mobile & desktop
-      const scale = Math.min(1, 780 / Math.max(rect.width, rect.height));
+      // Keep internal resolution bounded by DPR <= 1.5 and 780px max edge for cool mobile rendering
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const scale = Math.min(dpr, 780 / Math.max(rect.width, rect.height));
       W = Math.max(320, Math.round(rect.width * scale));
       H = Math.max(420, Math.round(rect.height * scale));
       backCanvas.width = W;

@@ -943,7 +943,7 @@ export const DownloadPage: React.FC = () => {
         <div
           dir="rtl"
           onClick={() => setActiveFaqIndex(null)}
-          className="fixed inset-0 z-[100090] flex items-center justify-center bg-black/82 p-6 backdrop-blur-xs"
+          className="fixed inset-0 z-[100090] flex items-center justify-center bg-black/82 p-6"
         >
           <div
             onClick={(e) => e.stopPropagation()}

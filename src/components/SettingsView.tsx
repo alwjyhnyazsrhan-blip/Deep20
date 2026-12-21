@@ -1005,7 +1005,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div
           dir="rtl"
           onClick={() => !passwordLoading && !resetLinkLoading && setActiveModal(null)}
-          className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/75 p-8 backdrop-blur-xs"
+          className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/75 p-8"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1124,7 +1124,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div
           dir="rtl"
           onClick={() => !logoutLoading && setActiveModal(null)}
-          className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/75 p-8 backdrop-blur-xs"
+          className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/75 p-8"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1166,7 +1166,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div
           dir="rtl"
           onClick={() => !deleteLoading && setActiveModal(null)}
-          className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/80 p-8 backdrop-blur-xs"
+          className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/80 p-8"
         >
           <div
             onClick={(e) => e.stopPropagation()}

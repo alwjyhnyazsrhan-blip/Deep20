@@ -128,7 +128,7 @@ export const InGameNotificationBanner: React.FC<InGameNotificationBannerProps> =
           animate={{ y: 0, opacity: 1, scale: 1 }}
           exit={{ y: -70, opacity: 0, scale: 0.92 }}
           transition={{ type: 'spring', stiffness: 450, damping: 28 }}
-          className={`pointer-events-auto relative w-full max-w-xl sm:max-w-2xl rounded-2xl sm:rounded-3xl p-4 sm:p-5 backdrop-blur-2xl ${theme.bg} ${theme.border} ${theme.shadow} overflow-hidden`}
+          className={`pointer-events-auto relative w-full max-w-xl sm:max-w-2xl rounded-2xl sm:rounded-3xl p-4 sm:p-5 ${theme.bg} ${theme.border} ${theme.shadow} overflow-hidden`}
         >
           {/* Subtle Ambient Background Pulse */}
           <div className={`absolute inset-0 ${theme.glowColor} pointer-events-none animate-pulse`} />
