@@ -90,9 +90,12 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
     // Width = 320, Height = 380 so smoke column has generous headroom above hull/roof
     const W = 320;
     const H = 380;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+    const dpr = isTouchDevice ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const prefersReducedMotion =
@@ -225,8 +228,18 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
     let frame = 0;
     let rafId = 0;
     let lastTime = performance.now();
+    const minFrameMs = isTouchDevice ? 62 : 42; // ~16fps mobile, ~24fps desktop
 
     const tick = (now: number) => {
+      if (document.hidden) {
+        lastTime = now;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      if (now - lastTime < minFrameMs) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min((now - lastTime) / 16.67, 2.5);
       lastTime = now;
       const t = now * 0.001 + numericSeed * 0.017;

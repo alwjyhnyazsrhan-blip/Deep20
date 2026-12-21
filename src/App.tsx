@@ -4879,6 +4879,14 @@ export default function App() {
   const [repairModalShip, setRepairModalShip] = useState<ShipState | null>(null);
   const shipMenuRef = useRef<HTMLDivElement>(null);
   const [timerNow, setTimerNow] = useState<number>(() => Date.now());
+  const lastTimerNowUpdateRef = useRef<number>(0);
+  const syncTimerNow = useCallback((now: number, force = false) => {
+    if (!force && typeof document !== 'undefined' && document.hidden) return;
+    if (force || now - lastTimerNowUpdateRef.current >= 950) {
+      lastTimerNowUpdateRef.current = now;
+      setTimerNow(now);
+    }
+  }, []);
   const notifiedReadyShipsRef = useRef<Set<string>>(new Set());
   const returningShipsRef = useRef<Set<string>>(new Set());
   const [rewardModal, setRewardModal] = useState(false);
@@ -5378,6 +5386,9 @@ export default function App() {
     !loadingFirebase &&
     harborSceneMounted &&
     !portDestroyed &&
+    !isPageHidden &&
+    !inspectedPlayer &&
+    activeTab === 'harbor' &&
     bgTheme === 'classic' &&
     !disableAnimatedBackground &&
     !powerSaver &&
@@ -10991,7 +11002,7 @@ export default function App() {
 
     const tick = () => {
       const now = Date.now();
-      setTimerNow(now);
+      syncTimerNow(now);
       for (const ship of shipsRef.current) {
         if (
           ship.exists &&
@@ -11031,7 +11042,7 @@ export default function App() {
 
     const tickSteals = () => {
       const now = Date.now();
-      setTimerNow(now);
+      syncTimerNow(now);
 
       const dueShips = shipsRef.current.filter(
         (ship) =>
@@ -11328,7 +11339,7 @@ export default function App() {
 
     const tickStealCooldown = () => {
       const now = Date.now();
-      setTimerNow(now);
+      syncTimerNow(now);
       let hasExpired = false;
       const nextMap: Record<string, number> = {};
       Object.entries(stealCooldownsRef.current).forEach(([k, until]) => {
@@ -11361,7 +11372,7 @@ export default function App() {
 
     const checkAndTickCrew = () => {
       const now = Date.now();
-      setTimerNow(now);
+      syncTimerNow(now);
 
       const currentExps = crewExpirationsRef.current;
       const currentShips = shipsRef.current;
@@ -11434,7 +11445,7 @@ export default function App() {
       const activeUpgrade = shipTowerUpgradeRef.current;
       if (!activeUpgrade) return;
       const now = Date.now();
-      setTimerNow(now);
+      syncTimerNow(now);
 
       if (now < activeUpgrade.endTime || completingTowerUpgradeRef.current) return;
       completingTowerUpgradeRef.current = true;
@@ -11522,7 +11533,7 @@ export default function App() {
       const activeUpgrade = fishStorageUpgradeRef.current;
       if (!activeUpgrade) return;
       const now = Date.now();
-      setTimerNow(now);
+      syncTimerNow(now);
 
       if (now < activeUpgrade.endTime || completingFishUpgradeRef.current) return;
       completingFishUpgradeRef.current = true;
@@ -14805,12 +14816,7 @@ export default function App() {
             z-index: 15;
             background-image: repeating-linear-gradient(110deg, rgba(14, 116, 144, 0.12) 0px, rgba(14, 116, 144, 0.12) 1.5px, transparent 1.5px, transparent 35px),
                               repeating-linear-gradient(110deg, rgba(255, 255, 255, 0.08) 0px, rgba(255, 255, 255, 0.08) 1px, transparent 1px, transparent 45px);
-            animation: rain-fall 0.6s linear infinite;
-        }
-
-        @keyframes rain-fall {
-            0% { background-position: 0px 0px; }
-            100% { background-position: 120px 800px; }
+            opacity: 0.7;
         }
 
         .rain-streak {
@@ -14849,7 +14855,6 @@ export default function App() {
             pointer-events: none;
             z-index: 15;
             background: rgba(224, 242, 254, 0.12);
-            mix-blend-mode: overlay;
             animation: fog-pulse 10s ease-in-out infinite alternate;
         }
 
@@ -15368,64 +15373,52 @@ export default function App() {
             0% {
                 opacity: 0.25;
                 transform: translate3d(-60px, 15px, 0) rotate(-4deg) scale(1.15) skewY(-2.5deg);
-                filter: blur(1.5px) brightness(0.65);
             }
             20% {
                 opacity: 0.95;
                 transform: translate3d(20px, -5px, 0) rotate(3deg) scale(1.15) skewY(1.5deg);
-                filter: blur(0px) brightness(1.05);
             }
             40% {
                 opacity: 0.35;
                 transform: translate3d(100px, 10px, 0) rotate(-3deg) scale(1.15) skewY(-1.5deg);
-                filter: blur(1.8px) brightness(0.55);
             }
             60% {
                 opacity: 0.95;
                 transform: translate3d(180px, -4px, 0) rotate(3deg) scale(1.15) skewY(1.8deg);
-                filter: blur(0px) brightness(1.05);
             }
             80% {
                 opacity: 0.3;
                 transform: translate3d(260px, 12px, 0) rotate(-4deg) scale(1.15) skewY(-2deg);
-                filter: blur(2px) brightness(0.5);
             }
             100% {
                 opacity: 0;
                 transform: translate3d(340px, 2px, 0) rotate(2deg) scale(1.15) skewY(1deg);
-                filter: blur(1px) brightness(0.7);
             }
         }
         @keyframes whale-swim-8s-follower {
             0% {
                 opacity: 0.2;
                 transform: translate3d(-80px, 20px, 0) rotate(-4deg) scale(0.85) skewY(-2.5deg);
-                filter: blur(1.8px) brightness(0.6);
             }
             20% {
                 opacity: 0.9;
                 transform: translate3d(0px, 0px, 0) rotate(3deg) scale(0.85) skewY(1.5deg);
-                filter: blur(0px) brightness(1.05);
             }
             40% {
                 opacity: 0.3;
                 transform: translate3d(80px, 15px, 0) rotate(-3deg) scale(0.85) skewY(-1.5deg);
-                filter: blur(2px) brightness(0.5);
             }
             60% {
                 opacity: 0.9;
                 transform: translate3d(160px, 1px, 0) rotate(3deg) scale(0.85) skewY(1.8deg);
-                filter: blur(0px) brightness(1.05);
             }
             80% {
                 opacity: 0.25;
                 transform: translate3d(240px, 17px, 0) rotate(-4deg) scale(0.85) skewY(-2deg);
-                filter: blur(2.2px) brightness(0.45);
             }
             100% {
                 opacity: 0;
                 transform: translate3d(320px, 7px, 0) rotate(2deg) scale(0.85) skewY(1deg);
-                filter: blur(1.2px) brightness(0.65);
             }
         }
 
@@ -15434,64 +15427,52 @@ export default function App() {
             0% {
                 opacity: 0.25;
                 transform: translate3d(-50px, 10px, 0) rotate(-3deg) scale(1.15) skewY(-1.8deg);
-                filter: blur(1.5px) brightness(0.65);
             }
             20% {
                 opacity: 0.9;
                 transform: translate3d(30px, -4px, 0) rotate(3deg) scale(1.15) skewY(1.5deg);
-                filter: blur(0px) brightness(1.05);
             }
             40% {
                 opacity: 0.35;
                 transform: translate3d(110px, 8px, 0) rotate(-4deg) scale(1.15) skewY(-2deg);
-                filter: blur(1.7px) brightness(0.55);
             }
             60% {
                 opacity: 0.95;
                 transform: translate3d(190px, -3px, 0) rotate(2deg) scale(1.15) skewY(1deg);
-                filter: blur(0px) brightness(1.05);
             }
             80% {
                 opacity: 0.3;
                 transform: translate3d(270px, 10px, 0) rotate(-3deg) scale(1.15) skewY(-1.5deg);
-                filter: blur(2px) brightness(0.5);
             }
             100% {
                 opacity: 0;
                 transform: translate3d(350px, 0px, 0) rotate(3deg) scale(1.15) skewY(1.5deg);
-                filter: blur(1.2px) brightness(0.7);
             }
         }
         @keyframes whale-swim-10s-follower {
             0% {
                 opacity: 0.2;
                 transform: translate3d(-75px, 15px, 0) rotate(-3deg) scale(0.9) skewY(-1.8deg);
-                filter: blur(1.8px) brightness(0.6);
             }
             20% {
                 opacity: 0.85;
                 transform: translate3d(5px, 0px, 0) rotate(3deg) scale(0.9) skewY(1.5deg);
-                filter: blur(0px) brightness(1.05);
             }
             40% {
                 opacity: 0.3;
                 transform: translate3d(85px, 13px, 0) rotate(-4deg) scale(0.9) skewY(-2deg);
-                filter: blur(2px) brightness(0.5);
             }
             60% {
                 opacity: 0.9;
                 transform: translate3d(165px, 1px, 0) rotate(2deg) scale(0.9) skewY(1deg);
-                filter: blur(0px) brightness(1.05);
             }
             80% {
                 opacity: 0.25;
                 transform: translate3d(245px, 15px, 0) rotate(-3deg) scale(0.9) skewY(-1.5deg);
-                filter: blur(2.2px) brightness(0.45);
             }
             100% {
                 opacity: 0;
                 transform: translate3d(325px, 4px, 0) rotate(3deg) scale(0.9) skewY(1.5deg);
-                filter: blur(1.4px) brightness(0.65);
             }
         }
 
@@ -15500,54 +15481,44 @@ export default function App() {
             0% {
                 opacity: 0.25;
                 transform: translate3d(-40px, 8px, 0) rotate(-2deg) scale(1.1) skewY(-1.5deg);
-                filter: blur(1.5px) brightness(0.6);
             }
             25% {
                 opacity: 0.95;
                 transform: translate3d(50px, -5px, 0) rotate(3deg) scale(1.1) skewY(1.8deg);
-                filter: blur(0px) brightness(1.05);
             }
             50% {
                 opacity: 0.35;
                 transform: translate3d(140px, 6px, 0) rotate(-3deg) scale(1.1) skewY(-2deg);
-                filter: blur(1.8px) brightness(0.55);
             }
             75% {
                 opacity: 0.9;
                 transform: translate3d(230px, -2px, 0) rotate(2deg) scale(1.1) skewY(1deg);
-                filter: blur(0px) brightness(1.05);
             }
             100% {
                 opacity: 0;
                 transform: translate3d(320px, 4px, 0) rotate(-2deg) scale(1.1) skewY(-1deg);
-                filter: blur(1.2px) brightness(0.7);
             }
         }
         @keyframes whale-swim-12s-follower {
             0% {
                 opacity: 0.2;
                 transform: translate3d(-65px, 12px, 0) rotate(-2deg) scale(0.85) skewY(-1.5deg);
-                filter: blur(1.8px) brightness(0.55);
             }
             25% {
                 opacity: 0.9;
                 transform: translate3d(25px, -1px, 0) rotate(3deg) scale(0.85) skewY(1.8deg);
-                filter: blur(0px) brightness(1.05);
             }
             50% {
                 opacity: 0.3;
                 transform: translate3d(115px, 10px, 0) rotate(-3deg) scale(0.85) skewY(-2deg);
-                filter: blur(2px) brightness(0.5);
             }
             75% {
                 opacity: 0.85;
                 transform: translate3d(205px, 2px, 0) rotate(2deg) scale(0.85) skewY(1deg);
-                filter: blur(0px) brightness(1.05);
             }
             100% {
                 opacity: 0;
                 transform: translate3d(295px, 8px, 0) rotate(-2deg) scale(0.85) skewY(-1deg);
-                filter: blur(1.4px) brightness(0.65);
             }
         }
 
@@ -20073,7 +20044,7 @@ export default function App() {
             }}
           >
             {/* Real animated water background video - served from local offline cache Blob URL */}
-            {!inspectedPlayer.portDestroyed && inspectedPlayer.bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
+            {!inspectedPlayer.portDestroyed && !isPageHidden && inspectedPlayer.bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
               <video
                 src={bgVideoSrc}
                 playsInline

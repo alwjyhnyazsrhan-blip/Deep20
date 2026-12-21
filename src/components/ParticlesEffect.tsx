@@ -52,7 +52,9 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
     };
   }, []);
 
-  // Main Animation Loop
+  const startLoopRef = useRef<() => void>(() => {});
+
+  // Main Animation Loop (demand-driven: 0% CPU/GPU when idle or hidden)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -61,11 +63,40 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
     if (!ctx) return;
 
     const sprites = getFireNoiseSprites();
+    let isRunning = false;
+    let lastDrawTime = 0;
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+    const minFrameMs = isTouchDevice ? 33 : 16; // ~30fps on mobile, 60fps on desktop
 
-    const render = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const stopLoop = () => {
+      if (animationRef.current !== null) {
+        cancelAnimationFrame(animationRef.current);
+        animationRef.current = null;
+      }
+      isRunning = false;
+    };
+
+    const render = (now: number) => {
+      if (document.hidden) {
+        stopLoop();
+        return;
+      }
+
+      if (lastDrawTime && now - lastDrawTime < minFrameMs) {
+        animationRef.current = requestAnimationFrame(render);
+        return;
+      }
+      lastDrawTime = now;
 
       const particles = particlesRef.current;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (particles.length === 0) {
+        stopLoop();
+        return;
+      }
 
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
@@ -131,7 +162,7 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
           const glowSz = p.size * 4.2;
           ctx.drawImage(sprites.emberGlow, p.x - glowSz * 0.5, p.y - glowSz * 0.5, glowSz, glowSz);
         } else if (p.type === 'gold') {
-          ctx.shadowBlur = 8;
+          ctx.shadowBlur = isTouchDevice ? 0 : 8;
           ctx.shadowColor = '#fbbf24';
           ctx.fillStyle = p.color;
           ctx.beginPath();
@@ -147,15 +178,36 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
         ctx.restore();
       }
 
+      if (particles.length === 0) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        stopLoop();
+        return;
+      }
+
       animationRef.current = requestAnimationFrame(render);
     };
 
-    animationRef.current = requestAnimationFrame(render);
+    const startLoop = () => {
+      if (isRunning || document.hidden || particlesRef.current.length === 0) return;
+      isRunning = true;
+      lastDrawTime = 0;
+      animationRef.current = requestAnimationFrame(render);
+    };
+
+    startLoopRef.current = startLoop;
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else if (particlesRef.current.length > 0) {
+        startLoop();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      if (animationRef.current !== null) {
-        cancelAnimationFrame(animationRef.current);
-      }
+      document.removeEventListener('visibilitychange', handleVisibility);
+      stopLoop();
     };
   }, []);
 
@@ -322,6 +374,10 @@ export default function ParticlesEffect({ portDestroyed: _portDestroyed }: Parti
           type: 'gold',
         });
       }
+    }
+
+    if (particles.length > 0) {
+      startLoopRef.current();
     }
   };
 

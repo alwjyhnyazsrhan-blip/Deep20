@@ -266,13 +266,16 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [unreadWhileHidden, setUnreadWhileHidden] = useState<boolean>(false);
 
-  // Update relative timestamps and countdown every second continuously
+  // Update relative timestamps and countdown every second only while visible
   useEffect(() => {
+    if (!visible && !isModalOpen) return;
     const timer = window.setInterval(() => {
-      setNowMs(Date.now());
+      if (!document.hidden) {
+        setNowMs(Date.now());
+      }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [visible, isModalOpen]);
 
   // Pulse indicator if a new bombing arrives while ticker is docked on the side edge
   useEffect(() => {

@@ -382,7 +382,21 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
       bCtx.restore();
     };
 
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+    const minFrameMs = lowGraphics || isTouchDevice ? 66 : 42; // ~15fps mobile/low, ~24fps desktop
+
     const tick = (now: number) => {
+      if (document.hidden) {
+        lastTime = now;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      if (now - lastTime < minFrameMs) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min((now - lastTime) / 16.67, 2.4);
       lastTime = now;
       const t = now * 0.001;

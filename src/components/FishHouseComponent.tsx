@@ -243,7 +243,9 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
   useEffect(() => {
     setTimerNow(Date.now());
     const interval = setInterval(() => {
-      setTimerNow(Date.now());
+      if (!document.hidden) {
+        setTimerNow(Date.now());
+      }
     }, 1000);
     return () => clearInterval(interval);
   }, []);
