@@ -77,8 +77,25 @@ if (fs.existsSync(manifestPath)) {
       '<application\n        android:usesCleartextTraffic="false"'
     );
   }
+  if (!manifest.includes('kingsofthedeep')) {
+    const deepLinkFilters = `
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kingsofthedeep" android:host="open" />
+            </intent-filter>
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${appHost}" />
+            </intent-filter>
+        </activity>`;
+    manifest = manifest.replace(/<\/activity>/, deepLinkFilters);
+  }
   fs.writeFileSync(manifestPath, manifest, 'utf8');
-  console.log('[patch-android] Updated AndroidManifest.xml');
+  console.log('[patch-android] Updated AndroidManifest.xml (HTTPS-only + deep link filters)');
 }
 
 // 4. Patch build.gradle with versionCode/versionName and optional env-gated release signing
