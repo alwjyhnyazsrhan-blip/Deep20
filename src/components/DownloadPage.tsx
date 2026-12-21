@@ -86,20 +86,13 @@ export const DownloadPage: React.FC = () => {
       <main className="relative z-10 mx-auto flex min-h-full w-full max-w-[980px] flex-col px-7 py-10">
         {/* ==================== HERO SECTION ==================== */}
         <header className="flex flex-col items-center text-center">
-          <div
-            className="mb-5 overflow-hidden rounded-[32px] border-[4px] border-[#facc15] bg-[#062044]"
-            style={{
-              width: '132px',
-              height: '132px',
-              boxShadow: '0 16px 42px rgba(0,0,0,0.75), 0 0 32px rgba(250,204,21,0.32)',
-            }}
-          >
+          <div className="mb-5 h-[132px] w-[132px] overflow-hidden rounded-2xl shadow-[0_14px_32px_rgba(0,0,0,0.55)]">
             <img
               src="/icon-512.png"
               alt="شعار لعبة ملوك الأعماق"
               width={132}
               height={132}
-              className="h-full w-full object-cover"
+              className="block h-full w-full object-cover"
             />
           </div>
 
