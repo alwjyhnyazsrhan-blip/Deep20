@@ -947,37 +947,37 @@ export const DownloadPage: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[620px] p-[4px] shadow-2xl"
+            className="relative w-full max-w-[780px] p-[4px] shadow-2xl"
             style={{
               clipPath: NOTCHED_CLIP,
               background: 'linear-gradient(180deg, #fef08a 0%, #d97706 52%, #fef08a 100%)',
             }}
           >
             <div
-              className="relative bg-gradient-to-b from-[#0d2240] via-[#08172b] to-[#030b17] p-7 text-white"
+              className="relative bg-gradient-to-b from-[#0d2240] via-[#08172b] to-[#030b17] p-8 text-white"
               style={{ clipPath: NOTCHED_CLIP_INNER }}
             >
               <button
                 type="button"
                 onClick={() => setActiveFaqIndex(null)}
                 aria-label="إغلاق"
-                className="absolute left-5 top-5 flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                className="absolute left-6 top-6 flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white hover:bg-white/20 cursor-pointer"
               >
-                <X size={22} />
+                <X size={28} />
               </button>
 
-              <h3 className="m-0 mb-4 pl-12 text-[24px] font-black leading-snug text-[#fde047]">
+              <h3 className="m-0 mb-5 pl-16 text-[34px] font-black leading-snug text-[#fde047]">
                 {activeFaq.q}
               </h3>
 
-              <p className="m-0 rounded-xl border border-sky-500/35 bg-[#051224] p-5 text-[20px] font-bold leading-relaxed text-sky-100">
+              <p className="m-0 rounded-xl border border-sky-500/35 bg-[#051224] p-7 text-[30px] font-bold leading-[1.75] text-sky-100">
                 {activeFaq.a}
               </p>
 
               <button
                 type="button"
                 onClick={() => setActiveFaqIndex(null)}
-                className="mt-5 w-full rounded-full border-2 border-[#d9f99d]/75 py-2.5 text-[20px] font-black text-white hover:brightness-110 cursor-pointer"
+                className="mt-6 w-full rounded-full border-2 border-[#d9f99d]/75 py-3.5 text-[26px] font-black text-white hover:brightness-110 cursor-pointer"
                 style={{
                   background: 'linear-gradient(180deg, #84cc16 0%, #166534 100%)',
                 }}
