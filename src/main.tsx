@@ -2,6 +2,7 @@ import React, { StrictMode, Component, ReactNode, ErrorInfo, useEffect, useState
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import DownloadPage from './components/DownloadPage.tsx';
+import { isInstalledAppContext } from './hooks/usePWAInstall.ts';
 import './index.css';
 
 interface ErrorBoundaryProps {
@@ -112,33 +113,41 @@ function normalizePath(pathname: string): string {
   return cleaned || '/';
 }
 
-const RootRouter: React.FC = () => {
+const RootGate: React.FC = () => {
   const [pathname, setPathname] = useState<string>(() =>
     typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '/'
   );
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => isInstalledAppContext());
 
   useEffect(() => {
-    const syncPath = () => {
-      setPathname(normalizePath(window.location.pathname));
-    };
+    const syncPath = () => setPathname(normalizePath(window.location.pathname));
+    const syncDisplayMode = () => setIsInstalled(isInstalledAppContext());
+
+    const mqlStandalone = window.matchMedia('(display-mode: standalone)');
+    const mqlFullscreen = window.matchMedia('(display-mode: fullscreen)');
+    const mqlMinimal = window.matchMedia('(display-mode: minimal-ui)');
+
     window.addEventListener('popstate', syncPath);
     window.addEventListener('kod-navigate', syncPath);
+    window.addEventListener('appinstalled', syncDisplayMode);
+    [mqlStandalone, mqlFullscreen, mqlMinimal].forEach((mql) => {
+      if (mql.addEventListener) mql.addEventListener('change', syncDisplayMode);
+    });
+
     return () => {
       window.removeEventListener('popstate', syncPath);
       window.removeEventListener('kod-navigate', syncPath);
+      window.removeEventListener('appinstalled', syncDisplayMode);
+      [mqlStandalone, mqlFullscreen, mqlMinimal].forEach((mql) => {
+        if (mql.removeEventListener) mql.removeEventListener('change', syncDisplayMode);
+      });
     };
   }, []);
 
-  const navigate = (to: string) => {
-    const nextPath = normalizePath(to);
-    if (window.location.pathname !== nextPath) {
-      window.history.pushState({}, '', nextPath);
-    }
-    setPathname(nextPath);
-  };
-
-  if (pathname === '/download') {
-    return <DownloadPage onPlayNow={() => navigate('/')} />;
+  // Only allow the game to open inside an installed app context (Android APK/TWA, Windows PC, iOS Home Screen).
+  // Any visit from a regular web browser strictly shows the 3-package download page.
+  if (!isInstalled || pathname === '/download') {
+    return <DownloadPage />;
   }
 
   return <App />;
@@ -161,7 +170,7 @@ if (rootElement) {
   createRoot(rootElement).render(
     <StrictMode>
       <ErrorBoundary>
-        <RootRouter />
+        <RootGate />
       </ErrorBoundary>
     </StrictMode>
   );

@@ -867,35 +867,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </section>
 
-          {/* ==================== GLOSSY METALLIC ACTION BUTTONS ==================== */}
+          {/* ==================== 3 GLOSSY METALLIC ACTION BUTTONS ==================== */}
           <div className="mx-auto mt-7 flex w-[82%] flex-col gap-4">
-            {/* Download App Page Button (/download) */}
-            <a
-              href="/download"
-              onClick={(e) => {
-                e.preventDefault();
-                window.history.pushState({}, '', '/download');
-                window.dispatchEvent(new Event('kod-navigate'));
-              }}
-              dir="rtl"
-              className="relative flex h-[90px] w-full items-center justify-center gap-4 overflow-hidden rounded-full border-[4px] border-[#F3C85A] px-7 text-[31px] font-black text-white no-underline transition-all hover:brightness-110 active:scale-[0.985] cursor-pointer"
-              style={{
-                background:
-                  'linear-gradient(180deg, #0ea5e9 0%, #0284c7 46%, #0369a1 52%, #0c4a6e 100%)',
-                boxShadow:
-                  '0 8px 20px rgba(0,0,0,0.65), inset 0 3px 0 rgba(186,230,253,0.7), inset 0 -3px 6px rgba(0,0,0,0.45)',
-              }}
-            >
-              <Globe
-                size={38}
-                strokeWidth={2.7}
-                className="shrink-0 text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
-              />
-              <span className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
-                تحميل التطبيق (أندرويد • ويندوز • آيفون)
-              </span>
-            </a>
-
             {/* Button 1: Blue Glossy — تغيير كلمة المرور */}
             <button
               type="button"

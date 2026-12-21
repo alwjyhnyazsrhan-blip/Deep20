@@ -4,7 +4,6 @@ import {
   ChevronDown,
   Download,
   ExternalLink,
-  Gamepad2,
   Monitor,
   Share,
   ShieldCheck,
@@ -20,10 +19,6 @@ import {
 } from '../config/downloads';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-interface DownloadPageProps {
-  onPlayNow: () => void;
-}
-
 const FAQ_ITEMS = [
   {
     q: 'كيف أثبّت اللعبة على أندرويد إذا ظهر تحذير «المصدر غير معروف»؟',
@@ -38,12 +33,12 @@ const FAQ_ITEMS = [
     a: 'افتح هذه الصفحة عبر متصفح Safari ثم اضغط على زر المشاركة في الشريط السفلي واختر «إضافة إلى الشاشة الرئيسية»، لتظهر أيقونة «ملوك الأعماق» كتطبيق مستقل بملء الشاشة.',
   },
   {
-    q: 'هل يمكنني اللعب مباشرة من المتصفح دون تحميل؟',
-    a: 'بالتأكيد! اضغط على زر «العب الآن مباشرة من المتصفح» في الأعلى للانتقال فوراً إلى الميناء وبدء اللعب بحسابك.',
+    q: 'أين أفتح اللعبة بعد التثبيت؟',
+    a: 'بعد تثبيت أي حزمة (أندرويد أو Windows أو آيفون)، أغلق المتصفح وافتح أيقونة «ملوك الأعماق» مباشرة من الشاشة الرئيسية أو سطح المكتب لتعمل اللعبة فوراً بملء الشاشة.',
   },
 ];
 
-export const DownloadPage: React.FC<DownloadPageProps> = ({ onPlayNow }) => {
+export const DownloadPage: React.FC = () => {
   const { isInstallable, isInstalled, platform, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [showBrowserInstallGuide, setShowBrowserInstallGuide] = useState<'android' | 'desktop' | null>(null);
@@ -118,25 +113,8 @@ export const DownloadPage: React.FC<DownloadPageProps> = ({ onPlayNow }) => {
           </h1>
 
           <p className="m-0 mt-3 max-w-[740px] text-[22px] font-bold leading-relaxed text-sky-100/95">
-            ابنِ ميناءك الخاص، اصطد أندر الأسماك، طوّر أسطولك من السفن والغواصات، وانضم إلى أقوى القبائل في معارك بحرية مباشرة مع لاعبين حقيقيين.
+            تعمل اللعبة داخل التطبيق المثبّت فقط. اختر الحزمة المناسبة لجهازك لتثبيت اللعبة وتشغيلها مباشرة بدون متصفح.
           </p>
-
-          {/* Primary Play-Now CTA */}
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-4">
-            <button
-              type="button"
-              onClick={onPlayNow}
-              className="flex items-center justify-center gap-3 rounded-2xl border-[3px] border-[#fef08a] px-9 py-4 text-[24px] font-black text-[#140d02] transition-transform hover:scale-[1.03] active:scale-[0.97] cursor-pointer"
-              style={{
-                background: 'linear-gradient(180deg, #fef08a 0%, #facc15 48%, #d97706 100%)',
-                boxShadow:
-                  '0 12px 30px rgba(0,0,0,0.65), 0 0 24px rgba(250,204,21,0.38), inset 0 2px 0 rgba(255,255,255,0.8)',
-              }}
-            >
-              <Gamepad2 size={30} strokeWidth={2.5} />
-              <span>العب الآن مباشرة من المتصفح</span>
-            </button>
-          </div>
 
           {/* Quick Trust Highlights */}
           <div className="mt-5 flex flex-wrap items-center justify-center gap-7 text-[18px] font-bold text-sky-200/90">
