@@ -4987,6 +4987,7 @@ export default function App() {
   const [powerSaverLogin, setPowerSaverLogin] = useState(false);
   const [stopRogueAlliances, setStopRogueAlliances] = useState(false);
   const [heatingEnergyIndex, setHeatingEnergyIndex] = useState(false);
+  const [ownedBackgrounds, setOwnedBackgrounds] = useState<string[]>([]);
 
   useEffect(() => {
     setExplosionAudioMuteState({ isMuted, isSfxMuted });
@@ -6005,6 +6006,7 @@ export default function App() {
         isMusicMuted,
         isSfxMuted,
         lowGraphics,
+        ownedBackgrounds,
       },
     };
   };
@@ -6370,6 +6372,17 @@ export default function App() {
       if (typeof s.isMusicMuted === 'boolean') setIsMusicMuted(s.isMusicMuted);
       if (typeof s.isSfxMuted === 'boolean') setIsSfxMuted(s.isSfxMuted);
       if (typeof s.lowGraphics === 'boolean') setLowGraphics(s.lowGraphics);
+      if (Array.isArray(s.ownedBackgrounds)) {
+        setOwnedBackgrounds(
+          Array.from(
+            new Set(s.ownedBackgrounds.filter((id: unknown): id is string => typeof id === 'string' && VALID_BG_THEMES.includes(id)))
+          )
+        );
+      } else if (isInitial) {
+        setOwnedBackgrounds([]);
+      }
+    } else if (isInitial) {
+      setOwnedBackgrounds([]);
     }
   };
 
@@ -6915,7 +6928,7 @@ export default function App() {
     language, showDeathBanners, showAttackNotifications, showChestNotifications,
     showPopupAlerts, disableAnimatedBackground, powerSaver, showSoundTones,
     customizeIconFunctions, showRelatedAlerts, disableQuickChat, powerSaverLogin,
-    stopRogueAlliances, heatingEnergyIndex, isMusicMuted, isSfxMuted, lowGraphics
+    stopRogueAlliances, heatingEnergyIndex, isMusicMuted, isSfxMuted, lowGraphics, ownedBackgrounds
   ]);
 
   // --- Active Session Validation (Focus + Realtime User Listener) ---
@@ -7053,7 +7066,7 @@ export default function App() {
     language, showDeathBanners, showAttackNotifications, showChestNotifications,
     showPopupAlerts, disableAnimatedBackground, powerSaver, showSoundTones,
     customizeIconFunctions, showRelatedAlerts, disableQuickChat, powerSaverLogin,
-    stopRogueAlliances, heatingEnergyIndex, isMusicMuted, isSfxMuted, lowGraphics
+    stopRogueAlliances, heatingEnergyIndex, isMusicMuted, isSfxMuted, lowGraphics, ownedBackgrounds
   ]);
 
   // --- Active Account & Email Cloud Synchronization ---
@@ -16874,6 +16887,133 @@ export default function App() {
           setShips={setShips}
           bgTheme={bgTheme}
           setBgTheme={setBgTheme}
+          ownedBackgrounds={ownedBackgrounds}
+          onPurchaseBackground={(bg) => {
+            const activeBgId = HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) ? bgTheme : DEFAULT_BG_THEME;
+            if (activeBgId === bg.id) {
+              showToast(`ℹ️ خلفية [${bg.title}] مجهزة حالياً بالفعل.`, 'info');
+              return;
+            }
+            const priceGems = Math.max(0, Number(bg.priceGems) || 0);
+            const priceGold = Math.max(0, Number(bg.priceGold) || 0);
+            const isAlreadyOwned =
+              bg.isFree ||
+              (priceGems === 0 && priceGold === 0) ||
+              ownedBackgrounds.includes(bg.id);
+
+            if (isAlreadyOwned) {
+              setBgTheme(bg.id);
+              bgThemeRef.current = bg.id;
+              if (lastDbData.current) {
+                lastDbData.current = { ...lastDbData.current, bgTheme: bg.id };
+              }
+              const activeUser = auth.currentUser;
+              if (activeUser && !isDeletingAccount.current && !isSessionTerminated.current) {
+                const uid = activeUser.uid;
+                void runSerializedUserDocOp(uid, () =>
+                  upsertUserDoc(
+                    uid,
+                    { bgTheme: bg.id, updatedAt: new Date().toISOString() },
+                    { mustExist: true }
+                  )
+                ).catch((err) => {
+                  console.warn('[Supabase BgTheme Save Warning]:', err);
+                });
+              }
+              showToast(`✨ تم تبديل خلفية الميناء إلى [${bg.title}] بنجاح!`, 'success');
+              return;
+            }
+
+            if (!isNetworkOnline()) {
+              notifyOfflineBlocked(`شراء وتجهيز خلفية [${bg.title}]`);
+              return;
+            }
+
+            if (priceGems > 0) {
+              if (gems < priceGems) {
+                showToast(`⚠️ الجواهر غير كافية! تحتاج إلى ${priceGems.toLocaleString()} 💎 جوهرة.`, 'error');
+                return;
+              }
+              const prevBgTheme = bgTheme;
+              const prevOwned = ownedBackgrounds;
+              const prevGems = gems;
+              const nextOwned = Array.from(new Set([...ownedBackgrounds, bg.id]));
+              const nextSettings = {
+                ...buildCurrentUserPayload().settings,
+                ownedBackgrounds: nextOwned,
+              };
+              dispatchOptimisticFinancialTransaction({
+                gemsDelta: -priceGems,
+                bgTheme: bg.id,
+                settings: nextSettings,
+                reason: `شراء وتجهيز خلفية ${bg.title}`,
+                onOptimisticApply: () => {
+                  setGems((prev) => Math.max(0, prev - priceGems));
+                  setOwnedBackgrounds(nextOwned);
+                  setBgTheme(bg.id);
+                  bgThemeRef.current = bg.id;
+                  if (lastDbData.current) {
+                    lastDbData.current = {
+                      ...lastDbData.current,
+                      gems: Math.max(0, prevGems - priceGems),
+                      bgTheme: bg.id,
+                      settings: nextSettings,
+                    };
+                  }
+                  showToast(`🎉 تم شراء وتجهيز خلفية [${bg.title}] مقابل ${priceGems.toLocaleString()} جوهرة!`, 'success');
+                },
+                onRollback: (res) => {
+                  setGems(prevGems);
+                  setOwnedBackgrounds(prevOwned);
+                  setBgTheme(prevBgTheme);
+                  bgThemeRef.current = prevBgTheme;
+                  if (lastDbData.current) {
+                    lastDbData.current = {
+                      ...lastDbData.current,
+                      gems: prevGems,
+                      bgTheme: prevBgTheme,
+                      settings: { ...nextSettings, ownedBackgrounds: prevOwned },
+                    };
+                  }
+                  showToast(res?.error || `⚠️ تعذر شراء خلفية [${bg.title}].`, 'error');
+                },
+              });
+              return;
+            }
+
+            if (gold < priceGold) {
+              showToast(`⚠️ الذهب غير كافٍ! تحتاج إلى ${priceGold.toLocaleString()} 🪙 ذهب.`, 'error');
+              return;
+            }
+            const prevBgTheme = bgTheme;
+            const prevOwned = ownedBackgrounds;
+            const prevGold = gold;
+            const nextOwned = Array.from(new Set([...ownedBackgrounds, bg.id]));
+            const nextSettings = {
+              ...buildCurrentUserPayload().settings,
+              ownedBackgrounds: nextOwned,
+            };
+            dispatchOptimisticFinancialTransaction({
+              goldDelta: -priceGold,
+              bgTheme: bg.id,
+              settings: nextSettings,
+              reason: `شراء وتجهيز خلفية ${bg.title}`,
+              onOptimisticApply: () => {
+                setGold((prev) => Math.max(0, prev - priceGold));
+                setOwnedBackgrounds(nextOwned);
+                setBgTheme(bg.id);
+                bgThemeRef.current = bg.id;
+                showToast(`🎉 تم شراء وتجهيز خلفية [${bg.title}] بنجاح!`, 'success');
+              },
+              onRollback: (res) => {
+                setGold(prevGold);
+                setOwnedBackgrounds(prevOwned);
+                setBgTheme(prevBgTheme);
+                bgThemeRef.current = prevBgTheme;
+                showToast(res?.error || `⚠️ تعذر شراء خلفية [${bg.title}].`, 'error');
+              },
+            });
+          }}
           profileTheme={profileTheme}
           setProfileTheme={setProfileTheme}
           setActiveTab={setActiveTab}
@@ -21842,6 +21982,12 @@ export default function App() {
                       {HARBOR_BACKGROUNDS.map((bg) => {
                         const isEquipped =
                           bgTheme === bg.id || (!HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) && bg.id === DEFAULT_BG_THEME);
+                        const priceGems = Math.max(0, Number(bg.priceGems) || 0);
+                        const priceGold = Math.max(0, Number(bg.priceGold) || 0);
+                        const isOwned =
+                          bg.isFree ||
+                          (priceGems === 0 && priceGold === 0) ||
+                          ownedBackgrounds.includes(bg.id);
                         return (
                           <button
                             key={bg.id}
@@ -21851,27 +21997,70 @@ export default function App() {
                                 showToast(`ℹ️ خلفية [${bg.title}] مجهزة حالياً بالفعل.`, 'info');
                                 return;
                               }
-                              setBgTheme(bg.id);
-                              bgThemeRef.current = bg.id;
-                              if (lastDbData.current) {
-                                lastDbData.current = { ...lastDbData.current, bgTheme: bg.id };
+                              if (isOwned) {
+                                setBgTheme(bg.id);
+                                bgThemeRef.current = bg.id;
+                                if (lastDbData.current) {
+                                  lastDbData.current = { ...lastDbData.current, bgTheme: bg.id };
+                                }
+                                const activeUser = auth.currentUser;
+                                if (activeUser && !isDeletingAccount.current && !isSessionTerminated.current) {
+                                  const uid = activeUser.uid;
+                                  void runSerializedUserDocOp(uid, () =>
+                                    upsertUserDoc(
+                                      uid,
+                                      { bgTheme: bg.id, updatedAt: new Date().toISOString() },
+                                      { mustExist: true }
+                                    )
+                                  ).catch((err) => {
+                                    console.warn('[Supabase BgTheme Save Warning]:', err);
+                                  });
+                                }
+                                showToast(`✨ تم تغيير الخلفية إلى [${bg.title}] بنجاح!`, 'success');
+                                setSelectedVisitedShip(null);
+                                setActiveInteractionType(null);
+                                return;
                               }
-                              const activeUser = auth.currentUser;
-                              if (activeUser && !isDeletingAccount.current && !isSessionTerminated.current) {
-                                const uid = activeUser.uid;
-                                void runSerializedUserDocOp(uid, () =>
-                                  upsertUserDoc(
-                                    uid,
-                                    { bgTheme: bg.id, updatedAt: new Date().toISOString() },
-                                    { mustExist: true }
-                                  )
-                                ).catch((err) => {
-                                  console.warn('[Supabase BgTheme Save Warning]:', err);
+                              if (!isNetworkOnline()) {
+                                notifyOfflineBlocked(`شراء وتجهيز خلفية [${bg.title}]`);
+                                return;
+                              }
+                              if (priceGems > 0) {
+                                if (gems < priceGems) {
+                                  showToast(`⚠️ الجواهر غير كافية! تحتاج إلى ${priceGems.toLocaleString()} 💎 جوهرة.`, 'error');
+                                  return;
+                                }
+                                const prevBgTheme = bgTheme;
+                                const prevOwned = ownedBackgrounds;
+                                const prevGems = gems;
+                                const nextOwned = Array.from(new Set([...ownedBackgrounds, bg.id]));
+                                const nextSettings = {
+                                  ...buildCurrentUserPayload().settings,
+                                  ownedBackgrounds: nextOwned,
+                                };
+                                dispatchOptimisticFinancialTransaction({
+                                  gemsDelta: -priceGems,
+                                  bgTheme: bg.id,
+                                  settings: nextSettings,
+                                  reason: `شراء وتجهيز خلفية ${bg.title}`,
+                                  onOptimisticApply: () => {
+                                    setGems((prev) => Math.max(0, prev - priceGems));
+                                    setOwnedBackgrounds(nextOwned);
+                                    setBgTheme(bg.id);
+                                    bgThemeRef.current = bg.id;
+                                    showToast(`🎉 تم شراء وتجهيز خلفية [${bg.title}] مقابل ${priceGems.toLocaleString()} جوهرة!`, 'success');
+                                    setSelectedVisitedShip(null);
+                                    setActiveInteractionType(null);
+                                  },
+                                  onRollback: (res) => {
+                                    setGems(prevGems);
+                                    setOwnedBackgrounds(prevOwned);
+                                    setBgTheme(prevBgTheme);
+                                    bgThemeRef.current = prevBgTheme;
+                                    showToast(res?.error || `⚠️ تعذر شراء خلفية [${bg.title}].`, 'error');
+                                  },
                                 });
                               }
-                              showToast(`✨ تم تغيير الخلفية إلى [${bg.title}] بنجاح!`, 'success');
-                              setSelectedVisitedShip(null);
-                              setActiveInteractionType(null);
                             }}
                             style={{
                               width: '100%',
@@ -21893,8 +22082,8 @@ export default function App() {
                                 src={isNightTime && bg.nightImage ? bg.nightImage : bg.image}
                                 alt={bg.title}
                                 style={{
-                                  width: '140px',
-                                  height: '88px',
+                                  width: '110px',
+                                  height: '132px',
                                   objectFit: 'cover',
                                   borderRadius: '14px',
                                   border: '2px solid rgba(255,255,255,0.2)',
@@ -21911,7 +22100,7 @@ export default function App() {
                               </div>
                             </div>
                             <span style={{
-                              background: isEquipped ? '#eab308' : '#0284c7',
+                              background: isEquipped ? '#eab308' : isOwned ? '#0284c7' : 'linear-gradient(135deg, #0ea5e9, #2563eb)',
                               color: isEquipped ? '#000' : '#fff',
                               borderRadius: '14px',
                               padding: '10px 18px',
@@ -21919,7 +22108,7 @@ export default function App() {
                               fontWeight: '900',
                               whiteSpace: 'nowrap'
                             }}>
-                              {isEquipped ? 'مجهزة ✓' : 'تفعيل'}
+                              {isEquipped ? 'مجهزة ✓' : isOwned ? 'تفعيل' : `💎 ${priceGems.toLocaleString()}`}
                             </span>
                           </button>
                         );

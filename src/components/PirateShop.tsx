@@ -42,6 +42,8 @@ interface PirateShopProps {
   setShips: React.Dispatch<React.SetStateAction<any[]>>;
   bgTheme: string;
   setBgTheme: (theme: string) => void;
+  ownedBackgrounds?: string[];
+  onPurchaseBackground?: (bg: HarborBackgroundOption) => void;
   profileTheme: string;
   setProfileTheme: (theme: string) => void;
   setActiveTab: (tab: any) => void;
@@ -321,6 +323,8 @@ export default function PirateShop({
   setShips,
   bgTheme,
   setBgTheme,
+  ownedBackgrounds = [],
+  onPurchaseBackground,
   profileTheme,
   setProfileTheme,
   setActiveTab,
@@ -839,12 +843,19 @@ export default function PirateShop({
 
 
   const buyBackground = (bg: HarborBackgroundOption) => {
+    if (onPurchaseBackground) {
+      onPurchaseBackground(bg);
+      return;
+    }
     const activeBgId = HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) ? bgTheme : DEFAULT_BG_THEME;
     if (activeBgId === bg.id) {
       emitToast(`ℹ️ خلفية [${bg.title}] مجهزة حالياً بالفعل.`, 'info');
       return;
     }
-    if (bg.isFree || bg.priceGold === 0) {
+    const priceGems = Math.max(0, Number(bg.priceGems) || 0);
+    const priceGold = Math.max(0, Number(bg.priceGold) || 0);
+    const isOwned = bg.isFree || (priceGems === 0 && priceGold === 0) || ownedBackgrounds.includes(bg.id);
+    if (isOwned) {
       setBgTheme(bg.id);
       emitToast(`✨ تم تبديل خلفية الميناء إلى [${bg.title}] بنجاح!`, 'success');
       return;
@@ -853,16 +864,34 @@ export default function PirateShop({
       notifyOfflineBlocked(`شراء وتجهيز خلفية [${bg.title}]`);
       return;
     }
-    if (gold < bg.priceGold) {
-      emitToast(`⚠️ الذهب غير كافٍ! تحتاج إلى ${bg.priceGold.toLocaleString()} 🪙 ذهب.`, 'error');
+    if (priceGems > 0) {
+      if (gems < priceGems) {
+        emitToast(`⚠️ الجواهر غير كافية! تحتاج إلى ${priceGems.toLocaleString()} 💎 جوهرة.`, 'error');
+        return;
+      }
+      dispatchOptimisticFinancialTransaction({
+        gemsDelta: -priceGems,
+        bgTheme: bg.id,
+        reason: `شراء وتجهيز خلفية ${bg.title}`,
+        onOptimisticApply: () => {
+          setGems((prev) => Math.max(0, prev - priceGems));
+          setBgTheme(bg.id);
+          emitToast(`🎉 تم شراء وتجهيز خلفية [${bg.title}] مقابل ${priceGems.toLocaleString()} جوهرة!`, 'success');
+        },
+      });
+      return;
+    }
+    if (gold < priceGold) {
+      emitToast(`⚠️ الذهب غير كافٍ! تحتاج إلى ${priceGold.toLocaleString()} 🪙 ذهب.`, 'error');
       return;
     }
 
     dispatchOptimisticFinancialTransaction({
-      goldDelta: -bg.priceGold,
+      goldDelta: -priceGold,
+      bgTheme: bg.id,
       reason: `شراء وتجهيز خلفية ${bg.title}`,
       onOptimisticApply: () => {
-        setGold((prev) => Math.max(0, prev - bg.priceGold));
+        setGold((prev) => Math.max(0, prev - priceGold));
         setBgTheme(bg.id);
         emitToast(`🎉 تم شراء وتجهيز خلفية [${bg.title}] بنجاح!`, 'success');
       },
@@ -3180,27 +3209,35 @@ export default function PirateShop({
                 boxShadow: '0 4px 18px rgba(16, 185, 129, 0.35)',
               }}
             >
-              🖼️ خلفيات الميناء – بدّل بين الخلفية الحالية والخلفية الجديدة مجاناً في أي وقت
+              🖼️ خلفيات الميناء – بدّل بين الخلفيات المملوكة مجاناً أو اشترِ الخلفيات الجديدة بـ 1,000 جوهرة
             </div>
 
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
                 gap: '16px',
               }}
             >
               {HARBOR_BACKGROUNDS.map((bg) => {
                 const isEquipped =
                   bgTheme === bg.id || (!HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) && bg.id === DEFAULT_BG_THEME);
+                const priceGems = Math.max(0, Number(bg.priceGems) || 0);
+                const priceGold = Math.max(0, Number(bg.priceGold) || 0);
+                const isOwned =
+                  bg.isFree ||
+                  (priceGems === 0 && priceGold === 0) ||
+                  ownedBackgrounds.includes(bg.id);
                 return (
                   <div
                     key={bg.id}
                     style={{
                       background: 'linear-gradient(to bottom, rgba(6, 35, 28, 0.92), rgba(3, 20, 16, 0.96))',
-                      backdropFilter: 'blur(8px)',
-                      WebkitBackdropFilter: 'blur(8px)',
-                      border: isEquipped ? '2.5px solid #facc15' : '2px solid rgba(16, 185, 129, 0.65)',
+                      border: isEquipped
+                        ? '2.5px solid #facc15'
+                        : !isOwned && priceGems > 0
+                        ? '2px solid rgba(56, 189, 248, 0.72)'
+                        : '2px solid rgba(16, 185, 129, 0.65)',
                       borderRadius: '16px',
                       padding: '14px',
                       display: 'flex',
@@ -3208,13 +3245,18 @@ export default function PirateShop({
                       alignItems: 'center',
                       textAlign: 'center',
                       position: 'relative',
-                      boxShadow: isEquipped ? '0 0 22px rgba(250, 204, 21, 0.4)' : '0 6px 18px rgba(0,0,0,0.6)',
+                      boxShadow: isEquipped
+                        ? '0 0 22px rgba(250, 204, 21, 0.4)'
+                        : !isOwned && priceGems > 0
+                        ? '0 6px 20px rgba(14, 165, 233, 0.25)'
+                        : '0 6px 18px rgba(0,0,0,0.6)',
                     }}
                   >
                     <div
                       style={{
                         width: '100%',
-                        aspectRatio: '16 / 10',
+                        aspectRatio: '3 / 4',
+                        maxHeight: '290px',
                         borderRadius: '12px',
                         overflow: 'hidden',
                         position: 'relative',
@@ -3226,10 +3268,12 @@ export default function PirateShop({
                       <img
                         src={bg.image}
                         alt={bg.title}
+                        loading="lazy"
                         style={{
                           width: '100%',
                           height: '100%',
                           objectFit: 'cover',
+                          objectPosition: 'center',
                           display: 'block',
                         }}
                       />
@@ -3238,8 +3282,12 @@ export default function PirateShop({
                           position: 'absolute',
                           top: '8px',
                           right: '8px',
-                          background: isEquipped ? 'rgba(234, 179, 8, 0.95)' : 'rgba(6, 78, 59, 0.9)',
-                          color: isEquipped ? '#000' : '#a7f3d0',
+                          background: isEquipped
+                            ? 'rgba(234, 179, 8, 0.95)'
+                            : isOwned
+                            ? 'rgba(6, 78, 59, 0.92)'
+                            : 'rgba(12, 74, 110, 0.92)',
+                          color: isEquipped ? '#000' : isOwned ? '#a7f3d0' : '#bae6fd',
                           fontSize: '11px',
                           fontWeight: '900',
                           padding: '3px 9px',
@@ -3247,11 +3295,11 @@ export default function PirateShop({
                           boxShadow: '0 2px 8px rgba(0,0,0,0.5)',
                         }}
                       >
-                        {isEquipped ? 'مجهزة الآن ✓' : bg.rarity}
+                        {isEquipped ? 'مجهزة الآن ✓' : isOwned && priceGems > 0 ? 'مملوكة ✓' : bg.rarity}
                       </span>
                     </div>
 
-                    <div style={{ fontSize: '16px', fontWeight: '900', color: '#ecfdf5', marginBottom: '4px' }}>
+                    <div style={{ fontSize: '15px', fontWeight: '900', color: '#ecfdf5', marginBottom: '4px' }}>
                       {bg.title}
                     </div>
                     <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '12px', lineHeight: 1.5, minHeight: '36px' }}>
@@ -3263,8 +3311,16 @@ export default function PirateShop({
                       disabled={isEquipped}
                       style={{
                         width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
                         background: isEquipped
                           ? 'linear-gradient(to bottom, #eab308, #ca8a04)'
+                          : isOwned
+                          ? 'linear-gradient(to bottom, #10b981, #047857)'
+                          : priceGems > 0
+                          ? 'linear-gradient(to bottom, #0ea5e9, #1d4ed8)'
                           : 'linear-gradient(to bottom, #10b981, #047857)',
                         color: isEquipped ? '#000' : '#fff',
                         border: 'none',
@@ -3277,7 +3333,18 @@ export default function PirateShop({
                         opacity: isEquipped ? 0.95 : 1,
                       }}
                     >
-                      {isEquipped ? 'مجهزة الآن ✓' : bg.isFree ? 'تبديل لهذه الخلفية 🔄' : `🪙 ${bg.priceGold.toLocaleString()}`}
+                      {isEquipped ? (
+                        'مجهزة الآن ✓'
+                      ) : isOwned ? (
+                        'تبديل لهذه الخلفية 🔄'
+                      ) : priceGems > 0 ? (
+                        <>
+                          <img src={GEM_ICON} alt="جوهرة" style={{ width: '18px', height: '18px', objectFit: 'contain' }} />
+                          <span>{priceGems.toLocaleString()} جوهرة</span>
+                        </>
+                      ) : (
+                        `🪙 ${priceGold.toLocaleString()}`
+                      )}
                     </button>
                   </div>
                 );

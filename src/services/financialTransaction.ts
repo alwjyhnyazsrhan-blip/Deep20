@@ -149,6 +149,10 @@ export interface FinancialTransactionParams {
   fishStorageUpgrade?: FishStorageUpgradeState | null;
   /** Updated weapons arsenal */
   weapons?: Record<string, number>;
+  /** Updated harbor background theme */
+  bgTheme?: string;
+  /** Updated player settings (including ownedBackgrounds) */
+  settings?: Record<string, any>;
   /** Description for logging and user messages */
   reason: string;
   /** Verified gateway payment reference for one-time anti-replay fulfillment */
@@ -279,6 +283,13 @@ export const executeFinancialTransaction = async (
             if (params.crewInventory !== undefined) committedFields.crewInventory = params.crewInventory;
             if (params.crewExpirations !== undefined) committedFields.crewExpirations = params.crewExpirations;
             if (params.shieldInventory !== undefined) committedFields.shieldInventory = params.shieldInventory;
+            if (typeof params.bgTheme === 'string' && params.bgTheme) committedFields.bgTheme = params.bgTheme;
+            if (params.settings !== undefined && typeof params.settings === 'object') {
+              committedFields.settings = {
+                ...(data.settings && typeof data.settings === 'object' ? data.settings : {}),
+                ...params.settings,
+              };
+            }
 
             if (params.paymentOrderId) {
               const fulfilledIds: string[] = Array.isArray(data.fulfilledPaymentIds)

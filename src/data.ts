@@ -110,6 +110,7 @@ export interface HarborBackgroundOption {
   image: string;
   nightImage?: string;
   priceGold: number;
+  priceGems?: number;
   isFree: boolean;
   rarity: string;
 }
@@ -154,9 +155,81 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     isFree: true,
     rarity: 'مميزة',
   },
+  {
+    id: 'london_day',
+    title: 'لندن التاريخية — النهار ☀️',
+    subtitle: 'إطلالة ساحرة على ساعة بيغ بن وجسر البرج تحت سماء النهار',
+    image: '/assets/aistudio/IMG-20261221-WA0037_3ff34379.jpg',
+    priceGold: 0,
+    priceGems: 1000,
+    isFree: false,
+    rarity: 'نهارية • نادرة',
+  },
+  {
+    id: 'london_night',
+    title: 'لندن التاريخية — الليل 🌙',
+    subtitle: 'أضواء بيغ بن وجسر البرج المنعكسة على المياه تحت ضوء القمر',
+    image: '/assets/aistudio/IMG-20261221-WA0038_7f332416.jpg',
+    priceGold: 0,
+    priceGems: 1000,
+    isFree: false,
+    rarity: 'ليلية • نادرة',
+  },
+  {
+    id: 'green_coast_day',
+    title: 'الساحل الجبلي الأخضر — النهار ☀️',
+    subtitle: 'مدرجات جبلية خضراء وشاطئ فيروزي صافٍ بضوء النهار',
+    image: '/assets/aistudio/IMG-20261221-WA0035_eaa8a107.jpg',
+    priceGold: 0,
+    priceGems: 1000,
+    isFree: false,
+    rarity: 'نهارية • نادرة',
+  },
+  {
+    id: 'green_coast_night',
+    title: 'الساحل الجبلي الأخضر — الليل 🌙',
+    subtitle: 'أضواء القرى الجبلية وضباب المساء الساحر فوق الخليج الهادئ',
+    image: '/assets/aistudio/IMG-20261221-WA0034_65f55afc.jpg',
+    priceGold: 0,
+    priceGems: 1000,
+    isFree: false,
+    rarity: 'ليلية • نادرة',
+  },
+  {
+    id: 'amalfi_day',
+    title: 'البلدة الساحلية — النهار ☀️',
+    subtitle: 'مبانٍ ساحلية كلاسيكية وشاطئ هادئ تحت السحب المضيئة',
+    image: '/assets/aistudio/IMG-20261221-WA0039_80106011.jpg',
+    priceGold: 0,
+    priceGems: 1000,
+    isFree: false,
+    rarity: 'نهارية • نادرة',
+  },
+  {
+    id: 'amalfi_night',
+    title: 'البلدة الساحلية — الليل 🌙',
+    subtitle: 'أنوار البلدة الدافئة المنعكسة على البحر في ليلة قمرية هادئة',
+    image: '/assets/aistudio/IMG-20261221-WA0036_a2b26f00.jpg',
+    priceGold: 0,
+    priceGems: 1000,
+    isFree: false,
+    rarity: 'ليلية • نادرة',
+  },
 ];
 
-export const VALID_BG_THEMES = ['pirate_bay', 'pirate_bay_night', 'classic', 'pirate_fortress', 'destroyed'];
+export const VALID_BG_THEMES = [
+  'pirate_bay',
+  'pirate_bay_night',
+  'classic',
+  'pirate_fortress',
+  'london_day',
+  'london_night',
+  'green_coast_day',
+  'green_coast_night',
+  'amalfi_day',
+  'amalfi_night',
+  'destroyed',
+];
 
 export const getHarborBackgroundUrl = (
   bgTheme?: string,
