@@ -28,6 +28,7 @@ import {
   showSystemNotification,
   playNavalAlertSound,
 } from '../services/notificationService';
+import PWAInstallButton from './PWAInstallButton';
 
 export type GraphicsQuality = 'high' | 'medium' | 'low';
 
@@ -867,8 +868,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </section>
 
-          {/* ==================== 3 GLOSSY METALLIC ACTION BUTTONS ==================== */}
+          {/* ==================== GLOSSY METALLIC ACTION BUTTONS ==================== */}
           <div className="mx-auto mt-7 flex w-[82%] flex-col gap-4">
+            {/* Install App Button (Android / iPhone / Desktop PWA) */}
+            <PWAInstallButton variant="settings" />
+
             {/* Button 1: Blue Glossy — تغيير كلمة المرور */}
             <button
               type="button"

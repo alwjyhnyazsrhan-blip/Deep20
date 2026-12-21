@@ -1,6 +1,7 @@
 import React, { StrictMode, Component, ReactNode, ErrorInfo } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import AppDownloadGate from './components/AppDownloadGate.tsx';
 import './index.css';
 
 interface ErrorBoundaryProps {
@@ -123,10 +124,19 @@ if (rootElement) {
   createRoot(rootElement).render(
     <StrictMode>
       <ErrorBoundary>
-        <App />
+        <AppDownloadGate>
+          <App />
+        </AppDownloadGate>
       </ErrorBoundary>
     </StrictMode>
   );
   (window as any).__appLoaded = true;
 }
 
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+      // Service worker registration optional if blocked by private browsing / browser policy
+    });
+  });
+}

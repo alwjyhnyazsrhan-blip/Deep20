@@ -146,6 +146,7 @@ import RealisticBurnEffect from './components/RealisticBurnEffect';
 import HarborInfernoOverlay from './components/HarborInfernoOverlay';
 import HarborLoadingScreen from './components/HarborLoadingScreen';
 import { TribeMonsterHarborBattle } from './components/TribeMonsterHarborBattle';
+import PWAInstallButton from './components/PWAInstallButton';
 import tribeMonsterIconImg from './assets/images/tribe_monster_icon_1796481600139.jpg';
 
 import { auth } from './firebase';
@@ -14585,6 +14586,7 @@ export default function App() {
             onNavigateToRegister={() => setAuthScreen('register')}
             onNavigateToLanding={() => setAuthScreen('login')}
           />
+          <PWAInstallButton variant="floating" />
         </>
       );
     }
@@ -14598,6 +14600,7 @@ export default function App() {
             onNavigateToLogin={() => setAuthScreen('login')}
             onNavigateToLanding={() => setAuthScreen('login')}
           />
+          <PWAInstallButton variant="floating" />
         </>
       );
     }

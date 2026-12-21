@@ -1,21 +1,37 @@
 {
+  "id": "/",
   "name": "ملوك الأعماق",
   "short_name": "ملوك الأعماق",
-  "description": "لعبة ملوك الأعماق - مغامرات القراصنة والحروب البحرية الاستراتيجية",
+  "description": "لعبة ملوك الأعماق - مغامرات القراصنة، صيد الأسماك النادرة، ترقية الأساطيل والغواصات، والحروب البحرية الاستراتيجية.",
+  "lang": "ar",
+  "dir": "rtl",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#0b1329",
   "theme_color": "#0b1329",
+  "categories": ["games", "entertainment"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

@@ -5,16 +5,80 @@
     <!-- تفعيل وضع مصمم الكمبيوتر الدائم مع قفل التكبير والتصغير لمنع التحريك المشوه + إزاحة المحتوى فوق لوحة المفاتيح -->
     <meta name="viewport" id="game-viewport" content="width=1024, initial-scale=0.38, minimum-scale=0.38, maximum-scale=0.38, user-scalable=no, interactive-widget=resizes-content" />
     <meta name="google" content="notranslate" />
-    <title>Remix ملوك الاعماق</title>
-    <meta name="description" content="لعبة ملوك الأعماق - مغامرات القراصنة والحروب البحرية الاستراتيجية مع نظام أمان متقدم ومنع تعدد الجلسات" />
-    <meta property="og:title" content="Remix ملوك الاعماق" />
-    <meta property="og:description" content="لعبة ملوك الأعماق - مغامرات القراصنة والحروب البحرية الاستراتيجية مع نظام أمان متقدم ومنع تعدد الجلسات" />
+    <title>ملوك الأعماق – لعبة القراصنة والحروب البحرية</title>
+    <meta name="description" content="العب ملوك الأعماق الآن على أندرويد وآيفون والكمبيوتر! ابنِ ميناءك، طوّر السفن والغواصات، اصطد الأسماك النادرة، وشارك في حروب القبائل." />
+    <meta name="keywords" content="ملوك الأعماق, لعبة قراصنة, لعبة حروب بحرية, لعبة استراتيجية, صيد أسماك, ألعاب أونلاين عربية, تطبيق أندرويد, تطبيق آيفون, تحميل لعبة ملوك الأعماق" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://kingsofthedeep.vercel.app/" />
+
+    <!-- OpenGraph Social Cards -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ar_AR" />
+    <meta property="og:site_name" content="ملوك الأعماق" />
+    <meta property="og:title" content="ملوك الأعماق – لعبة القراصنة والحروب البحرية" />
+    <meta property="og:description" content="العب ملوك الأعماق الآن على أندرويد وآيفون والكمبيوتر! ابنِ ميناءك، طوّر السفن والغواصات، اصطد الأسماك النادرة، وشارك في حروب القبائل." />
+    <meta property="og:url" content="https://kingsofthedeep.vercel.app/" />
+    <meta property="og:image" content="https://kingsofthedeep.vercel.app/og-cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ملوك الأعماق - لعبة القراصنة والحروب البحرية" />
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ملوك الأعماق – لعبة القراصنة والحروب البحرية" />
+    <meta name="twitter:description" content="العب ملوك الأعماق الآن على أندرويد وآيفون والكمبيوتر! ابنِ ميناءك، طوّر السفن والغواصات، اصطد الأسماك النادرة، وشارك في حروب القبائل." />
+    <meta name="twitter:image" content="https://kingsofthedeep.vercel.app/og-cover.jpg" />
+
+    <!-- PWA / App Installation Tags (Android, iOS, Desktop) -->
     <meta name="theme-color" content="#0b1329" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="ملوك الأعماق" />
+    <meta name="application-name" content="ملوك الأعماق" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
-    <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Structured Data for Google Search Rich Snippets -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": ["VideoGame", "WebApplication"],
+        "name": "ملوك الأعماق",
+        "alternateName": "Kings of the Deep",
+        "applicationCategory": "GameApplication",
+        "genre": ["Strategy", "Adventure", "Multiplayer"],
+        "operatingSystem": "Android, iOS, Windows, macOS, Web",
+        "inLanguage": "ar",
+        "url": "https://kingsofthedeep.vercel.app/",
+        "image": "https://kingsofthedeep.vercel.app/og-cover.jpg",
+        "description": "العب ملوك الأعماق الآن على أندرويد وآيفون والكمبيوتر! ابنِ ميناءك، طوّر السفن والغواصات، اصطد الأسماك النادرة، وشارك في حروب القبائل.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+
+    <script>
+      // Keep canonical and OpenGraph URL aligned with the active deployment origin
+      (function() {
+        try {
+          var currentUrl = window.location.origin + window.location.pathname;
+          var canonical = document.querySelector('link[rel="canonical"]');
+          if (canonical && /^https?:\/\//i.test(window.location.origin)) {
+            canonical.setAttribute('href', currentUrl);
+          }
+          var ogUrl = document.querySelector('meta[property="og:url"]');
+          if (ogUrl && /^https?:\/\//i.test(window.location.origin)) {
+            ogUrl.setAttribute('content', currentUrl);
+          }
+        } catch (e) {}
+      })();
+    </script>
 
     <script>
       // فرض وتثبيت وضع مصمم الكمبيوتر (Desktop Site) تلقائياً مع قفل التكبير/التصغير (Disable Pinch/Double-tap Zoom)
