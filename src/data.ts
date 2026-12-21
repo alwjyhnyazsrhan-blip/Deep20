@@ -196,20 +196,10 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     rarity: 'ليلية • نادرة',
   },
   {
-    id: 'amalfi_day',
-    title: 'البلدة الساحلية — النهار ☀️',
-    subtitle: 'مبانٍ ساحلية كلاسيكية وشاطئ هادئ تحت السحب المضيئة',
-    image: '/assets/aistudio/IMG-20261221-WA0039_80106011.jpg',
-    priceGold: 0,
-    priceGems: 1000,
-    isFree: false,
-    rarity: 'نهارية • نادرة',
-  },
-  {
-    id: 'amalfi_night',
-    title: 'البلدة الساحلية — الليل 🌙',
-    subtitle: 'أنوار البلدة الدافئة المنعكسة على البحر في ليلة قمرية هادئة',
-    image: '/assets/aistudio/IMG-20261221-WA0036_a2b26f00.jpg',
+    id: 'moonlit_bay',
+    title: 'الخليج الجبلي القمري — الليل 🌙',
+    subtitle: 'خليج ساحلي هادئ مضاء بنور القمر وأنوار الطرق الجبلية والرصيف الخشبي',
+    image: '/assets/aistudio/IMG-20261222-WA0002_4e6daa0c.jpg',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
@@ -226,8 +216,7 @@ export const VALID_BG_THEMES = [
   'london_night',
   'green_coast_day',
   'green_coast_night',
-  'amalfi_day',
-  'amalfi_night',
+  'moonlit_bay',
   'destroyed',
 ];
 
@@ -322,64 +311,64 @@ const PIRATE_FORTRESS_HARBOR_LAYOUT: HarborThemeLayout = {
 
 const LONDON_HARBOR_LAYOUT: HarborThemeLayout = {
   fishHouse: { left: '8%', top: '36%' },
-  shipTowerOwn: { left: '75%', top: '27%' },
-  shipTowerVisited: { left: '75%', top: '22%' },
+  shipTowerOwn: { left: '75%', top: '23%' },
+  shipTowerVisited: { left: '75%', top: '19%' },
   woodenSign: { left: '27.8%', top: '39.5%' },
   docks: {
-    s1: { l: '29%', t: '32%' },
-    s2: { l: '32%', t: '44%' },
-    s3: { l: '29%', t: '56%' },
-    s4: { l: '36%', t: '67%' },
-    s5: { l: '44%', t: '76%' },
+    s1: { l: '29%', t: '33%' },
+    s2: { l: '28%', t: '45.5%' },
+    s3: { l: '29%', t: '58%' },
+    s4: { l: '36%', t: '69.5%' },
+    s5: { l: '44%', t: '79%' },
   },
   fishSpots: {
-    s1: { l: '57%', t: '40%' },
-    s2: { l: '60%', t: '50%' },
-    s3: { l: '56%', t: '60%' },
-    s4: { l: '61%', t: '69%' },
-    s5: { l: '58%', t: '77%' },
+    s1: { l: '54%', t: '33%' },
+    s2: { l: '57%', t: '45.5%' },
+    s3: { l: '57%', t: '58%' },
+    s4: { l: '59%', t: '69.5%' },
+    s5: { l: '63%', t: '79%' },
   },
 };
 
 const GREEN_COAST_HARBOR_LAYOUT: HarborThemeLayout = {
   fishHouse: { left: '8%', top: '36%' },
-  shipTowerOwn: { left: '75%', top: '27%' },
-  shipTowerVisited: { left: '75%', top: '22%' },
+  shipTowerOwn: { left: '75%', top: '23%' },
+  shipTowerVisited: { left: '75%', top: '19%' },
   woodenSign: { left: '27.8%', top: '39.5%' },
   docks: {
-    s1: { l: '36%', t: '43%' },
-    s2: { l: '29%', t: '52%' },
-    s3: { l: '33%', t: '61%' },
-    s4: { l: '37%', t: '70%' },
-    s5: { l: '45%', t: '77%' },
+    s1: { l: '35%', t: '39.5%' },
+    s2: { l: '28%', t: '50.5%' },
+    s3: { l: '31%', t: '61.5%' },
+    s4: { l: '37%', t: '71%' },
+    s5: { l: '45%', t: '79%' },
   },
   fishSpots: {
-    s1: { l: '59%', t: '41%' },
-    s2: { l: '62%', t: '50%' },
-    s3: { l: '57%', t: '59%' },
-    s4: { l: '62%', t: '68%' },
-    s5: { l: '60%', t: '76%' },
+    s1: { l: '58%', t: '39.5%' },
+    s2: { l: '58%', t: '50.5%' },
+    s3: { l: '58%', t: '61.5%' },
+    s4: { l: '60%', t: '71%' },
+    s5: { l: '63%', t: '79%' },
   },
 };
 
-const AMALFI_HARBOR_LAYOUT: HarborThemeLayout = {
+const MOONLIT_BAY_HARBOR_LAYOUT: HarborThemeLayout = {
   fishHouse: { left: '8%', top: '36%' },
-  shipTowerOwn: { left: '75%', top: '27%' },
-  shipTowerVisited: { left: '75%', top: '22%' },
+  shipTowerOwn: { left: '75%', top: '23%' },
+  shipTowerVisited: { left: '75%', top: '19%' },
   woodenSign: { left: '27.8%', top: '39.5%' },
   docks: {
-    s1: { l: '58%', t: '44%' },
-    s2: { l: '45%', t: '51.5%' },
-    s3: { l: '50%', t: '59%' },
-    s4: { l: '54%', t: '66.5%' },
-    s5: { l: '47%', t: '73%' },
+    s1: { l: '37%', t: '35%' },
+    s2: { l: '28%', t: '46.5%' },
+    s3: { l: '30%', t: '58%' },
+    s4: { l: '36%', t: '69%' },
+    s5: { l: '44%', t: '79%' },
   },
   fishSpots: {
-    s1: { l: '69%', t: '44%' },
-    s2: { l: '63%', t: '51.5%' },
-    s3: { l: '68%', t: '59%' },
-    s4: { l: '62%', t: '66%' },
-    s5: { l: '58%', t: '71%' },
+    s1: { l: '61%', t: '35%' },
+    s2: { l: '58%', t: '46.5%' },
+    s3: { l: '58%', t: '58%' },
+    s4: { l: '59%', t: '69%' },
+    s5: { l: '63%', t: '79%' },
   },
 };
 
@@ -399,8 +388,8 @@ export const getHarborThemeLayout = (
   if (bgTheme === 'green_coast_day' || bgTheme === 'green_coast_night') {
     return GREEN_COAST_HARBOR_LAYOUT;
   }
-  if (bgTheme === 'amalfi_day' || bgTheme === 'amalfi_night') {
-    return AMALFI_HARBOR_LAYOUT;
+  if (bgTheme === 'moonlit_bay') {
+    return MOONLIT_BAY_HARBOR_LAYOUT;
   }
   return PIRATE_BAY_HARBOR_LAYOUT;
 };

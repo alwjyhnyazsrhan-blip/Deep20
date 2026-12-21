@@ -119,23 +119,23 @@ const PIRATE_BAY_HOTSPOTS: FireHotspot[] = [
 
 const LONDON_HOTSPOTS: FireHotspot[] = [
   { nx: 0.28, ny: 0.27, scale: 1.08, waterReflectY: 0.32, waterReflectSpan: 0.20, waterReflectWidth: 0.24 },
-  { nx: 0.84, ny: 0.33, scale: 0.96, waterReflectY: 0.39, waterReflectSpan: 0.18, waterReflectWidth: 0.20 },
+  { nx: 0.85, ny: 0.25, scale: 0.96, waterReflectY: 0.32, waterReflectSpan: 0.18, waterReflectWidth: 0.20 },
   { nx: 0.15, ny: 0.45, scale: 0.94, waterReflectY: 0.51, waterReflectSpan: 0.14, waterReflectWidth: 0.16 },
   { nx: 0.19, ny: 0.76, scale: 0.84, waterReflectY: 0.82, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
 ];
 
 const GREEN_COAST_HOTSPOTS: FireHotspot[] = [
   { nx: 0.38, ny: 0.31, scale: 0.96, waterReflectY: 0.46, waterReflectSpan: 0.16, waterReflectWidth: 0.20 },
-  { nx: 0.84, ny: 0.33, scale: 0.96, waterReflectY: 0.40, waterReflectSpan: 0.18, waterReflectWidth: 0.20 },
+  { nx: 0.85, ny: 0.25, scale: 0.96, waterReflectY: 0.34, waterReflectSpan: 0.18, waterReflectWidth: 0.20 },
   { nx: 0.15, ny: 0.45, scale: 0.94, waterReflectY: 0.51, waterReflectSpan: 0.14, waterReflectWidth: 0.16 },
   { nx: 0.19, ny: 0.76, scale: 0.84, waterReflectY: 0.82, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
 ];
 
-const AMALFI_HOTSPOTS: FireHotspot[] = [
-  { nx: 0.15, ny: 0.45, scale: 1.04, waterReflectY: 0.54, waterReflectSpan: 0.16, waterReflectWidth: 0.20 },
-  { nx: 0.65, ny: 0.44, scale: 1.00, waterReflectY: 0.53, waterReflectSpan: 0.20, waterReflectWidth: 0.22 },
-  { nx: 0.84, ny: 0.33, scale: 0.95, waterReflectY: 0.45, waterReflectSpan: 0.16, waterReflectWidth: 0.18 },
-  { nx: 0.26, ny: 0.76, scale: 0.84, waterReflectY: 0.80, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
+const MOONLIT_BAY_HOTSPOTS: FireHotspot[] = [
+  { nx: 0.36, ny: 0.29, scale: 0.96, waterReflectY: 0.41, waterReflectSpan: 0.16, waterReflectWidth: 0.20 },
+  { nx: 0.85, ny: 0.25, scale: 0.96, waterReflectY: 0.34, waterReflectSpan: 0.18, waterReflectWidth: 0.20 },
+  { nx: 0.15, ny: 0.45, scale: 0.94, waterReflectY: 0.51, waterReflectSpan: 0.14, waterReflectWidth: 0.16 },
+  { nx: 0.19, ny: 0.76, scale: 0.84, waterReflectY: 0.82, waterReflectSpan: 0.12, waterReflectWidth: 0.18 },
 ];
 
 /**
@@ -171,8 +171,8 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
         ? LONDON_HOTSPOTS
         : bgTheme === 'green_coast_day' || bgTheme === 'green_coast_night'
         ? GREEN_COAST_HOTSPOTS
-        : bgTheme === 'amalfi_day' || bgTheme === 'amalfi_night'
-        ? AMALFI_HOTSPOTS
+        : bgTheme === 'moonlit_bay'
+        ? MOONLIT_BAY_HOTSPOTS
         : PIRATE_BAY_HOTSPOTS;
 
     // Work at a crisp but mobile-friendly logical resolution scaled to cover the harbor container
