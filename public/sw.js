@@ -2,7 +2,7 @@
 // Handles background asset caching AND Standard Web Push (VAPID) notifications
 /* eslint-disable no-undef */
 
-const CACHE_NAME = 'king-of-deep-v8';
+const CACHE_NAME = 'king-of-deep-v9';
 const VIDEO_CACHE_NAME = 'king-of-deep-bg-video-v2';
 const BG_VIDEO_URL = '/background_video.mp4?v=2';
 

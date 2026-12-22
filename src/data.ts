@@ -1,6 +1,6 @@
 import { getLiveFishMarketQuote } from './utils/fishMarket';
-import pirateBayNoShipsImg from './assets/images/pirate_bay_no_ships_1797621587356.webp';
-import pirateBayNightNoShipsImg from './assets/images/pirate_bay_night_noships_1797772141090.webp';
+import pirateBayNoShipsImg from './assets/images/pirate_bay_day_full_v2.webp';
+import pirateBayNightNoShipsImg from './assets/images/pirate_bay_night_full_v2.webp';
 
 export {
   getMarketWindowInfo,
