@@ -154,8 +154,8 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
     let lastCaption = '';
     let lastRoundedPct = -1;
 
-    const MIN_SCENE_SWEEP_MS = 420;
-    const MAX_FORCE_COMPLETE_MS = 2600;
+    const MIN_SCENE_SWEEP_MS = 1400;
+    const MAX_FORCE_COMPLETE_MS = 4800;
 
     const applyVisuals = (pctValue: number) => {
       const clampedFill = Math.min(100, Math.max(0, pctValue));
@@ -204,7 +204,7 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
         if (canBootFinish) {
           targetRef.current = 100;
         } else {
-          const bootCurve = 82 * (1 - Math.exp(-elapsed / 950));
+          const bootCurve = 82 * (1 - Math.exp(-elapsed / 1800));
           const assetBonus = assetsRatioRef.current * 10;
           targetRef.current = Math.max(targetRef.current, Math.min(88, bootCurve + assetBonus));
         }
@@ -228,7 +228,7 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
       }
 
       const diff = targetRef.current - displayRef.current;
-      const speed = targetRef.current >= 100 ? 14.0 : 7.5;
+      const speed = targetRef.current >= 100 ? 8.0 : 3.2;
       const factor = 1 - Math.exp(-dt * speed);
       displayRef.current += diff * factor;
 
