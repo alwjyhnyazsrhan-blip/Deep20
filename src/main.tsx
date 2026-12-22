@@ -3,8 +3,108 @@ import { createRoot } from 'react-dom/client';
 import { isInstalledAppContext } from './hooks/usePWAInstall.ts';
 import './index.css';
 
-const loadAppModule = () => import('./App.tsx');
-const loadDownloadPageModule = () => import('./components/DownloadPage.tsx');
+const MODULE_RETRY_KEY = 'kod_module_reload_attempted';
+
+function isModuleImportError(error: unknown): boolean {
+  const msg = String((error as any)?.message || error || '').toLowerCase();
+  return (
+    msg.includes('importing a module script failed') ||
+    msg.includes('failed to fetch dynamically imported module') ||
+    msg.includes('error loading dynamically imported module') ||
+    msg.includes('loading chunk') ||
+    msg.includes('loading css chunk') ||
+    msg.includes('unable to preload css') ||
+    msg.includes('dynamically imported module')
+  );
+}
+
+function attemptSilentCacheReload(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const lastAttempt = Number(sessionStorage.getItem(MODULE_RETRY_KEY) || '0');
+    const now = Date.now();
+    // Guard against reload loops (allow at most 1 automatic reload per 20 seconds)
+    if (lastAttempt && now - lastAttempt < 20000) {
+      return false;
+    }
+    sessionStorage.setItem(MODULE_RETRY_KEY, String(now));
+  } catch {
+    return false;
+  }
+
+  const performReload = () => {
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('_r', String(Date.now()));
+      window.location.replace(nextUrl.toString());
+    } catch {
+      window.location.reload();
+    }
+  };
+
+  try {
+    const tasks: Promise<unknown>[] = [];
+    if ('serviceWorker' in navigator) {
+      tasks.push(
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+          .catch(() => {})
+      );
+    }
+    if ('caches' in window) {
+      tasks.push(
+        caches
+          .keys()
+          .then((names) => Promise.all(names.map((name) => caches.delete(name))))
+          .catch(() => {})
+      );
+    }
+    Promise.race([
+      Promise.all(tasks),
+      new Promise((resolve) => window.setTimeout(resolve, 600)),
+    ]).finally(performReload);
+  } catch {
+    performReload();
+  }
+  return true;
+}
+
+function importWithRecovery<T>(importer: () => Promise<T>): Promise<T> {
+  return importer().catch((err) => {
+    if (!isModuleImportError(err)) {
+      throw err;
+    }
+    return new Promise<T>((resolve, reject) => {
+      window.setTimeout(() => {
+        importer()
+          .then((mod) => {
+            try {
+              sessionStorage.removeItem(MODULE_RETRY_KEY);
+            } catch {}
+            resolve(mod);
+          })
+          .catch((retryErr) => {
+            if (isModuleImportError(retryErr) && attemptSilentCacheReload()) {
+              // Keep pending briefly while the page cleanly reloads fresh assets
+              return;
+            }
+            reject(retryErr);
+          });
+      }, 350);
+    });
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    attemptSilentCacheReload();
+  });
+}
+
+const loadAppModule = () => importWithRecovery(() => import('./App.tsx'));
+const loadDownloadPageModule = () => importWithRecovery(() => import('./components/DownloadPage.tsx'));
 
 if (typeof window !== 'undefined') {
   if (isInstalledAppContext()) {
@@ -29,20 +129,27 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
+  isRecovering: boolean;
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  public state: ErrorBoundaryState = { hasError: false, error: null };
+  public state: ErrorBoundaryState = { hasError: false, error: null, isRecovering: false };
 
   constructor(props: ErrorBoundaryProps) {
     super(props);
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, error };
+    return { hasError: true, error, isRecovering: isModuleImportError(error) };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    if (isModuleImportError(error) && attemptSilentCacheReload()) {
+      return;
+    }
+    if (this.state.isRecovering) {
+      this.setState({ isRecovering: false });
+    }
     console.error('[CRITICAL RUNTIME ERROR in React Tree]:', error, errorInfo);
   }
 
@@ -56,6 +163,9 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   render() {
     if (this.state.hasError) {
+      if (this.state.isRecovering) {
+        return <RouteLoadFallback />;
+      }
       return (
         <div style={{
           minHeight: '100vh',

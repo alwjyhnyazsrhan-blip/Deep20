@@ -24,6 +24,7 @@ interface TopBarHudProps {
   onClickShipSlot: (shipId?: string) => void;
   onClickOfflineBanner: () => void;
   onRefreshPage?: () => void | Promise<void>;
+  language?: string;
 }
 
 export const TopBarHud: React.FC<TopBarHudProps> = ({
@@ -44,7 +45,9 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
   onClickShipSlot,
   onClickOfflineBanner,
   onRefreshPage,
+  language = 'ar',
 }) => {
+  const isEn = language === 'en';
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleRefreshPage = async () => {
@@ -512,7 +515,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
         >
           <img
             src="/assets/alerts_tile.webp"
-            alt="التنبيهات"
+            alt={isEn ? 'Alerts' : 'التنبيهات'}
             width={120}
             height={125}
             loading="eager"
@@ -558,8 +561,8 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
           type="button"
           onClick={handleRefreshPage}
           disabled={isRefreshing}
-          title="تحديث الصفحة"
-          aria-label="تحديث الصفحة"
+          title={isEn ? 'Refresh page' : 'تحديث الصفحة'}
+          aria-label={isEn ? 'Refresh page' : 'تحديث الصفحة'}
           className="transition-transform duration-200 hover:scale-105 active:scale-95"
           style={{
             position: 'relative',
@@ -578,7 +581,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
         >
           <img
             src="/assets/refresh_gold_icon.webp"
-            alt="تحديث الصفحة"
+            alt={isEn ? 'Refresh page' : 'تحديث الصفحة'}
             width={256}
             height={256}
             loading="eager"
@@ -616,10 +619,10 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
             cursor: 'pointer',
             pointerEvents: 'auto',
           }}
-          title="انقر لعرض تفاصيل التنبيه"
+          title={isEn ? 'Tap for alert details' : 'انقر لعرض تفاصيل التنبيه'}
         >
           <span>⚠️</span>
-          <span>الإنترنت مفصول (المعاملات مجمدة)</span>
+          <span>{isEn ? 'Offline (Transactions paused)' : 'الإنترنت مفصول (المعاملات مجمدة)'}</span>
         </div>
       )}
     </div>

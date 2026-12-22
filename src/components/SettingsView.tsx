@@ -57,11 +57,18 @@ const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'en', label: 'English' },
 ];
 
-const GRAPHICS_OPTIONS: Array<{ value: GraphicsQuality; label: string }> = [
-  { value: 'high', label: 'عالية' },
-  { value: 'medium', label: 'متوسطة' },
-  { value: 'low', label: 'منخفضة' },
-];
+const GRAPHICS_OPTIONS: Record<'ar' | 'en', Array<{ value: GraphicsQuality; label: string }>> = {
+  ar: [
+    { value: 'high', label: 'عالية' },
+    { value: 'medium', label: 'متوسطة' },
+    { value: 'low', label: 'منخفضة' },
+  ],
+  en: [
+    { value: 'high', label: 'High' },
+    { value: 'medium', label: 'Medium' },
+    { value: 'low', label: 'Low' },
+  ],
+};
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   playerId,
@@ -111,10 +118,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const dropdownContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (language && language !== selectedLang) {
+    if (language === 'ar' || language === 'en') {
       setSelectedLang(language);
     }
-  }, [language, selectedLang]);
+  }, [language]);
+
+  const isEn = selectedLang === 'en';
+  const activeGraphicsOptions = isEn ? GRAPHICS_OPTIONS.en : GRAPHICS_OPTIONS.ar;
 
   useEffect(() => {
     document.documentElement.dataset.graphicsQuality = graphicsQuality;
@@ -133,14 +143,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const res = await setupWebPushNotifications(playerId, { promptIfDefault: true });
       setNotifPermission(getNotificationPermissionStatus());
       if (res.success && res.subscribed) {
-        showToast('تم تفعيل إشعارات الهجوم الخارجية (Web Push) وربطها بحسابك بنجاح! 🔔', 'success');
+        showToast(
+          isEn
+            ? 'Attack push notifications enabled and linked to your account! 🔔'
+            : 'تم تفعيل إشعارات الهجوم الخارجية (Web Push) وربطها بحسابك بنجاح! 🔔',
+          'success'
+        );
       } else if (res.success) {
-        showToast(res.error || 'تم منح إذن الإشعارات بنجاح 🔔', 'info');
+        showToast(
+          res.error || (isEn ? 'Notification permission granted 🔔' : 'تم منح إذن الإشعارات بنجاح 🔔'),
+          'info'
+        );
       } else {
-        showToast(res.error || 'تعذر تفعيل الإشعارات حالياً', 'warning');
+        showToast(
+          res.error || (isEn ? 'Could not enable notifications right now' : 'تعذر تفعيل الإشعارات حالياً'),
+          'warning'
+        );
       }
     } catch (_err) {
-      showToast('خطأ أثناء تفعيل الإشعارات', 'error');
+      showToast(isEn ? 'Error enabling notifications' : 'خطأ أثناء تفعيل الإشعارات', 'error');
     } finally {
       setNotifLoading(false);
     }
@@ -149,23 +170,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleTestNotification = () => {
     const isGranted = getNotificationPermissionStatus() === 'granted';
     if (!isGranted) {
-      showToast('يرجى أولاً تفعيل إذن الإشعارات عبر الزر أعلاه', 'warning');
+      showToast(
+        isEn
+          ? 'Please enable notification permission first using the button above'
+          : 'يرجى أولاً تفعيل إذن الإشعارات عبر الزر أعلاه',
+        'warning'
+      );
       return;
     }
     playNavalAlertSound();
     void showSystemNotification({
       id: `test_${Date.now()}`,
       attackerId: 'test_pirate',
-      attackerName: 'القرصان الملثم',
+      attackerName: isEn ? 'Masked Pirate' : 'القرصان الملثم',
       attackerAvatar: '🏴‍☠️',
-      weaponTitle: 'صاروخ تجريبي',
+      weaponTitle: isEn ? 'Test Rocket' : 'صاروخ تجريبي',
       weaponIcon: '🚀',
-      summary: 'هذا إشعار تجريبي للتحقق من وصول تنبيهات الهجوم إلى جهازك بنجاح!',
+      summary: isEn
+        ? 'This is a test notification to verify attack alerts reach your device!'
+        : 'هذا إشعار تجريبي للتحقق من وصول تنبيهات الهجوم إلى جهازك بنجاح!',
       damage: 1500,
-      time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      time: new Date().toLocaleTimeString(isEn ? 'en-US' : 'ar-EG', { hour: '2-digit', minute: '2-digit' }),
       eventType: 'ROCKET',
     });
-    showToast('تم إرسال إشعار تجريبي إلى جهازك بنجاح! 🚀', 'success');
+    showToast(
+      isEn
+        ? 'Test notification sent to your device! 🚀'
+        : 'تم إرسال إشعار تجريبي إلى جهازك بنجاح! 🚀',
+      'success'
+    );
   };
 
   useEffect(() => {
@@ -188,14 +221,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const currentLanguageLabel =
     LANGUAGE_OPTIONS.find((opt) => opt.value === selectedLang)?.label || 'العربية';
   const currentGraphicsLabel =
-    GRAPHICS_OPTIONS.find((opt) => opt.value === graphicsQuality)?.label || 'عالية';
+    activeGraphicsOptions.find((opt) => opt.value === graphicsQuality)?.label || (isEn ? 'High' : 'عالية');
 
   const handleSelectLanguage = (value: string) => {
-    setSelectedLang(value);
-    setLanguage?.(value);
+    const nextLang = value === 'en' ? 'en' : 'ar';
+    setSelectedLang(nextLang);
+    setLanguage?.(nextLang);
+    document.documentElement.lang = nextLang;
+    document.documentElement.dataset.lang = nextLang;
+    try {
+      window.localStorage.setItem('deep_kings_language', nextLang);
+    } catch {
+      // Ignore storage failures
+    }
     setOpenDropdown(null);
-    const label = LANGUAGE_OPTIONS.find((opt) => opt.value === value)?.label || value;
-    showToast(`تم تغيير لغة اللعبة إلى ${label}`, 'success');
+    showToast(
+      nextLang === 'en'
+        ? 'Game language changed to English'
+        : 'تم تغيير لغة اللعبة إلى العربية',
+      'success'
+    );
   };
 
   const handleSelectGraphics = (value: GraphicsQuality) => {
@@ -207,8 +252,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
     document.documentElement.dataset.graphicsQuality = value;
     setOpenDropdown(null);
-    const label = GRAPHICS_OPTIONS.find((opt) => opt.value === value)?.label || value;
-    showToast(`تم ضبط جودة الرسوم على: ${label}`, 'success');
+    const label = activeGraphicsOptions.find((opt) => opt.value === value)?.label || value;
+    showToast(
+      isEn ? `Graphics quality set to: ${label}` : `تم ضبط جودة الرسوم على: ${label}`,
+      'success'
+    );
   };
 
   const handleCopyPlayerId = async () => {
@@ -227,10 +275,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         document.body.removeChild(tempInput);
       }
       setCopiedId(true);
-      showToast('تم نسخ معرّف اللاعب بنجاح', 'success');
+      showToast(isEn ? 'Player ID copied!' : 'تم نسخ معرّف اللاعب بنجاح', 'success');
       window.setTimeout(() => setCopiedId(false), 2000);
     } catch {
-      showToast('تعذر نسخ معرّف اللاعب', 'error');
+      showToast(isEn ? 'Could not copy Player ID' : 'تعذر نسخ معرّف اللاعب', 'error');
     }
   };
 
@@ -248,21 +296,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setPasswordFeedback(null);
 
     if (!currentPassword.trim()) {
-      setPasswordFeedback({ type: 'error', text: 'يرجى إدخال كلمة المرور الحالية.' });
+      setPasswordFeedback({ type: 'error', text: isEn ? 'Please enter your current password.' : 'يرجى إدخال كلمة المرور الحالية.' });
       return;
     }
     if (newPassword.length < 6) {
-      setPasswordFeedback({ type: 'error', text: 'يجب أن تتكون كلمة المرور الجديدة من 6 أحرف على الأقل.' });
+      setPasswordFeedback({ type: 'error', text: isEn ? 'New password must be at least 6 characters.' : 'يجب أن تتكون كلمة المرور الجديدة من 6 أحرف على الأقل.' });
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordFeedback({ type: 'error', text: 'كلمة المرور الجديدة وتأكيدها غير متطابقتين.' });
+      setPasswordFeedback({ type: 'error', text: isEn ? 'New password and confirmation do not match.' : 'كلمة المرور الجديدة وتأكيدها غير متطابقتين.' });
       return;
     }
 
     const currentUser = auth.currentUser;
     if (!currentUser || !currentUser.email) {
-      setPasswordFeedback({ type: 'error', text: 'لا يوجد حساب متصل بالبريد الإلكتروني حالياً.' });
+      setPasswordFeedback({ type: 'error', text: isEn ? 'No email account is currently linked.' : 'لا يوجد حساب متصل بالبريد الإلكتروني حالياً.' });
       return;
     }
 
@@ -275,19 +323,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setPasswordFeedback({ type: 'success', text: 'تم تغيير كلمة المرور بنجاح.' });
-      showToast('تم تغيير كلمة المرور بنجاح', 'success');
+      setPasswordFeedback({ type: 'success', text: isEn ? 'Password changed successfully.' : 'تم تغيير كلمة المرور بنجاح.' });
+      showToast(isEn ? 'Password changed successfully' : 'تم تغيير كلمة المرور بنجاح', 'success');
     } catch (err: any) {
       const code = String(err?.code || '');
-      let msg = 'تعذر تغيير كلمة المرور. يرجى التحقق من البيانات والمحاولة مجدداً.';
+      let msg = isEn
+        ? 'Could not change password. Please check your details and try again.'
+        : 'تعذر تغيير كلمة المرور. يرجى التحقق من البيانات والمحاولة مجدداً.';
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
-        msg = 'كلمة المرور الحالية غير صحيحة.';
+        msg = isEn ? 'Current password is incorrect.' : 'كلمة المرور الحالية غير صحيحة.';
       } else if (code === 'auth/weak-password') {
-        msg = 'كلمة المرور الجديدة ضعيفة جداً. اختر كلمة مرور أقوى.';
+        msg = isEn ? 'New password is too weak. Choose a stronger password.' : 'كلمة المرور الجديدة ضعيفة جداً. اختر كلمة مرور أقوى.';
       } else if (code === 'auth/requires-recent-login') {
-        msg = 'يرجى إعادة تسجيل الدخول ثم المحاولة مرة أخرى.';
+        msg = isEn ? 'Please sign in again and try again.' : 'يرجى إعادة تسجيل الدخول ثم المحاولة مرة أخرى.';
       } else if (code === 'auth/too-many-requests') {
-        msg = 'تم تجاوز عدد المحاولات المسموح بها. يرجى الانتظار قليلاً.';
+        msg = isEn ? 'Too many attempts. Please wait a moment.' : 'تم تجاوز عدد المحاولات المسموح بها. يرجى الانتظار قليلاً.';
       }
       setPasswordFeedback({ type: 'error', text: msg });
     } finally {
@@ -302,12 +352,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       await handleSendPasswordReset();
       setPasswordFeedback({
         type: 'success',
-        text: 'تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني.',
+        text: isEn
+          ? 'Password reset link sent to your email.'
+          : 'تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني.',
       });
     } catch {
       setPasswordFeedback({
         type: 'error',
-        text: 'تعذر إرسال رابط إعادة التعيين حالياً.',
+        text: isEn
+          ? 'Could not send reset link right now.'
+          : 'تعذر إرسال رابط إعادة التعيين حالياً.',
       });
     } finally {
       setResetLinkLoading(false);
@@ -347,7 +401,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="relative mx-auto w-full max-w-[924px] shrink-0">
         <img
           src="/assets/aistudio/settings_hero_top.webp"
-          alt="ملوك الأعماق"
+          alt={isEn ? 'Kings of the Deep' : 'ملوك الأعماق'}
           referrerPolicy="no-referrer"
           className="block w-full h-auto object-cover"
         />
@@ -364,14 +418,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <button
           type="button"
           onClick={onClose}
-          aria-label="العودة"
-          title="العودة"
+          aria-label={isEn ? 'Back' : 'العودة'}
+          title={isEn ? 'Back' : 'العودة'}
           className="absolute left-[3.5%] top-[15.2%] aspect-square w-[14.2%] rounded-full border-0 bg-transparent transition-transform duration-150 hover:scale-105 hover:shadow-[0_0_24px_rgba(253,224,71,0.75)] active:scale-95 focus-visible:outline-4 focus-visible:outline-[#FDE047] cursor-pointer"
         />
       </div>
 
       {/* Main Content Container */}
-      <div dir="rtl" className="relative z-10 mx-auto flex w-full max-w-[924px] flex-1 flex-col px-6 pb-3">
+      <div dir={isEn ? 'ltr' : 'rtl'} className="relative z-10 mx-auto flex w-full max-w-[924px] flex-1 flex-col px-6 pb-3">
         {/* Ornate Navy & Gold Settings Frame */}
         <div
           className="relative -mt-4 flex w-full flex-col rounded-[34px] border-[4px] border-[#EAB84B] px-6 pt-13 pb-8"
@@ -400,7 +454,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className="pointer-events-none absolute bottom-[-6px] left-[-6px] h-7 w-7 rounded-bl-[22px] border-b-[6px] border-l-[6px] border-[#FDE047]"
           />
 
-          {/* Overlapping Top Title Plaque: الإعدادات */}
+          {/* Overlapping Top Title Plaque: الإعدادات / Settings */}
           <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2">
             <div
               className="flex h-[84px] min-w-[408px] items-center justify-center gap-3.5 rounded-full border-[4px] border-[#F4C44E] px-11"
@@ -412,7 +466,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }}
             >
               <span className="text-[42px] font-black tracking-wide text-[#FCD34D] drop-shadow-[0_3px_6px_rgba(0,0,0,0.9)]">
-                الإعدادات
+                {isEn ? 'Settings' : 'الإعدادات'}
               </span>
               <Settings
                 size={44}
@@ -422,9 +476,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {/* ==================== SECTION 1: معلومات الحساب ==================== */}
+          {/* ==================== SECTION 1: معلومات الحساب / Account Info ==================== */}
           <section className="mt-3.5 w-full">
-            {/* Right-aligned ornate tab header */}
             <div className="flex justify-start">
               <div
                 className="relative z-10 -mb-[3px] inline-flex items-center gap-3 rounded-t-[22px] border-t-[3px] border-x-[3px] border-[#D9A73E] px-6 py-2.5"
@@ -439,7 +492,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="shrink-0 text-[#FACC15] fill-[#FACC15]/90"
                 />
                 <h2 className="m-0 text-[32px] font-black text-[#F8D062] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
-                  معلومات الحساب
+                  {isEn ? 'Account Info' : 'معلومات الحساب'}
                 </h2>
               </div>
             </div>
@@ -453,29 +506,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 boxShadow: 'inset 0 2px 18px rgba(0,0,0,0.45)',
               }}
             >
-              {/* Right Column: Player ID & Email */}
               <div className="flex min-w-0 flex-1 flex-col">
-                {/* Row 1: معرّف اللاعب */}
+                {/* Row 1: Player ID */}
                 <button
                   type="button"
                   onClick={handleCopyPlayerId}
-                  title="اضغط لنسخ معرّف اللاعب"
-                  className="group flex w-full items-center justify-between gap-4 rounded-[16px] px-2 py-2.5 text-right transition-colors hover:bg-white/5 active:scale-[0.995] cursor-pointer"
+                  title={isEn ? 'Tap to copy Player ID' : 'اضغط لنسخ معرّف اللاعب'}
+                  className={`group flex w-full items-center justify-between gap-4 rounded-[16px] px-2 py-2.5 ${isEn ? 'text-left' : 'text-right'} transition-colors hover:bg-white/5 active:scale-[0.995] cursor-pointer`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-4">
                     <div className="flex h-[64px] w-[64px] shrink-0 items-center justify-center rounded-[16px] bg-[#0B2D57] border-[2px] border-[#EAB84B]/60 text-[#FACC15]">
                       <User size={38} strokeWidth={2.4} className="fill-[#FACC15]/85" />
                     </div>
-                    <div className="min-w-0 flex-1 text-right">
+                    <div className={`min-w-0 flex-1 ${isEn ? 'text-left' : 'text-right'}`}>
                       <div className="flex items-center gap-3">
                         <span className="text-[29px] font-black leading-tight text-white">
-                          معرّف اللاعب
+                          {isEn ? 'Player ID' : 'معرّف اللاعب'}
                         </span>
                         <span className="inline-flex items-center gap-1.5 text-[21px] font-extrabold text-[#FDE047] opacity-85 group-hover:opacity-100">
                           {copiedId ? (
                             <>
                               <Check size={23} strokeWidth={3} className="text-[#4ADE80]" />
-                              <span className="text-[#4ADE80]">تم النسخ</span>
+                              <span className="text-[#4ADE80]">{isEn ? 'Copied' : 'تم النسخ'}</span>
                             </>
                           ) : (
                             <Copy size={21} strokeWidth={2.4} />
@@ -484,7 +536,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </div>
                       <div
                         dir="ltr"
-                        className="mt-1 break-all text-right font-mono text-[26px] font-bold leading-snug tabular-nums text-[#E2F0FF] select-text"
+                        className={`mt-1 break-all ${isEn ? 'text-left' : 'text-right'} font-mono text-[26px] font-bold leading-snug tabular-nums text-[#E2F0FF] select-text`}
                       >
                         {resolvedPlayerId || '—'}
                       </div>
@@ -501,30 +553,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }}
                 />
 
-                {/* Row 2: البريد الإلكتروني */}
+                {/* Row 2: Email */}
                 <div className="flex w-full items-center gap-4 px-2 py-2.5">
                   <div className="flex h-[64px] w-[64px] shrink-0 items-center justify-center rounded-[16px] bg-[#0B2D57] border-[2px] border-[#EAB84B]/60 text-[#FACC15]">
                     <Mail size={36} strokeWidth={2.4} />
                   </div>
-                  <div className="min-w-0 flex-1 text-right">
+                  <div className={`min-w-0 flex-1 ${isEn ? 'text-left' : 'text-right'}`}>
                     <div className="text-[29px] font-black leading-tight text-white">
-                      البريد الإلكتروني
+                      {isEn ? 'Email Address' : 'البريد الإلكتروني'}
                     </div>
                     <div
                       dir="ltr"
-                      className="mt-1 break-all text-right text-[26px] font-bold leading-snug text-[#E2F0FF] select-text"
+                      className={`mt-1 break-all ${isEn ? 'text-left' : 'text-right'} text-[26px] font-bold leading-snug text-[#E2F0FF] select-text`}
                     >
-                      {resolvedEmail || 'غير مرتبط ببريد إلكتروني'}
+                      {resolvedEmail || (isEn ? 'No email linked' : 'غير مرتبط ببريد إلكتروني')}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Left Column: Royal Blue & Gold Crown Shield Emblem */}
               <div className="flex shrink-0 items-center justify-center pl-1">
                 <img
                   src="/assets/aistudio/settings_crown_shield.webp"
-                  alt="شعار القائد"
+                  alt={isEn ? 'Captain Emblem' : 'شعار القائد'}
                   referrerPolicy="no-referrer"
                   className="h-[182px] w-auto object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.8)]"
                 />
@@ -532,9 +583,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </section>
 
-          {/* ==================== SECTION 2: اللغة والواجهة ==================== */}
+          {/* ==================== SECTION 2: اللغة والواجهة / Language & Interface ==================== */}
           <section ref={dropdownContainerRef} className="mt-6 w-full">
-            {/* Right-aligned ornate tab header */}
             <div className="flex justify-start">
               <div
                 className="relative z-10 -mb-[3px] inline-flex items-center gap-3 rounded-t-[22px] border-t-[3px] border-x-[3px] border-[#D9A73E] px-6 py-2.5"
@@ -549,12 +599,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="shrink-0 text-[#FACC15]"
                 />
                 <h2 className="m-0 text-[32px] font-black text-[#F8D062] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
-                  اللغة والواجهة
+                  {isEn ? 'Language & Interface' : 'اللغة والواجهة'}
                 </h2>
               </div>
             </div>
 
-            {/* Language & Interface Box */}
             <div
               className="flex w-full flex-col gap-4 rounded-b-[26px] rounded-tl-[26px] border-[3px] border-[#D9A73E] px-6 py-5"
               style={{
@@ -563,12 +612,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 boxShadow: 'inset 0 2px 18px rgba(0,0,0,0.45)',
               }}
             >
-              {/* Row 1: لغة اللعبة */}
+              {/* Row 1: Game Language */}
               <div className="flex items-center justify-between gap-5">
                 <div className="flex items-center gap-4">
                   <Globe size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
                   <span className="text-[32px] font-black text-white whitespace-nowrap">
-                    لغة اللعبة
+                    {isEn ? 'Game Language' : 'لغة اللعبة'}
                   </span>
                 </div>
 
@@ -598,7 +647,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
 
                   {openDropdown === 'language' && (
-                    <div className="absolute left-0 top-[86px] z-30 w-full overflow-hidden rounded-[20px] border-[3px] border-[#FACC15] bg-[#061C3A] shadow-[0_14px_34px_rgba(0,0,0,0.85)]">
+                    <div className={`absolute ${isEn ? 'right-0' : 'left-0'} top-[86px] z-30 w-full overflow-hidden rounded-[20px] border-[3px] border-[#FACC15] bg-[#061C3A] shadow-[0_14px_34px_rgba(0,0,0,0.85)]`}>
                       {LANGUAGE_OPTIONS.map((opt) => {
                         const isSelected = selectedLang === opt.value;
                         return (
@@ -622,12 +671,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              {/* Row 2: جودة الرسوم */}
+              {/* Row 2: Graphics Quality */}
               <div className="flex items-center justify-between gap-5">
                 <div className="flex items-center gap-4">
                   <Monitor size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
                   <span className="text-[32px] font-black text-white whitespace-nowrap">
-                    جودة الرسوم
+                    {isEn ? 'Graphics Quality' : 'جودة الرسوم'}
                   </span>
                 </div>
 
@@ -657,8 +706,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
 
                   {openDropdown === 'graphics' && (
-                    <div className="absolute left-0 top-[86px] z-30 w-full overflow-hidden rounded-[20px] border-[3px] border-[#FACC15] bg-[#061C3A] shadow-[0_14px_34px_rgba(0,0,0,0.85)]">
-                      {GRAPHICS_OPTIONS.map((opt) => {
+                    <div className={`absolute ${isEn ? 'right-0' : 'left-0'} top-[86px] z-30 w-full overflow-hidden rounded-[20px] border-[3px] border-[#FACC15] bg-[#061C3A] shadow-[0_14px_34px_rgba(0,0,0,0.85)]`}>
+                      {activeGraphicsOptions.map((opt) => {
                         const isSelected = graphicsQuality === opt.value;
                         return (
                           <button
@@ -681,12 +730,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              {/* Row 3: الخلفية المتحركة */}
+              {/* Row 3: Animated Background */}
               <div className="flex items-center justify-between gap-5">
                 <div className="flex items-center gap-4">
                   <Film size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
                   <span className="text-[32px] font-black text-white whitespace-nowrap">
-                    الخلفية المتحركة
+                    {isEn ? 'Animated Background' : 'الخلفية المتحركة'}
                   </span>
                 </div>
 
@@ -698,7 +747,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     const nextDisable = !disableAnimatedBackground;
                     setDisableAnimatedBackground?.(nextDisable);
                     showToast(
-                      nextDisable ? 'تم إيقاف الخلفية المتحركة' : 'تم تفعيل الخلفية المتحركة',
+                      isEn
+                        ? nextDisable
+                          ? 'Animated background turned off'
+                          : 'Animated background turned on'
+                        : nextDisable
+                        ? 'تم إيقاف الخلفية المتحركة'
+                        : 'تم تفعيل الخلفية المتحركة',
                       'success'
                     );
                   }}
@@ -724,7 +779,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                 >
                   <span className="flex-1 text-center drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]">
-                    {!disableAnimatedBackground ? 'مفعّلة' : 'متوقفة'}
+                    {!disableAnimatedBackground ? (isEn ? 'Enabled' : 'مفعّلة') : isEn ? 'Disabled' : 'متوقفة'}
                   </span>
                   <span
                     className={`flex h-[42px] w-[78px] shrink-0 items-center rounded-full border-[2.5px] p-1 transition-all ${
@@ -742,12 +797,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
 
-              {/* Row 4: وضع توفير الطاقة */}
+              {/* Row 4: Power Saver */}
               <div className="flex items-center justify-between gap-5">
                 <div className="flex items-center gap-4">
                   <BatteryCharging size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
                   <span className="text-[32px] font-black text-white whitespace-nowrap">
-                    توفير الطاقة
+                    {isEn ? 'Power Saver' : 'توفير الطاقة'}
                   </span>
                 </div>
 
@@ -759,7 +814,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     const nextPowerSaver = !powerSaver;
                     setPowerSaver?.(nextPowerSaver);
                     showToast(
-                      nextPowerSaver ? 'تم تفعيل وضع توفير الطاقة' : 'تم إيقاف وضع توفير الطاقة',
+                      isEn
+                        ? nextPowerSaver
+                          ? 'Power saver mode enabled'
+                          : 'Power saver mode disabled'
+                        : nextPowerSaver
+                        ? 'تم تفعيل وضع توفير الطاقة'
+                        : 'تم إيقاف وضع توفير الطاقة',
                       'success'
                     );
                   }}
@@ -785,7 +846,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                 >
                   <span className="flex-1 text-center drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]">
-                    {powerSaver ? 'مفعّل' : 'متوقف'}
+                    {powerSaver ? (isEn ? 'Enabled' : 'مفعّل') : isEn ? 'Disabled' : 'متوقف'}
                   </span>
                   <span
                     className={`flex h-[42px] w-[78px] shrink-0 items-center rounded-full border-[2.5px] p-1 transition-all ${
@@ -803,17 +864,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
 
-              {/* Row 5: إشعارات الهجوم والمعارك (Push & In-App Alerts) */}
+              {/* Row 5: Push Notifications */}
               <div className="flex flex-col gap-3 pt-3 border-t border-[#D9A73E]/30">
                 <div className="flex items-center justify-between gap-5">
                   <div className="flex items-center gap-4">
                     <Bell size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
-                    <div className="flex flex-col text-right">
+                    <div className={`flex flex-col ${isEn ? 'text-left' : 'text-right'}`}>
                       <span className="text-[32px] font-black text-white whitespace-nowrap">
-                        إشعارات الهجوم الخارجية
+                        {isEn ? 'Attack Push Alerts' : 'إشعارات الهجوم الخارجية'}
                       </span>
                       <span className="text-[20px] font-semibold text-[#CBD5E1]">
-                        تنبيهات فورية عند مهاجمة سفينتك حتى واللعبة مغلقة
+                        {isEn
+                          ? 'Instant alerts when your ship is attacked, even when closed'
+                          : 'تنبيهات فورية عند مهاجمة سفينتك حتى واللعبة مغلقة'}
                       </span>
                     </div>
                   </div>
@@ -845,9 +908,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       }
                     >
                       {notifLoading
-                        ? 'جاري التفعيل...'
+                        ? isEn
+                          ? 'Enabling...'
+                          : 'جاري التفعيل...'
                         : notifPermission === 'granted'
-                        ? 'مفعّلة بنجاح ✅'
+                        ? isEn
+                          ? 'Enabled ✅'
+                          : 'مفعّلة بنجاح ✅'
+                        : isEn
+                        ? 'Enable Alerts 🔔'
                         : 'تفعيل الإشعارات 🔔'}
                     </button>
 
@@ -855,10 +924,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={handleTestNotification}
-                        title="تجربة إشعار هجوم تجريبي"
+                        title={isEn ? 'Send a test attack alert' : 'تجربة إشعار هجوم تجريبي'}
                         className="flex h-[78px] px-5 items-center justify-center rounded-full border-[3px] border-[#93C5FD] bg-gradient-to-b from-[#2563EB] to-[#1E40AF] text-white text-[24px] font-black hover:brightness-110 active:scale-[0.98] cursor-pointer shadow-lg"
                       >
-                        اختبار 🧪
+                        {isEn ? 'Test 🧪' : 'اختبار 🧪'}
                       </button>
                     )}
                   </div>
@@ -869,7 +938,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* ==================== 3 GLOSSY METALLIC ACTION BUTTONS ==================== */}
           <div className="mx-auto mt-7 flex w-[82%] flex-col gap-4">
-            {/* Button 1: Blue Glossy — تغيير كلمة المرور */}
             <button
               type="button"
               onClick={openPasswordModal}
@@ -887,11 +955,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="shrink-0 text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
               />
               <span className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
-                تغيير كلمة المرور
+                {isEn ? 'Change Password' : 'تغيير كلمة المرور'}
               </span>
             </button>
 
-            {/* Button 2: Green Glossy — تسجيل خروج */}
             <button
               type="button"
               onClick={() => setActiveModal('logout')}
@@ -909,11 +976,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="shrink-0 text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
               />
               <span className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
-                تسجيل خروج
+                {isEn ? 'Sign Out' : 'تسجيل خروج'}
               </span>
             </button>
 
-            {/* Button 3: Red Glossy — حذف الحساب */}
             <button
               type="button"
               onClick={() => setActiveModal('delete')}
@@ -931,7 +997,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="shrink-0 text-[#FDE047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"
               />
               <span className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
-                حذف الحساب
+                {isEn ? 'Delete Account' : 'حذف الحساب'}
               </span>
             </button>
           </div>
@@ -953,9 +1019,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               />
             </div>
             <p className="m-0 flex-1 text-center text-[27px] font-black leading-relaxed text-[#FDE68A]">
-              حذف الحساب نهائي ولا يمكن استرجاعه
-              <br />
-              وتأكد من حفظ بياناتك قبل الحذف
+              {isEn ? (
+                <>
+                  Account deletion is permanent and irreversible.
+                  <br />
+                  Make sure your data is saved before deleting.
+                </>
+              ) : (
+                <>
+                  حذف الحساب نهائي ولا يمكن استرجاعه
+                  <br />
+                  وتأكد من حفظ بياناتك قبل الحذف
+                </>
+              )}
             </p>
             <div className="w-[20px] shrink-0" aria-hidden="true" />
           </div>
@@ -964,7 +1040,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* ==================== BOTTOM OCEAN FLOOR & GOLD BACK BUTTON ==================== */}
       <footer className="relative mx-auto mt-auto flex min-h-[186px] w-full max-w-[924px] shrink-0 items-center justify-center px-6 pt-3 pb-7">
-        {/* Bottom-left golden treasure chest artwork */}
         <img
           src="/assets/aistudio/settings_bottom_chest.webp"
           alt=""
@@ -973,7 +1048,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="pointer-events-none absolute bottom-0 left-0 z-0 w-[236px] object-contain select-none"
         />
 
-        {/* Bottom-right pirate skull & corals artwork */}
         <img
           src="/assets/aistudio/settings_bottom_skull.webp"
           alt=""
@@ -982,11 +1056,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="pointer-events-none absolute bottom-0 right-0 z-0 w-[250px] object-contain select-none"
         />
 
-        {/* Center Ornate Gold Back CTA */}
         <button
           type="button"
           onClick={onClose}
-          dir="rtl"
+          dir={isEn ? 'ltr' : 'rtl'}
           className="relative z-10 flex h-[98px] min-w-[380px] items-center justify-center gap-4 rounded-[24px] border-[4px] border-[#FEF08A] px-11 text-[41px] font-black text-[#1B1002] transition-all hover:brightness-105 active:scale-95 cursor-pointer"
           style={{
             background:
@@ -995,7 +1068,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               '0 10px 28px rgba(0,0,0,0.8), 0 0 22px rgba(250,204,21,0.38), inset 0 3px 0 rgba(255,255,255,0.85)',
           }}
         >
-          <span>عودة</span>
+          <span>{isEn ? 'Back' : 'عودة'}</span>
           <ArrowLeft size={44} strokeWidth={3.2} className="shrink-0 text-[#1B1002]" />
         </button>
       </footer>
@@ -1003,7 +1076,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* ==================== CHANGE PASSWORD MODAL ==================== */}
       {activeModal === 'password' && (
         <div
-          dir="rtl"
+          dir={isEn ? 'ltr' : 'rtl'}
           onClick={() => !passwordLoading && !resetLinkLoading && setActiveModal(null)}
           className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/75 p-8"
         >
@@ -1016,28 +1089,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <Lock size={44} strokeWidth={2.4} />
               </div>
               <h3 className="m-0 text-[42px] font-black text-[#FDE047]">
-                تغيير كلمة المرور
+                {isEn ? 'Change Password' : 'تغيير كلمة المرور'}
               </h3>
             </div>
 
             <form onSubmit={handleSubmitPasswordChange} className="flex flex-col gap-6">
               <div className="flex flex-col gap-3">
                 <label className="text-[31px] font-extrabold text-[#E2F0FF]">
-                  كلمة المرور الحالية
+                  {isEn ? 'Current Password' : 'كلمة المرور الحالية'}
                 </label>
                 <div className="relative">
                   <input
                     type={showPasswords ? 'text' : 'password'}
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="أدخل كلمة المرور الحالية"
-                    className="h-[100px] w-full rounded-[22px] border-[3px] border-[#D9A73E] bg-[#04142B] px-6 pl-20 text-[32px] font-bold text-white placeholder:text-slate-400 outline-none focus:border-[#FDE047]"
+                    placeholder={isEn ? 'Enter current password' : 'أدخل كلمة المرور الحالية'}
+                    className={`h-[100px] w-full rounded-[22px] border-[3px] border-[#D9A73E] bg-[#04142B] px-6 ${isEn ? 'pr-20' : 'pl-20'} text-[32px] font-bold text-white placeholder:text-slate-400 outline-none focus:border-[#FDE047]`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPasswords((v) => !v)}
-                    aria-label={showPasswords ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                    className="absolute top-1/2 left-5 -translate-y-1/2 p-2 text-[#FACC15] hover:text-[#FEF08A] cursor-pointer"
+                    aria-label={isEn ? (showPasswords ? 'Hide password' : 'Show password') : showPasswords ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                    className={`absolute top-1/2 ${isEn ? 'right-5' : 'left-5'} -translate-y-1/2 p-2 text-[#FACC15] hover:text-[#FEF08A] cursor-pointer`}
                   >
                     {showPasswords ? <EyeOff size={40} strokeWidth={2.3} /> : <Eye size={40} strokeWidth={2.3} />}
                   </button>
@@ -1046,26 +1119,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               <div className="flex flex-col gap-3">
                 <label className="text-[31px] font-extrabold text-[#E2F0FF]">
-                  كلمة المرور الجديدة
+                  {isEn ? 'New Password' : 'كلمة المرور الجديدة'}
                 </label>
                 <input
                   type={showPasswords ? 'text' : 'password'}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="6 أحرف على الأقل"
+                  placeholder={isEn ? 'At least 6 characters' : '6 أحرف على الأقل'}
                   className="h-[100px] w-full rounded-[22px] border-[3px] border-[#D9A73E] bg-[#04142B] px-6 text-[32px] font-bold text-white placeholder:text-slate-400 outline-none focus:border-[#FDE047]"
                 />
               </div>
 
               <div className="flex flex-col gap-3">
                 <label className="text-[31px] font-extrabold text-[#E2F0FF]">
-                  تأكيد كلمة المرور الجديدة
+                  {isEn ? 'Confirm New Password' : 'تأكيد كلمة المرور الجديدة'}
                 </label>
                 <input
                   type={showPasswords ? 'text' : 'password'}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="أعد إدخال كلمة المرور الجديدة"
+                  placeholder={isEn ? 'Re-enter new password' : 'أعد إدخال كلمة المرور الجديدة'}
                   className="h-[100px] w-full rounded-[22px] border-[3px] border-[#D9A73E] bg-[#04142B] px-6 text-[32px] font-bold text-white placeholder:text-slate-400 outline-none focus:border-[#FDE047]"
                 />
               </div>
@@ -1088,7 +1161,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   disabled={passwordLoading}
                   className="flex h-[104px] flex-1 items-center justify-center rounded-full border-[3.5px] border-[#FEF08A] bg-gradient-to-b from-[#3B82F6] to-[#1D4ED8] text-[35px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] disabled:opacity-60 cursor-pointer"
                 >
-                  {passwordLoading ? 'جاري الحفظ...' : 'حفظ كلمة المرور'}
+                  {passwordLoading
+                    ? isEn
+                      ? 'Saving...'
+                      : 'جاري الحفظ...'
+                    : isEn
+                    ? 'Save Password'
+                    : 'حفظ كلمة المرور'}
                 </button>
                 <button
                   type="button"
@@ -1096,7 +1175,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={() => setActiveModal(null)}
                   className="flex h-[104px] items-center justify-center rounded-full border-[3px] border-[#D9A73E] bg-[#0B2A52] px-10 text-[35px] font-black text-[#FDE047] transition-all hover:bg-[#12396B] cursor-pointer"
                 >
-                  إلغاء
+                  {isEn ? 'Cancel' : 'إلغاء'}
                 </button>
               </div>
             </form>
@@ -1110,7 +1189,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="text-[28px] font-extrabold text-[#FDE047] underline underline-offset-8 hover:text-white disabled:opacity-60 cursor-pointer"
                 >
                   {resetLinkLoading
-                    ? 'جاري إرسال الرابط...'
+                    ? isEn
+                      ? 'Sending link...'
+                      : 'جاري إرسال الرابط...'
+                    : isEn
+                    ? 'Forgot password? Send a reset link to your email'
                     : 'نسيت كلمة المرور؟ أرسل رابط إعادة التعيين إلى البريد الإلكتروني'}
                 </button>
               </div>
@@ -1122,7 +1205,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* ==================== LOGOUT CONFIRMATION MODAL ==================== */}
       {activeModal === 'logout' && (
         <div
-          dir="rtl"
+          dir={isEn ? 'ltr' : 'rtl'}
           onClick={() => !logoutLoading && setActiveModal(null)}
           className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/75 p-8"
         >
@@ -1134,10 +1217,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <RefreshCw size={52} strokeWidth={2.5} />
             </div>
             <h3 className="m-0 text-[44px] font-black text-[#FDE047]">
-              تسجيل خروج
+              {isEn ? 'Sign Out' : 'تسجيل خروج'}
             </h3>
             <p className="mt-5 mb-10 text-[33px] font-bold leading-relaxed text-[#E2F0FF]">
-              هل تريد تسجيل الخروج من حسابك؟ سيتم حفظ تقدمك ويمكنك تسجيل الدخول مرة أخرى في أي وقت.
+              {isEn
+                ? 'Are you sure you want to sign out? Your progress is saved and you can sign back in anytime.'
+                : 'هل تريد تسجيل الخروج من حسابك؟ سيتم حفظ تقدمك ويمكنك تسجيل الدخول مرة أخرى في أي وقت.'}
             </p>
             <div className="flex gap-5">
               <button
@@ -1146,7 +1231,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={handleConfirmLogout}
                 className="flex h-[104px] flex-1 items-center justify-center rounded-full border-[3.5px] border-[#F3C85A] bg-gradient-to-b from-[#22C55E] to-[#15803D] text-[35px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] disabled:opacity-60 cursor-pointer"
               >
-                {logoutLoading ? 'جاري الخروج...' : 'تأكيد الخروج'}
+                {logoutLoading
+                  ? isEn
+                    ? 'Signing out...'
+                    : 'جاري الخروج...'
+                  : isEn
+                  ? 'Confirm Sign Out'
+                  : 'تأكيد الخروج'}
               </button>
               <button
                 type="button"
@@ -1154,7 +1245,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => setActiveModal(null)}
                 className="flex h-[104px] flex-1 items-center justify-center rounded-full border-[3px] border-[#D9A73E] bg-[#0B2A52] text-[35px] font-black text-[#FDE047] transition-all hover:bg-[#12396B] cursor-pointer"
               >
-                إلغاء
+                {isEn ? 'Cancel' : 'إلغاء'}
               </button>
             </div>
           </div>
@@ -1164,7 +1255,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* ==================== PERMANENT DELETE ACCOUNT MODAL ==================== */}
       {activeModal === 'delete' && (
         <div
-          dir="rtl"
+          dir={isEn ? 'ltr' : 'rtl'}
           onClick={() => !deleteLoading && setActiveModal(null)}
           className="fixed inset-0 z-[100010] flex items-center justify-center bg-black/80 p-8"
         >
@@ -1176,10 +1267,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Trash2 size={52} strokeWidth={2.5} />
             </div>
             <h3 className="m-0 text-[44px] font-black text-[#FCA5A5]">
-              حذف الحساب نهائياً
+              {isEn ? 'Delete Account Permanently' : 'حذف الحساب نهائياً'}
             </h3>
             <p className="mt-5 mb-10 text-[33px] font-bold leading-relaxed text-[#FDE68A]">
-              حذف الحساب نهائي ولا يمكن استرجاعه، وتأكد من حفظ بياناتك قبل الحذف. هل أنت متأكد من المتابعة؟
+              {isEn
+                ? 'Account deletion is permanent and cannot be undone. Make sure your data is saved before continuing. Proceed?'
+                : 'حذف الحساب نهائي ولا يمكن استرجاعه، وتأكد من حفظ بياناتك قبل الحذف. هل أنت متأكد من المتابعة؟'}
             </p>
             <div className="flex gap-5">
               <button
@@ -1188,7 +1281,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={handleConfirmDelete}
                 className="flex h-[104px] flex-1 items-center justify-center rounded-full border-[3.5px] border-[#F3C85A] bg-gradient-to-b from-[#EF4444] to-[#B91C1C] text-[35px] font-black text-white transition-all hover:brightness-110 active:scale-[0.985] disabled:opacity-60 cursor-pointer"
               >
-                {deleteLoading ? 'جاري الحذف...' : 'تأكيد الحذف النهائي'}
+                {deleteLoading
+                  ? isEn
+                    ? 'Deleting...'
+                    : 'جاري الحذف...'
+                  : isEn
+                  ? 'Confirm Delete'
+                  : 'تأكيد الحذف النهائي'}
               </button>
               <button
                 type="button"
@@ -1196,7 +1295,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => setActiveModal(null)}
                 className="flex h-[104px] flex-1 items-center justify-center rounded-full border-[3px] border-[#D9A73E] bg-[#0B2A52] text-[35px] font-black text-[#FDE047] transition-all hover:bg-[#12396B] cursor-pointer"
               >
-                إلغاء
+                {isEn ? 'Cancel' : 'إلغاء'}
               </button>
             </div>
           </div>

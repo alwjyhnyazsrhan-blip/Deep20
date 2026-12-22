@@ -5024,7 +5024,22 @@ export default function App() {
   const [lowGraphics, setLowGraphics] = useState(false);
 
   // --- Customized Settings Menu States ---
-  const [language, setLanguage] = useState('ar');
+  const [language, setLanguage] = useState(() => {
+    try {
+      const saved = localStorage.getItem('deep_kings_language');
+      return saved === 'en' || saved === 'ar' ? saved : 'ar';
+    } catch {
+      return 'ar';
+    }
+  });
+  useEffect(() => {
+    const normalized = language === 'en' ? 'en' : 'ar';
+    try {
+      document.documentElement.lang = normalized;
+      document.documentElement.dataset.lang = normalized;
+      localStorage.setItem('deep_kings_language', normalized);
+    } catch {}
+  }, [language]);
   const [showDeathBanners, setShowDeathBanners] = useState(true);
   const [showAttackNotifications, setShowAttackNotifications] = useState(true);
   const [showChestNotifications, setShowChestNotifications] = useState(true);
@@ -6396,7 +6411,7 @@ export default function App() {
 
     if (data.settings && typeof data.settings === 'object') {
       const s = data.settings;
-      if (typeof s.language === 'string') setLanguage(s.language);
+      if (s.language === 'ar' || s.language === 'en') setLanguage(s.language);
       if (typeof s.showDeathBanners === 'boolean') setShowDeathBanners(s.showDeathBanners);
       if (typeof s.showAttackNotifications === 'boolean') setShowAttackNotifications(s.showAttackNotifications);
       if (typeof s.showChestNotifications === 'boolean') setShowChestNotifications(s.showChestNotifications);
@@ -9761,8 +9776,21 @@ export default function App() {
     };
 
     const loadFriendEvents = () => {
-      listHarborEventsByTypes(['FRIEND_REQUEST'], 200)
-        .then((rows) => void processFriendRequests(rows))
+      const myIds = Array.from(mySelfIdSet);
+      if (myIds.length === 0) return;
+      Promise.all([
+        listHarborEventsByDefender(myIds, 40),
+        ...myIds.map((id) => listHarborEventsByAttacker(id, 40)),
+      ])
+        .then((batches) => {
+          const deduped = new Map<string, Record<string, any>>();
+          batches.flat().forEach((ev) => {
+            if (ev && ev.id && ev.type === 'FRIEND_REQUEST') {
+              deduped.set(String(ev.id), ev);
+            }
+          });
+          void processFriendRequests(Array.from(deduped.values()));
+        })
         .catch((err) => {
           if (isTransientNetworkError(err)) {
             console.warn('[Supabase FriendRequests Fetch Network Warning]:', err);
@@ -16002,7 +16030,7 @@ export default function App() {
                 onClick={() => {
                   setFishStorageModal(true);
                 }}
-                title={portDestroyed ? "بيت السمك (محترق ومدمر)" : `بيت السمك - المستوى ${fishStorageLevel}`}
+                title={portDestroyed ? (language === 'en' ? "Fish House (Burned & Destroyed)" : "بيت السمك (محترق ومدمر)") : (language === 'en' ? `Fish House - Level ${fishStorageLevel}` : `بيت السمك - المستوى ${fishStorageLevel}`)}
               >
                 <div className="building-label" style={{ 
                   position: 'relative',
@@ -16020,7 +16048,7 @@ export default function App() {
                   gap: '2px'
                 }}>
                   <span style={{ fontSize: '21px', fontWeight: '900', color: portDestroyed ? '#fca5a5' : (isFishStorageFull ? '#fca5a5' : '#facc15'), fontFamily: 'Cairo, sans-serif' }}>
-                    {portDestroyed ? `🔥 بيت السمك (محترق ومدمر)` : `🐟 بيت السمك (مستوى ${fishStorageLevel})`}
+                    {portDestroyed ? (language === 'en' ? `🔥 Fish House (Burned)` : `🔥 بيت السمك (محترق ومدمر)`) : (language === 'en' ? `🐟 Fish House (Lvl ${fishStorageLevel})` : `🐟 بيت السمك (مستوى ${fishStorageLevel})`)}
                   </span>
                   {!portDestroyed && isFishStorageFull && (
                     <div style={{
@@ -16034,7 +16062,7 @@ export default function App() {
                       padding: '1px 8px',
                       textAlign: 'center',
                     }}>
-                      🛑 المخزن ممتلئ ({totalStoredFish.toLocaleString()}/{fishStorageCapacity.toLocaleString()})
+                      {language === 'en' ? `🛑 Storage Full (${totalStoredFish.toLocaleString()}/${fishStorageCapacity.toLocaleString()})` : `🛑 المخزن ممتلئ (${totalStoredFish.toLocaleString()}/${fishStorageCapacity.toLocaleString()})`}
                     </div>
                   )}
                   {!portDestroyed && fishStorageUpgrade && (
@@ -16073,7 +16101,7 @@ export default function App() {
                   <img 
                     key={`beach-fish-house-img-${fishStorageLevel}`}
                     src={getFishHouseImageUrl(fishStorageLevel)} 
-                    alt={`بيت السمك - مستوى ${fishStorageLevel}`}
+                    alt={language === 'en' ? `Fish House - Level ${fishStorageLevel}` : `بيت السمك - مستوى ${fishStorageLevel}`}
                     width={231}
                     height={231}
                     decoding="async"
@@ -16130,7 +16158,7 @@ export default function App() {
                 onClick={() => {
                   setActiveTab('warehouse');
                 }}
-                title={portDestroyed ? "بيت السفن (محترق ومدمر)" : "بيت السفن"}
+                title={portDestroyed ? (language === 'en' ? "Ship House (Burned & Destroyed)" : "بيت السفن (محترق ومدمر)") : (language === 'en' ? "Ship House" : "بيت السفن")}
               >
                 <div className="building-label" style={{ 
                   position: 'relative',
@@ -16144,7 +16172,7 @@ export default function App() {
                   boxShadow: portDestroyed ? '0 4px 14px rgba(239, 68, 68, 0.7)' : '0 4px 12px rgba(0,0,0,0.6)' 
                 }}>
                   <span style={{ fontSize: '18px', fontWeight: '900', color: portDestroyed ? '#fca5a5' : '#facc15', fontFamily: 'Cairo, sans-serif' }}>
-                    {portDestroyed ? `🔥 بيت السفن (محترق ومدمر)` : `⚓ بيت السفن (مستوى ${shipTowerLevel})`}
+                    {portDestroyed ? (language === 'en' ? `🔥 Ship House (Burned)` : `🔥 بيت السفن (محترق ومدمر)`) : (language === 'en' ? `⚓ Ship House (Lvl ${shipTowerLevel})` : `⚓ بيت السفن (مستوى ${shipTowerLevel})`)}
                   </span>
                   {!portDestroyed && shipTowerUpgrade && (
                     <div style={{
@@ -18747,6 +18775,7 @@ export default function App() {
             outgoingTribeJoinRequests={outgoingTribeJoinRequests}
             onJoinTribe={joinTribe}
             onCancelTribeJoin={handleCancelTribeJoin}
+            language={language}
           />
 
           {/* Real Donation Modal Popup */}
@@ -24913,6 +24942,7 @@ export default function App() {
         portDestroyed={portDestroyed}
         unavengedAlertsCount={attackLogs.filter(a => !a.isAvenged).length + supportGifts.filter(g => !g.claimed).length}
         isOnline={isOnline}
+        language={language}
         onOpenProfile={() => setShowProfileAvatarModal(true)}
         onOpenShop={() => setActiveTab('shop')}
         onOpenWarLog={() => setShowWarLogModal(true)}
@@ -24924,11 +24954,20 @@ export default function App() {
           }
         }}
         onClickOfflineBanner={() =>
-          setOfflineNotice('⚠️ انقطع الاتصال بالإنترنت! تم تجميد العمليات المالية مؤقتاً لحماية رصيدك وأصولك ومنع حدوث تضارب في البيانات.')
+          setOfflineNotice(
+            language === 'en'
+              ? '⚠️ Internet connection lost! Financial transactions are temporarily paused to protect your balance and assets.'
+              : '⚠️ انقطع الاتصال بالإنترنت! تم تجميد العمليات المالية مؤقتاً لحماية رصيدك وأصولك ومنع حدوث تضارب في البيانات.'
+          )
         }
         onRefreshPage={async () => {
           if (!navigator.onLine) {
-            showToast('⚠️ لا يوجد اتصال بالإنترنت لتحديث البيانات حالياً.', 'warning');
+            showToast(
+              language === 'en'
+                ? '⚠️ No internet connection to refresh data right now.'
+                : '⚠️ لا يوجد اتصال بالإنترنت لتحديث البيانات حالياً.',
+              'warning'
+            );
             return;
           }
 
@@ -25453,11 +25492,11 @@ export default function App() {
             setOpenTribeMonsterOnEntry(false);
             setActiveTab('tribes');
           }} 
-          title="تحالف الأعماق"
+          title={language === 'en' ? 'Alliance' : 'تحالف الأعماق'}
         >
           <img 
             src="/assets/icon_clan_alliance.webp" 
-            alt="تحالف الأعماق"
+            alt={language === 'en' ? 'Alliance' : 'تحالف الأعماق'}
             width={48}
             height={48}
             decoding="async"
@@ -25469,11 +25508,11 @@ export default function App() {
         <div 
           className={`nav-item nav-item-rank ${activeTab === 'leaderboard' ? 'active' : ''}`} 
           onClick={() => setActiveTab('leaderboard')} 
-          title="ترتيب الهجوم"
+          title={language === 'en' ? 'Ranking' : 'ترتيب الهجوم'}
         >
           <img 
             src="/assets/icon_rank_attack.webp" 
-            alt="ترتيب الهجوم"
+            alt={language === 'en' ? 'Ranking' : 'ترتيب الهجوم'}
             width={48}
             height={48}
             decoding="async"
@@ -25485,11 +25524,11 @@ export default function App() {
         <div 
           className={`nav-item nav-item-shop ${activeTab === 'shop' ? 'active' : ''}`} 
           onClick={() => setActiveTab('shop')} 
-          title="متجر"
+          title={language === 'en' ? 'Shop' : 'متجر'}
         >
           <img 
             src="/assets/icon_shop_market.webp" 
-            alt="متجر"
+            alt={language === 'en' ? 'Shop' : 'متجر'}
             width={48}
             height={48}
             decoding="async"
@@ -25506,11 +25545,11 @@ export default function App() {
             setInventoryTabTrigger((prev) => prev + 1);
             setActiveTab('inventory');
           }}
-          title="شنطة الأغراض"
+          title={language === 'en' ? 'Inventory' : 'شنطة الأغراض'}
         >
           <img 
             src="/assets/icon_storage_backpack.webp" 
-            alt="شنطة الأغراض"
+            alt={language === 'en' ? 'Inventory' : 'شنطة الأغراض'}
             width={48}
             height={48}
             decoding="async"
@@ -25536,12 +25575,12 @@ export default function App() {
             }));
             setActiveTab('chat');
           }} 
-          title="شات"
+          title={language === 'en' ? 'Chat' : 'شات'}
           style={{ position: 'relative' }}
         >
           <img 
             src="/assets/icon_chat_bubble.webp" 
-            alt="شات"
+            alt={language === 'en' ? 'Chat' : 'شات'}
             width={48}
             height={48}
             decoding="async"
@@ -25578,11 +25617,11 @@ export default function App() {
         <div 
           className={`nav-item nav-item-settings ${activeTab === 'settings' ? 'active' : ''}`} 
           onClick={() => setActiveTab('settings')} 
-          title="إعدادات"
+          title={language === 'en' ? 'Settings' : 'إعدادات'}
         >
           <img 
             src="/assets/icon_settings_wheel.webp" 
-            alt="إعدادات"
+            alt={language === 'en' ? 'Settings' : 'إعدادات'}
             width={48}
             height={48}
             decoding="async"

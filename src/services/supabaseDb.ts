@@ -195,7 +195,7 @@ export function userDocToRow(uid: string, docData: Record<string, any>): Record<
 export async function withNetworkRetry<T>(
   fn: () => Promise<T>,
   maxRetries = 2,
-  delayMs = 350
+  delayMs = 150
 ): Promise<T> {
   let attempt = 0;
   while (true) {
@@ -256,27 +256,39 @@ export function dispatchUserAccountDeleted(uid?: string | null, message?: string
   }
 }
 
+const inFlightUserDocRequests = new Map<string, Promise<Record<string, any> | null>>();
+
 export async function getUserDoc(uid: string): Promise<Record<string, any> | null> {
   if (!uid) return null;
-  try {
-    const res = await withNetworkRetry(async () => {
-      const q = await supabase.from('users').select('*').eq('id', uid).maybeSingle();
-      if (q.error) throw q.error;
-      return q.data;
-    });
-    const doc = rowToUserDoc(res);
-    // Clean up any legacy client-side backup keys so player state is never served locally
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.removeItem(`local_user_backup_${uid}`);
-        localStorage.removeItem(`pending_user_save_${uid}`);
-      } catch {}
+  const existingReq = inFlightUserDocRequests.get(uid);
+  if (existingReq) return existingReq;
+
+  const req = (async () => {
+    try {
+      const res = await withNetworkRetry(async () => {
+        const q = await supabase.from('users').select('*').eq('id', uid).maybeSingle();
+        if (q.error) throw q.error;
+        return q.data;
+      });
+      const doc = rowToUserDoc(res);
+      // Clean up any legacy client-side backup keys so player state is never served locally
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.removeItem(`local_user_backup_${uid}`);
+          localStorage.removeItem(`pending_user_save_${uid}`);
+        } catch {}
+      }
+      return doc;
+    } catch (error) {
+      handleSupabaseError(error, OperationType.GET, 'users');
+      throw error;
+    } finally {
+      inFlightUserDocRequests.delete(uid);
     }
-    return doc;
-  } catch (error) {
-    handleSupabaseError(error, OperationType.GET, 'users');
-    throw error;
-  }
+  })();
+
+  inFlightUserDocRequests.set(uid, req);
+  return req;
 }
 
 export async function findUsersByEmail(email: string, max = 10): Promise<Record<string, any>[]> {
@@ -343,25 +355,36 @@ export async function findUsersByUsername(username: string, max = 5): Promise<Re
   return rows.map((r) => rowToUserDoc(r)).filter(Boolean) as Record<string, any>[];
 }
 
+let inFlightListAllUsers: Promise<Record<string, any>[]> | null = null;
+
 export async function listAllUsers(): Promise<Record<string, any>[]> {
-  try {
-    const data = await withNetworkRetry(
-      async () => {
-        const res = await supabase
-          .from('users')
-          .select('*')
-          .order('gold', { ascending: false });
-        if (res.error) throw res.error;
-        return res.data;
-      },
-      2,
-      400
-    );
-    return (data || []).map((r) => rowToUserDoc(r)).filter(Boolean) as Record<string, any>[];
-  } catch (error) {
-    handleSupabaseError(error, OperationType.LIST, 'users');
-    throw error;
-  }
+  if (inFlightListAllUsers) return inFlightListAllUsers;
+
+  const req = (async () => {
+    try {
+      const data = await withNetworkRetry(
+        async () => {
+          const res = await supabase
+            .from('users')
+            .select('*')
+            .order('gold', { ascending: false });
+          if (res.error) throw res.error;
+          return res.data;
+        },
+        2,
+        150
+      );
+      return (data || []).map((r) => rowToUserDoc(r)).filter(Boolean) as Record<string, any>[];
+    } catch (error) {
+      handleSupabaseError(error, OperationType.LIST, 'users');
+      throw error;
+    } finally {
+      inFlightListAllUsers = null;
+    }
+  })();
+
+  inFlightListAllUsers = req;
+  return req;
 }
 
 /**
@@ -606,7 +629,7 @@ export function subscribeToAllUsers(
     onList(Array.from(usersMap.values()));
   };
 
-  const scheduleEmit = (delayMs = 1400) => {
+  const scheduleEmit = (delayMs = 50) => {
     if (!isMounted) return;
     if (typeof document !== 'undefined' && document.hidden) {
       pendingHiddenEmit = true;
@@ -647,7 +670,7 @@ export function subscribeToAllUsers(
         retryTimer = setTimeout(() => {
           retryTimer = null;
           if (isMounted) void loadInitial();
-        }, 4000);
+        }, 1200);
       }
       if (onError) onError(err);
     }
@@ -659,7 +682,7 @@ export function subscribeToAllUsers(
   const handleVisibilityChange = () => {
     if (isMounted && !document.hidden && pendingHiddenEmit) {
       pendingHiddenEmit = false;
-      scheduleEmit(120);
+      emit();
     }
   };
   if (typeof window !== 'undefined') {
@@ -683,13 +706,13 @@ export function subscribeToAllUsers(
             onUserDeleted(String(oldId));
           }
         }
-        scheduleEmit(350);
+        scheduleEmit(30);
         return;
       }
       const parsed = rowToUserDoc(payload.new);
       if (parsed) {
         usersMap.set(parsed.id, parsed);
-        scheduleEmit(1400);
+        scheduleEmit(50);
       }
     })
     .subscribe((status, err) => {
@@ -1392,7 +1415,7 @@ export async function listTribes(): Promise<Record<string, any>[]> {
         return results;
       },
       2,
-      400
+      150
     );
   } catch (err) {
     handleSupabaseError(err, OperationType.LIST, 'tribes');
@@ -2384,13 +2407,13 @@ export function subscribeToTribes(
         retryTimer = setTimeout(() => {
           retryTimer = null;
           if (isMounted) void emitList();
-        }, 4000);
+        }, 1200);
       }
       if (onError) onError(err);
     }
   };
 
-  const scheduleEmit = (delayMs = 500) => {
+  const scheduleEmit = (delayMs = 50) => {
     if (!isMounted) return;
     if (typeof document !== 'undefined' && document.hidden) {
       pendingHiddenRefresh = true;
@@ -2407,7 +2430,7 @@ export function subscribeToTribes(
   const handleVisibilityChange = () => {
     if (isMounted && !document.hidden && pendingHiddenRefresh) {
       pendingHiddenRefresh = false;
-      scheduleEmit(150);
+      void emitList();
     }
   };
   if (typeof document !== 'undefined') {
@@ -2419,17 +2442,17 @@ export function subscribeToTribes(
   const channel = supabase
     .channel(`public-tribes-feed-${Math.random().toString(36).slice(2, 8)}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tribes' }, () => {
-      scheduleEmit(500);
+      scheduleEmit(50);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tribe_members' }, () => {
-      scheduleEmit(500);
+      scheduleEmit(50);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'harbor_events' }, (payload) => {
       const row = (payload.new || payload.old) as any;
       const rowType = String(row?.type || '');
       const rowId = String(row?.id || '');
       if (rowType === 'TRIBE_MONSTER_STATE' || rowId.startsWith('tribe_monster_')) {
-        scheduleEmit(700);
+        scheduleEmit(50);
       }
     })
     .subscribe((status, err) => {

@@ -2,7 +2,7 @@
 // Handles background asset caching AND Standard Web Push (VAPID) notifications
 /* eslint-disable no-undef */
 
-const CACHE_NAME = 'king-of-deep-v9';
+const CACHE_NAME = 'king-of-deep-v10';
 const VIDEO_CACHE_NAME = 'king-of-deep-bg-video-v2';
 const BG_VIDEO_URL = '/background_video.mp4?v=2';
 
@@ -136,9 +136,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  const isStaticAsset = /\.(?:webp|png|jpe?g|gif|svg|ico|woff2?|ttf|mp3|wav|ogg|css|js|mjs)$/i.test(reqUrl.pathname);
+  const isMediaAsset = /\.(?:webp|png|jpe?g|gif|svg|ico|woff2?|ttf|mp3|wav|ogg)$/i.test(reqUrl.pathname);
 
-  if (isStaticAsset) {
+  if (isMediaAsset) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(event.request).then((cached) => {
@@ -146,8 +146,16 @@ self.addEventListener('fetch', (event) => {
             return cached;
           }
           return fetch(event.request).then((networkRes) => {
-            if (networkRes && networkRes.ok && networkRes.status === 200 && networkRes.type === 'basic') {
-              cache.put(event.request, networkRes.clone()).catch(() => {});
+            if (
+              networkRes &&
+              networkRes.ok &&
+              networkRes.status === 200 &&
+              networkRes.type === 'basic'
+            ) {
+              const ct = (networkRes.headers.get('content-type') || '').toLowerCase();
+              if (!ct.includes('text/html')) {
+                cache.put(event.request, networkRes.clone()).catch(() => {});
+              }
             }
             return networkRes;
           });
@@ -157,11 +165,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(
-    caches.match(event.request).then((response) => {
-      return response || fetch(event.request);
-    }).catch(() => fetch(event.request))
-  );
+  const isCodeAsset = /\.(?:css|js|mjs)$/i.test(reqUrl.pathname);
+  if (isCodeAsset) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkRes) => {
+          if (
+            networkRes &&
+            networkRes.ok &&
+            networkRes.status === 200 &&
+            networkRes.type === 'basic'
+          ) {
+            const ct = (networkRes.headers.get('content-type') || '').toLowerCase();
+            // Never cache SPA HTML fallback returned for a missing old JS/CSS chunk
+            if (!ct.includes('text/html')) {
+              const resClone = networkRes.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, resClone)).catch(() => {});
+            }
+          }
+          return networkRes;
+        })
+        .catch(() => caches.open(CACHE_NAME).then((cache) => cache.match(event.request)))
+    );
+    return;
+  }
+
+  event.respondWith(fetch(event.request));
 });
 
 // ============================================================================
