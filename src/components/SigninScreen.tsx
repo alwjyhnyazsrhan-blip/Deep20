@@ -31,7 +31,7 @@ interface SigninScreenProps {
 }
 
 const REMEMBER_IDENTIFIER_KEY = 'kod_remembered_login_id';
-const DEFAULT_LOGIN_AVATAR = '/assets/auth_login_avatar.png';
+const DEFAULT_LOGIN_AVATAR = '/assets/auth_login_avatar.webp';
 const SAVED_LOGIN_AVATAR_KEY = 'kod_login_avatar_v2';
 
 export default function SigninScreen({

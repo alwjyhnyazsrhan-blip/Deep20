@@ -20,12 +20,12 @@ import {
   ManualTransferOrderDTO,
 } from '../data/transferTypes';
 
-import rechargeShellGems from '../assets/images/recharge_shell_gems_1787165355968.jpg';
-import rechargeChestGems from '../assets/images/recharge_chest_gems_1787165366961.jpg';
-import rechargeBarrelGems from '../assets/images/recharge_barrel_gems_1787165379786.jpg';
-import rechargeIronChest from '../assets/images/recharge_iron_chest_1787165390766.jpg';
-import rechargePirateShip from '../assets/images/recharge_pirate_ship_1787165401248.jpg';
-import rechargeRoyalChest from '../assets/images/recharge_royal_chest_1787165414511.jpg';
+import rechargeShellGems from '../assets/images/recharge_shell_gems_1787165355968.webp';
+import rechargeChestGems from '../assets/images/recharge_chest_gems_1787165366961.webp';
+import rechargeBarrelGems from '../assets/images/recharge_barrel_gems_1787165379786.webp';
+import rechargeIronChest from '../assets/images/recharge_iron_chest_1787165390766.webp';
+import rechargePirateShip from '../assets/images/recharge_pirate_ship_1787165401248.webp';
+import rechargeRoyalChest from '../assets/images/recharge_royal_chest_1787165414511.webp';
 
 interface PirateShopProps {
   gold: number;
@@ -213,7 +213,7 @@ const RECHARGE_PACKAGES: RechargePackage[] = RECHARGE_CATALOG.map((pkg) => ({
 
 const CARGO_SHIPS_PACKAGE: RechargePackage = {
   ...CARGO_SHIPS_BUNDLE,
-  image: '/assets/aistudio/ship-1-right_5c558417.png',
+  image: '/assets/aistudio/ship-1-right_5c558417.webp',
   theme: {
     btnGrad: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)',
     btnBorder: '#fde68a',
@@ -606,17 +606,7 @@ export default function PirateShop({
   }, [loadTransferConfig, loadMyOrders]);
 
   useEffect(() => {
-    const urls = [
-      PIRATE_SHOP_BG,
-      GOLD_COIN_ICON,
-      ...WEAPONS_DATA.flatMap((w) => [w.image, w.bgImage]),
-      ...CREW_SHOP_ITEMS.flatMap((c) => [c.image, c.bgImage]),
-      ...RECHARGE_PACKAGES.map((p) => p.image),
-      ...(CARGO_SHIPS_BUNDLE.givesCargoShips || []).map((s) => s.image),
-      CARGO_SHIP_FISH.image,
-      FISH_FREEZE_CARD_ICON,
-    ].filter((u): u is string => Boolean(u));
-    preloadImageBatch(urls, 6, 'high');
+    preloadImageBatch([PIRATE_SHOP_BG, GOLD_COIN_ICON, FISH_FREEZE_CARD_ICON], 3, 'auto');
   }, []);
 
   const handleCopyText = async (fieldKey: string, value: string) => {

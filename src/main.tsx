@@ -1,9 +1,26 @@
-import React, { StrictMode, Component, ReactNode, ErrorInfo, useEffect, useState } from 'react';
+import React, { StrictMode, Component, ReactNode, ErrorInfo, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
-import DownloadPage from './components/DownloadPage.tsx';
 import { isInstalledAppContext } from './hooks/usePWAInstall.ts';
 import './index.css';
+
+const loadAppModule = () => import('./App.tsx');
+const loadDownloadPageModule = () => import('./components/DownloadPage.tsx');
+
+if (typeof window !== 'undefined') {
+  if (isInstalledAppContext()) {
+    void loadAppModule();
+  }
+}
+
+const App = lazy(loadAppModule);
+const DownloadPage = lazy(loadDownloadPageModule);
+
+const RouteLoadFallback: React.FC = () => (
+  <div className="initial-loader" style={{ minHeight: '100dvh' }}>
+    <div style={{ fontSize: '40px' }}>⚓</div>
+    <div className="initial-spinner" />
+  </div>
+);
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -146,11 +163,11 @@ const RootGate: React.FC = () => {
 
   // Only allow the game to open inside an installed app context (Android APK/TWA, Windows PC, iOS Home Screen).
   // Any visit from a regular web browser strictly shows the 3-package download page.
-  if (!isInstalled || pathname === '/download') {
-    return <DownloadPage />;
-  }
-
-  return <App />;
+  return (
+    <Suspense fallback={<RouteLoadFallback />}>
+      {!isInstalled || pathname === '/download' ? <DownloadPage /> : <App />}
+    </Suspense>
+  );
 };
 
 if (typeof window !== 'undefined') {

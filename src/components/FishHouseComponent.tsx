@@ -295,9 +295,9 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     const urls: string[] = [
       '/backgrounds/warehouse_bg.webp',
       building.imageUrl,
-      ...Object.keys(displayInventory).map((name) => getFishImageUrl(name)),
+      ...Object.keys(displayInventory).slice(0, 8).map((name) => getFishImageUrl(name)),
     ].filter((u): u is string => Boolean(u));
-    preloadImageBatch(urls, 6, 'high');
+    preloadImageBatch(urls, 3, 'auto');
   }, [building.imageUrl, displayInventory]);
 
   // Live market price lookup synced to surge hours (08:00-09:00 AM & 10:00-11:00 PM)

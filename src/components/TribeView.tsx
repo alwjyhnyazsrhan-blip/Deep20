@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import tribeMonsterIconImg from '../assets/images/tribe_monster_icon_1796481600139.jpg';
+import tribeMonsterIconImg from '../assets/images/tribe_monster_icon_1796481600139.webp';
 import { auth } from '../firebase';
 import { supabase } from '../supabase';
 import {
@@ -986,7 +986,7 @@ export default function TribeView({
   onRecordGoldDonate,
   onVisitMember,
 }: TribeViewProps) {
-  const tribeMonsterPortraitUrl = useMonsterCutoutUrl('/assets/aistudio/IMG-20261205-WA0016_a3267eb3.jpg');
+  const tribeMonsterPortraitUrl = useMonsterCutoutUrl('/assets/aistudio/IMG-20261205-WA0016_a3267eb3.webp');
   const hasJoinedTribe = Boolean(tribeId && tribeId.trim().length > 0);
   const [screenMode, setScreenMode] = useState<TribeScreenMode>(() => (hasJoinedTribe ? 'manage' : 'menu'));
   const [manageTab, setManageTab] = useState<TribeManageTab>(() => initialManageTab);
@@ -5500,7 +5500,7 @@ export default function TribeView({
                     }}
                   >
                   <img
-                    src="/assets/aistudio/IMG-20261126-WA0032_a204d19c.jpg"
+                    src="/assets/aistudio/IMG-20261126-WA0032_a204d19c.webp"
                     alt="شات القبيلة"
                     draggable={false}
                     style={{

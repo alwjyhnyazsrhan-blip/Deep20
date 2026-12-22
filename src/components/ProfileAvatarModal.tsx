@@ -14,14 +14,14 @@ interface ProfileAvatarModalProps {
 }
 
 const READY_PORTRAITS: Array<{ id: string; src: string; label: string }> = [
-  { id: 'portrait_1', src: '/assets/chat_avatar_1.png', label: 'قبطان البحر' },
-  { id: 'portrait_2', src: '/assets/chat_avatar_2.png', label: 'القبطان الشاب' },
-  { id: 'portrait_3', src: '/assets/chat_avatar_3.png', label: 'ربان الأسطول' },
-  { id: 'portrait_4', src: '/assets/chat_avatar_4.png', label: 'صياد العواصف' },
-  { id: 'portrait_5', src: '/assets/chat_avatar_5.png', label: 'قائد القراصنة' },
-  { id: 'portrait_6', src: '/assets/chat_avatar_6.png', label: 'ملاح البحار' },
-  { id: 'portrait_7', src: '/assets/chat_avatar_7.png', label: 'سيد المحيط' },
-  { id: 'portrait_skull', src: '/assets/alerts_skull_icon.jpg', label: 'شعار القراصنة' },
+  { id: 'portrait_1', src: '/assets/chat_avatar_1.webp', label: 'قبطان البحر' },
+  { id: 'portrait_2', src: '/assets/chat_avatar_2.webp', label: 'القبطان الشاب' },
+  { id: 'portrait_3', src: '/assets/chat_avatar_3.webp', label: 'ربان الأسطول' },
+  { id: 'portrait_4', src: '/assets/chat_avatar_4.webp', label: 'صياد العواصف' },
+  { id: 'portrait_5', src: '/assets/chat_avatar_5.webp', label: 'قائد القراصنة' },
+  { id: 'portrait_6', src: '/assets/chat_avatar_6.webp', label: 'ملاح البحار' },
+  { id: 'portrait_7', src: '/assets/chat_avatar_7.webp', label: 'سيد المحيط' },
+  { id: 'portrait_skull', src: '/assets/alerts_skull_icon.webp', label: 'شعار القراصنة' },
 ];
 
 const NAVAL_SYMBOLS = ['☠️', '⚓', '⚔️', '👑', '🔱', '🦁', '🐉', '🦅', '🦈', '🧭'];
@@ -71,8 +71,11 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
     }
   };
 
-  const isImg = isImageAvatarValue(currentAvatar);
-  const showDefaultSilhouette = !useCustomAvatarFrame || !currentAvatar || currentAvatar === 'default' || currentAvatar === 'silhouette';
+  const normalizedCurrentAvatar = (currentAvatar || '').trim().startsWith('/assets/')
+    ? (currentAvatar || '').trim().replace(/\.(?:png|jpe?g)$/i, '.webp')
+    : (currentAvatar || '').trim();
+  const isImg = isImageAvatarValue(normalizedCurrentAvatar);
+  const showDefaultSilhouette = !useCustomAvatarFrame || !normalizedCurrentAvatar || normalizedCurrentAvatar === 'default' || normalizedCurrentAvatar === 'silhouette';
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -231,7 +234,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
           >
             {showDefaultSilhouette ? (
               <img
-                src="/assets/profile_hex_default.png"
+                src="/assets/profile_hex_default.webp"
                 alt="معاينة البروفايل"
                 style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
               />
@@ -254,7 +257,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
                 >
                   {isImg ? (
                     <img
-                      src={currentAvatar}
+                      src={normalizedCurrentAvatar}
                       alt="الصورة المختارة"
                       referrerPolicy="no-referrer"
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
@@ -264,7 +267,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
                   )}
                 </div>
                 <img
-                  src="/assets/profile_hex_frame.png"
+                  src="/assets/profile_hex_frame.webp"
                   alt="إطار البروفايل"
                   style={{
                     position: 'relative',
@@ -515,7 +518,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
               }}
             >
               <img
-                src="/assets/profile_hex_default.png"
+                src="/assets/profile_hex_default.webp"
                 alt="الافتراضية"
                 style={{ width: '90px', height: '96px', objectFit: 'contain' }}
               />
@@ -523,7 +526,7 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
             </button>
 
             {READY_PORTRAITS.map((item) => {
-              const selected = !showDefaultSilhouette && currentAvatar === item.src;
+              const selected = !showDefaultSilhouette && normalizedCurrentAvatar === item.src;
               return (
                 <button
                   key={item.id}

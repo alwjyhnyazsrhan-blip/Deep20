@@ -1,6 +1,6 @@
 import { getLiveFishMarketQuote } from './utils/fishMarket';
-import pirateBayNoShipsImg from './assets/images/pirate_bay_no_ships_1797621587356.jpg';
-import pirateBayNightNoShipsImg from './assets/images/pirate_bay_night_noships_1797772141090.jpg';
+import pirateBayNoShipsImg from './assets/images/pirate_bay_no_ships_1797621587356.webp';
+import pirateBayNightNoShipsImg from './assets/images/pirate_bay_night_noships_1797772141090.webp';
 
 export {
   getMarketWindowInfo,
@@ -150,7 +150,7 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     id: 'pirate_fortress',
     title: 'قلعة القراصنة والمنارة 🏴‍☠️',
     subtitle: 'قلعة القراصنة المطلة على الشاطئ الذهبي والمنارة المضيئة',
-    image: '/assets/aistudio/IMG-20261201-WA0002_056d4b9a.jpg',
+    image: '/assets/aistudio/IMG-20261201-WA0002_056d4b9a.webp',
     priceGold: 0,
     isFree: true,
     rarity: 'مميزة',
@@ -159,7 +159,7 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     id: 'london_day',
     title: 'لندن التاريخية — النهار ☀️',
     subtitle: 'إطلالة ساحرة على ساعة بيغ بن وجسر البرج تحت سماء النهار',
-    image: '/assets/aistudio/IMG-20261221-WA0037_3ff34379.jpg',
+    image: '/assets/aistudio/IMG-20261221-WA0037_3ff34379.webp',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
@@ -169,7 +169,7 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     id: 'london_night',
     title: 'لندن التاريخية — الليل 🌙',
     subtitle: 'أضواء بيغ بن وجسر البرج المنعكسة على المياه تحت ضوء القمر',
-    image: '/assets/aistudio/IMG-20261221-WA0038_7f332416.jpg',
+    image: '/assets/aistudio/IMG-20261221-WA0038_7f332416.webp',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
@@ -179,7 +179,7 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     id: 'green_coast_day',
     title: 'الساحل الجبلي الأخضر — النهار ☀️',
     subtitle: 'مدرجات جبلية خضراء وشاطئ فيروزي صافٍ بضوء النهار',
-    image: '/assets/aistudio/IMG-20261221-WA0035_eaa8a107.jpg',
+    image: '/assets/aistudio/IMG-20261221-WA0035_eaa8a107.webp',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
@@ -189,7 +189,7 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     id: 'green_coast_night',
     title: 'الساحل الجبلي الأخضر — الليل 🌙',
     subtitle: 'أضواء القرى الجبلية وضباب المساء الساحر فوق الخليج الهادئ',
-    image: '/assets/aistudio/IMG-20261221-WA0034_65f55afc.jpg',
+    image: '/assets/aistudio/IMG-20261221-WA0034_65f55afc.webp',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
@@ -199,7 +199,7 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     id: 'moonlit_bay',
     title: 'الخليج الجبلي القمري — الليل 🌙',
     subtitle: 'خليج ساحلي هادئ مضاء بنور القمر وأنوار الطرق الجبلية والرصيف الخشبي',
-    image: '/assets/aistudio/IMG-20261222-WA0002_4e6daa0c.jpg',
+    image: '/assets/aistudio/IMG-20261222-WA0002_4e6daa0c.webp',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
@@ -527,7 +527,7 @@ export const SUBMARINE_FISH_BY_LEVEL: Record<number, SubmarineFishTierInfo> = {
     stars: 0,
     starLabel: 'بدون ترقية',
     fishName: 'سمكة الشيطان البحري',
-    image: '/fish/sea_devil_ray.png',
+    image: '/fish/sea_devil_ray.webp',
     emoji: '🦈',
     minPrice: 21,
     maxPrice: 32,
@@ -540,7 +540,7 @@ export const SUBMARINE_FISH_BY_LEVEL: Record<number, SubmarineFishTierInfo> = {
     stars: 1,
     starLabel: 'النجمة الأولى ⭐',
     fishName: 'سمكة الشيطان البحري',
-    image: '/fish/sea_devil_ray.png',
+    image: '/fish/sea_devil_ray.webp',
     emoji: '🦈',
     minPrice: 22,
     maxPrice: 33,
@@ -553,7 +553,7 @@ export const SUBMARINE_FISH_BY_LEVEL: Record<number, SubmarineFishTierInfo> = {
     stars: 2,
     starLabel: 'النجمة الثانية ⭐⭐',
     fishName: 'سمكة الشيطان البحري',
-    image: '/fish/sea_devil_ray.png',
+    image: '/fish/sea_devil_ray.webp',
     emoji: '🦈',
     minPrice: 22,
     maxPrice: 34,
@@ -566,7 +566,7 @@ export const SUBMARINE_FISH_BY_LEVEL: Record<number, SubmarineFishTierInfo> = {
     stars: 3,
     starLabel: 'النجمة الثالثة ⭐⭐⭐',
     fishName: 'سمكة الأعماق',
-    image: '/fish/deep_sea_fish.png',
+    image: '/fish/deep_sea_fish.webp',
     emoji: '🐡',
     minPrice: 23,
     maxPrice: 35,
@@ -579,7 +579,7 @@ export const SUBMARINE_FISH_BY_LEVEL: Record<number, SubmarineFishTierInfo> = {
     stars: 4,
     starLabel: 'النجمة الرابعة ⭐⭐⭐⭐',
     fishName: 'سمكة الأعماق',
-    image: '/fish/deep_sea_fish.png',
+    image: '/fish/deep_sea_fish.webp',
     emoji: '🐡',
     minPrice: 23,
     maxPrice: 35,
@@ -592,7 +592,7 @@ export const SUBMARINE_FISH_BY_LEVEL: Record<number, SubmarineFishTierInfo> = {
     stars: 5,
     starLabel: 'النجمة الخامسة ⭐⭐⭐⭐⭐ MAX',
     fishName: 'الحوت الصيني',
-    image: '/fish/chinese_whale.png',
+    image: '/fish/chinese_whale.webp',
     emoji: '🐋',
     minPrice: 23,
     maxPrice: 36,
@@ -1166,15 +1166,15 @@ export const FIXER_LARGE_ICON = "https://raw.githubusercontent.com/alwjyhnyazsrh
 export const FIXER_LARGE_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/bg-big-mechanic.jpg.png";
 export const FIXER_LEGENDARY_ICON = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/person-legendary-mechanic.png";
 export const FIXER_LEGENDARY_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/bg-legendary-mechanic.jpg.png";
-export const SAILOR_ICON = "/images/sailor_cutout.png";
+export const SAILOR_ICON = "/images/sailor_cutout.webp";
 export const SAILOR_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/bg-sailor.jpg.png";
-export const GOLDEN_HUNTER_ICON = "/images/golden_hunter_cutout.png";
+export const GOLDEN_HUNTER_ICON = "/images/golden_hunter_cutout.webp";
 export const GOLDEN_HUNTER_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/bg-golden-hunter.jpg%20(1).png";
 export const MARKET_EXPERT_ICON = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/person-market-expert.png";
 export const MARKET_EXPERT_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/bg-market-expert.jpg.png";
-export const LUCK_PIRATE_ICON = "/images/luck_pirate_cutout.png";
+export const LUCK_PIRATE_ICON = "/images/luck_pirate_cutout.webp";
 export const LUCK_PIRATE_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/bg-luck-pirate.jpg%20(1).png";
-export const SHIP_PILOT_ICON = "/images/ship_pilot_cutout.png";
+export const SHIP_PILOT_ICON = "/images/ship_pilot_cutout.webp";
 export const SHIP_PILOT_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/bg-ship-pilot.jpg.png";
 export const SHIP_THIEF_ICON = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/person-ship-thief.png";
 export const SHIP_THIEF_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/bg-ship-thief.jpg.png";
@@ -1295,7 +1295,7 @@ export const CREW_SHOP_ITEMS: CrewMemberSpec[] = [
 ];
 
 export const FISH_FREEZE_CARD_ID = 'freeze_24h';
-export const FISH_FREEZE_CARD_ICON = '/assets/aistudio/IMG-20261218-WA0061_fc050fa9.jpg';
+export const FISH_FREEZE_CARD_ICON = '/assets/aistudio/IMG-20261218-WA0061_fc050fa9.webp';
 export const FISH_FREEZE_CARD_GOLD_PRICE = 10_000_000;
 export const FISH_FREEZE_CARD_GEMS_PRICE = 1000;
 export const FISH_FREEZE_CARD_DURATION_MS = 24 * 60 * 60 * 1000;
@@ -1315,165 +1315,165 @@ export const FISH_REWARD_DATA: Record<string, FishRewardItem> = {
   'سمك السردين': { fullName: 'سمك السردين 🐟', valPerFish: 1, emoji: '🐟' },
 
   // المستوى 1
-  'الهامور': { fullName: 'الهامور 🐠', valPerFish: 1, emoji: '🐠', image: '/fish/hamour.png' },
-  'هامور': { fullName: 'الهامور 🐠', valPerFish: 1, emoji: '🐠', image: '/fish/hamour.png' },
-  'سمك الهامور': { fullName: 'سمك الهامور 🐠', valPerFish: 1, emoji: '🐠', image: '/fish/hamour.png' },
+  'الهامور': { fullName: 'الهامور 🐠', valPerFish: 1, emoji: '🐠', image: '/fish/hamour.webp' },
+  'هامور': { fullName: 'الهامور 🐠', valPerFish: 1, emoji: '🐠', image: '/fish/hamour.webp' },
+  'سمك الهامور': { fullName: 'سمك الهامور 🐠', valPerFish: 1, emoji: '🐠', image: '/fish/hamour.webp' },
 
   // المستوى 2 - 12 (شعري: لفل 2 = 2، لفل 12 = 12)
-  'الشعري': { fullName: 'الشعري 🐟', valPerFish: 12, emoji: '🐟', image: '/fish/shaeri.png' },
-  'شعري': { fullName: 'الشعري 🐟', valPerFish: 12, emoji: '🐟', image: '/fish/shaeri.png' },
+  'الشعري': { fullName: 'الشعري 🐟', valPerFish: 12, emoji: '🐟', image: '/fish/shaeri.webp' },
+  'شعري': { fullName: 'الشعري 🐟', valPerFish: 12, emoji: '🐟', image: '/fish/shaeri.webp' },
 
   // المستوى 3 - 11 (ناجل: لفل 3 = 3، لفل 11 = 11 | صافي: لفل 3 = 4، لفل 11 = 12)
-  'الناجل': { fullName: 'الناجل 🐠', valPerFish: 11, emoji: '🐠', image: '/fish/najal.png' },
-  'ناجل': { fullName: 'الناجل 🐠', valPerFish: 11, emoji: '🐠', image: '/fish/najal.png' },
-  'الصافي': { fullName: 'الصافي 🐟', valPerFish: 12, emoji: '🐟', image: '/fish/safi.png' },
-  'صافي': { fullName: 'الصافي 🐟', valPerFish: 12, emoji: '🐟', image: '/fish/safi.png' },
+  'الناجل': { fullName: 'الناجل 🐠', valPerFish: 11, emoji: '🐠', image: '/fish/najal.webp' },
+  'ناجل': { fullName: 'الناجل 🐠', valPerFish: 11, emoji: '🐠', image: '/fish/najal.webp' },
+  'الصافي': { fullName: 'الصافي 🐟', valPerFish: 12, emoji: '🐟', image: '/fish/safi.webp' },
+  'صافي': { fullName: 'الصافي 🐟', valPerFish: 12, emoji: '🐟', image: '/fish/safi.webp' },
 
   // المستوى 4
-  'الكنعد': { fullName: 'الكنعد 🐟', valPerFish: 4, emoji: '🐟', image: '/fish/kanaad.png' },
-  'كنعد': { fullName: 'الكنعد 🐟', valPerFish: 4, emoji: '🐟', image: '/fish/kanaad.png' },
-  'البياض': { fullName: 'البياض 🐟', valPerFish: 5, emoji: '🐟', image: '/fish/bayad.png' },
-  'بياض': { fullName: 'البياض 🐟', valPerFish: 5, emoji: '🐟', image: '/fish/bayad.png' },
+  'الكنعد': { fullName: 'الكنعد 🐟', valPerFish: 4, emoji: '🐟', image: '/fish/kanaad.webp' },
+  'كنعد': { fullName: 'الكنعد 🐟', valPerFish: 4, emoji: '🐟', image: '/fish/kanaad.webp' },
+  'البياض': { fullName: 'البياض 🐟', valPerFish: 5, emoji: '🐟', image: '/fish/bayad.webp' },
+  'بياض': { fullName: 'البياض 🐟', valPerFish: 5, emoji: '🐟', image: '/fish/bayad.webp' },
 
   // المستوى 5
-  'بدح': { fullName: 'البدح 🐟', valPerFish: 5, emoji: '🐟', image: '/fish/badah.png' },
-  'البدح': { fullName: 'البدح 🐟', valPerFish: 5, emoji: '🐟', image: '/fish/badah.png' },
-  'الحريد': { fullName: 'الحريد 🐠', valPerFish: 6, emoji: '🐠', image: '/fish/hareed.png' },
-  'حريد': { fullName: 'الحريد 🐠', valPerFish: 6, emoji: '🐠', image: '/fish/hareed.png' },
+  'بدح': { fullName: 'البدح 🐟', valPerFish: 5, emoji: '🐟', image: '/fish/badah.webp' },
+  'البدح': { fullName: 'البدح 🐟', valPerFish: 5, emoji: '🐟', image: '/fish/badah.webp' },
+  'الحريد': { fullName: 'الحريد 🐠', valPerFish: 6, emoji: '🐠', image: '/fish/hareed.webp' },
+  'حريد': { fullName: 'الحريد 🐠', valPerFish: 6, emoji: '🐠', image: '/fish/hareed.webp' },
 
   // المستوى 6
-  'التونة': { fullName: 'التونة 🐟', valPerFish: 6, emoji: '🐟', image: '/fish/tuna.png' },
-  'تونة': { fullName: 'التونة 🐟', valPerFish: 6, emoji: '🐟', image: '/fish/tuna.png' },
-  'باراكودا': { fullName: 'باراكودا 🦈', valPerFish: 7, emoji: '🦈', image: '/fish/barracuda.png' },
-  'الباراكودا': { fullName: 'باراكودا 🦈', valPerFish: 7, emoji: '🦈', image: '/fish/barracuda.png' },
-  'البراكودا': { fullName: 'باراكودا 🦈', valPerFish: 7, emoji: '🦈', image: '/fish/barracuda.png' },
-  'براكودا': { fullName: 'باراكودا 🦈', valPerFish: 7, emoji: '🦈', image: '/fish/barracuda.png' },
+  'التونة': { fullName: 'التونة 🐟', valPerFish: 6, emoji: '🐟', image: '/fish/tuna.webp' },
+  'تونة': { fullName: 'التونة 🐟', valPerFish: 6, emoji: '🐟', image: '/fish/tuna.webp' },
+  'باراكودا': { fullName: 'باراكودا 🦈', valPerFish: 7, emoji: '🦈', image: '/fish/barracuda.webp' },
+  'الباراكودا': { fullName: 'باراكودا 🦈', valPerFish: 7, emoji: '🦈', image: '/fish/barracuda.webp' },
+  'البراكودا': { fullName: 'باراكودا 🦈', valPerFish: 7, emoji: '🦈', image: '/fish/barracuda.webp' },
+  'براكودا': { fullName: 'باراكودا 🦈', valPerFish: 7, emoji: '🦈', image: '/fish/barracuda.webp' },
 
   // المستوى 7
-  'سلطان إبراهيم': { fullName: 'سلطان إبراهيم 🐠', valPerFish: 7, emoji: '🐠', image: '/fish/sultan_ibrahim.png' },
-  'سلطان ابراهيم': { fullName: 'سلطان إبراهيم 🐠', valPerFish: 7, emoji: '🐠', image: '/fish/sultan_ibrahim.png' },
-  'السلطان إبراهيم': { fullName: 'سلطان إبراهيم 🐠', valPerFish: 7, emoji: '🐠', image: '/fish/sultan_ibrahim.png' },
-  'سبيطي': { fullName: 'سبيطي 🐟', valPerFish: 8, emoji: '🐟', image: '/fish/subaity.png' },
-  'السبيطي': { fullName: 'سبيطي 🐟', valPerFish: 8, emoji: '🐟', image: '/fish/subaity.png' },
-  'السيبيطي': { fullName: 'سبيطي 🐟', valPerFish: 8, emoji: '🐟', image: '/fish/subaity.png' },
-  'سيبيطي': { fullName: 'سبيطي 🐟', valPerFish: 8, emoji: '🐟', image: '/fish/subaity.png' },
+  'سلطان إبراهيم': { fullName: 'سلطان إبراهيم 🐠', valPerFish: 7, emoji: '🐠', image: '/fish/sultan_ibrahim.webp' },
+  'سلطان ابراهيم': { fullName: 'سلطان إبراهيم 🐠', valPerFish: 7, emoji: '🐠', image: '/fish/sultan_ibrahim.webp' },
+  'السلطان إبراهيم': { fullName: 'سلطان إبراهيم 🐠', valPerFish: 7, emoji: '🐠', image: '/fish/sultan_ibrahim.webp' },
+  'سبيطي': { fullName: 'سبيطي 🐟', valPerFish: 8, emoji: '🐟', image: '/fish/subaity.webp' },
+  'السبيطي': { fullName: 'سبيطي 🐟', valPerFish: 8, emoji: '🐟', image: '/fish/subaity.webp' },
+  'السيبيطي': { fullName: 'سبيطي 🐟', valPerFish: 8, emoji: '🐟', image: '/fish/subaity.webp' },
+  'سيبيطي': { fullName: 'سبيطي 🐟', valPerFish: 8, emoji: '🐟', image: '/fish/subaity.webp' },
 
   // المستوى 8
-  'أبو سيف': { fullName: 'أبو سيف ⚔️', valPerFish: 8, emoji: '⚔️', image: '/fish/swordfish.png' },
-  'سمك أبو سيف': { fullName: 'أبو سيف ⚔️', valPerFish: 8, emoji: '⚔️', image: '/fish/swordfish.png' },
-  'لقز': { fullName: 'لقز 🐠', valPerFish: 9, emoji: '🐠', image: '/fish/laqaz.png' },
-  'اللقز': { fullName: 'لقز 🐠', valPerFish: 9, emoji: '🐠', image: '/fish/laqaz.png' },
+  'أبو سيف': { fullName: 'أبو سيف ⚔️', valPerFish: 8, emoji: '⚔️', image: '/fish/swordfish.webp' },
+  'سمك أبو سيف': { fullName: 'أبو سيف ⚔️', valPerFish: 8, emoji: '⚔️', image: '/fish/swordfish.webp' },
+  'لقز': { fullName: 'لقز 🐠', valPerFish: 9, emoji: '🐠', image: '/fish/laqaz.webp' },
+  'اللقز': { fullName: 'لقز 🐠', valPerFish: 9, emoji: '🐠', image: '/fish/laqaz.webp' },
 
   // المستوى 9 - 17 (دولفين: لفل 9 = 10، لفل 17 = 17)
-  'الماكريل': { fullName: 'الماكريل 🐟', valPerFish: 9, emoji: '🐟', image: '/fish/mackerel.png' },
-  'ماكريل': { fullName: 'الماكريل 🐟', valPerFish: 9, emoji: '🐟', image: '/fish/mackerel.png' },
-  'دولفين': { fullName: 'دولفين 🐬', valPerFish: 17, emoji: '🐬', image: '/fish/dolphin.png' },
-  'الدولفين': { fullName: 'دولفين 🐬', valPerFish: 17, emoji: '🐬', image: '/fish/dolphin.png' },
+  'الماكريل': { fullName: 'الماكريل 🐟', valPerFish: 9, emoji: '🐟', image: '/fish/mackerel.webp' },
+  'ماكريل': { fullName: 'الماكريل 🐟', valPerFish: 9, emoji: '🐟', image: '/fish/mackerel.webp' },
+  'دولفين': { fullName: 'دولفين 🐬', valPerFish: 17, emoji: '🐬', image: '/fish/dolphin.webp' },
+  'الدولفين': { fullName: 'دولفين 🐬', valPerFish: 17, emoji: '🐬', image: '/fish/dolphin.webp' },
 
   // المستوى 10
-  'روبيان': { fullName: 'روبيان 🦐', valPerFish: 10, emoji: '🦐', image: '/fish/shrimp.png' },
-  'الروبيان': { fullName: 'روبيان 🦐', valPerFish: 10, emoji: '🦐', image: '/fish/shrimp.png' },
-  'سلطعون': { fullName: 'سلطعون 🦀', valPerFish: 11, emoji: '🦀', image: '/fish/crab.png' },
-  'السلطعون': { fullName: 'سلطعون 🦀', valPerFish: 11, emoji: '🦀', image: '/fish/crab.png' },
+  'روبيان': { fullName: 'روبيان 🦐', valPerFish: 10, emoji: '🦐', image: '/fish/shrimp.webp' },
+  'الروبيان': { fullName: 'روبيان 🦐', valPerFish: 10, emoji: '🦐', image: '/fish/shrimp.webp' },
+  'سلطعون': { fullName: 'سلطعون 🦀', valPerFish: 11, emoji: '🦀', image: '/fish/crab.webp' },
+  'السلطعون': { fullName: 'سلطعون 🦀', valPerFish: 11, emoji: '🦀', image: '/fish/crab.webp' },
 
   // المستوى 11-12
-  'أبو منشار': { fullName: 'أبو منشار 🦈', valPerFish: 12, emoji: '🦈', image: '/fish/shaeri.png' },
-  'ابو منشار': { fullName: 'أبو منشار 🦈', valPerFish: 12, emoji: '🦈', image: '/fish/shaeri.png' },
+  'أبو منشار': { fullName: 'أبو منشار 🦈', valPerFish: 12, emoji: '🦈', image: '/fish/shaeri.webp' },
+  'ابو منشار': { fullName: 'أبو منشار 🦈', valPerFish: 12, emoji: '🦈', image: '/fish/shaeri.webp' },
   // المستوى 12
-  'سلمون بحري': { fullName: 'سلمون بحري 🐟', valPerFish: 13, emoji: '🐟', image: '/fish/sea_salmon.png' },
-  'السلمون البحري': { fullName: 'سلمون بحري 🐟', valPerFish: 13, emoji: '🐟', image: '/fish/sea_salmon.png' },
+  'سلمون بحري': { fullName: 'سلمون بحري 🐟', valPerFish: 13, emoji: '🐟', image: '/fish/sea_salmon.webp' },
+  'السلمون البحري': { fullName: 'سلمون بحري 🐟', valPerFish: 13, emoji: '🐟', image: '/fish/sea_salmon.webp' },
 
   // المستوى 13
-  'سبيطي عميق': { fullName: 'سبيطي عميق 🐠', valPerFish: 13, emoji: '🐠', image: '/fish/deep_subaity.png' },
-  'سييطي عميق': { fullName: 'سبيطي عميق 🐠', valPerFish: 13, emoji: '🐠', image: '/fish/deep_subaity.png' },
-  'أبو الشص': { fullName: 'أبو الشص 🏮', valPerFish: 14, emoji: '🏮', image: '/fish/angler_abushas.png' },
+  'سبيطي عميق': { fullName: 'سبيطي عميق 🐠', valPerFish: 13, emoji: '🐠', image: '/fish/deep_subaity.webp' },
+  'سييطي عميق': { fullName: 'سبيطي عميق 🐠', valPerFish: 13, emoji: '🐠', image: '/fish/deep_subaity.webp' },
+  'أبو الشص': { fullName: 'أبو الشص 🏮', valPerFish: 14, emoji: '🏮', image: '/fish/angler_abushas.webp' },
 
   // سمكة سفن الشحن الحصرية
-  'سمكة الوحش العملاق': { fullName: 'سمكة الوحش العملاق', valPerFish: 14, emoji: '🦁', image: '/assets/aistudio/giant_monster_fish_transparent.png' },
-  'الوحش العملاق': { fullName: 'سمكة الوحش العملاق', valPerFish: 14, emoji: '🦁', image: '/assets/aistudio/giant_monster_fish_transparent.png' },
+  'سمكة الوحش العملاق': { fullName: 'سمكة الوحش العملاق', valPerFish: 14, emoji: '🦁', image: '/assets/aistudio/giant_monster_fish_transparent.webp' },
+  'الوحش العملاق': { fullName: 'سمكة الوحش العملاق', valPerFish: 14, emoji: '🦁', image: '/assets/aistudio/giant_monster_fish_transparent.webp' },
 
   // المستوى 14
-  'أخطبوط': { fullName: 'أخطبوط 🐙', valPerFish: 14, emoji: '🐙', image: '/fish/octopus.png' },
-  'الأخطبوط': { fullName: 'أخطبوط 🐙', valPerFish: 14, emoji: '🐙', image: '/fish/octopus.png' },
-  'قرش': { fullName: 'قرش 🦈', valPerFish: 15, emoji: '🦈', image: '/fish/shark.png' },
-  'القرش': { fullName: 'قرش 🦈', valPerFish: 15, emoji: '🦈', image: '/fish/shark.png' },
+  'أخطبوط': { fullName: 'أخطبوط 🐙', valPerFish: 14, emoji: '🐙', image: '/fish/octopus.webp' },
+  'الأخطبوط': { fullName: 'أخطبوط 🐙', valPerFish: 14, emoji: '🐙', image: '/fish/octopus.webp' },
+  'قرش': { fullName: 'قرش 🦈', valPerFish: 15, emoji: '🦈', image: '/fish/shark.webp' },
+  'القرش': { fullName: 'قرش 🦈', valPerFish: 15, emoji: '🦈', image: '/fish/shark.webp' },
 
   // المستوى 15
-  'سمك موسى': { fullName: 'سمك موسى 🐠', valPerFish: 15, emoji: '🐠', image: '/fish/moses_fish.png' },
-  'الأفعى السمكية': { fullName: 'الأفعى السمكية 🐍', valPerFish: 16, emoji: '🐍', image: '/fish/sea_snake.png' },
-  'أفعى سمكية': { fullName: 'الأفعى السمكية 🐍', valPerFish: 16, emoji: '🐍', image: '/fish/sea_snake.png' },
+  'سمك موسى': { fullName: 'سمك موسى 🐠', valPerFish: 15, emoji: '🐠', image: '/fish/moses_fish.webp' },
+  'الأفعى السمكية': { fullName: 'الأفعى السمكية 🐍', valPerFish: 16, emoji: '🐍', image: '/fish/sea_snake.webp' },
+  'أفعى سمكية': { fullName: 'الأفعى السمكية 🐍', valPerFish: 16, emoji: '🐍', image: '/fish/sea_snake.webp' },
 
   // المستوى 16
-  'سمك سردين': { fullName: 'سمك سردين 🐟', valPerFish: 16, emoji: '🐟', image: '/fish/sardine_16.png' },
-  'سمك الترس': { fullName: 'سمك الترس 🐠', valPerFish: 17, emoji: '🐠', image: '/fish/trigger_turs.png' },
+  'سمك سردين': { fullName: 'سمك سردين 🐟', valPerFish: 16, emoji: '🐟', image: '/fish/sardine_16.webp' },
+  'سمك الترس': { fullName: 'سمك الترس 🐠', valPerFish: 17, emoji: '🐠', image: '/fish/trigger_turs.webp' },
 
   // المستوى 17
-  'قنفذ البحر': { fullName: 'قنفذ البحر 🐡', valPerFish: 18, emoji: '🐡', image: '/fish/sea_urchin.png' },
+  'قنفذ البحر': { fullName: 'قنفذ البحر 🐡', valPerFish: 18, emoji: '🐡', image: '/fish/sea_urchin.webp' },
 
   // المستوى 18
-  'قد': { fullName: 'قد 🐟', valPerFish: 18, emoji: '🐟', image: '/fish/qad.png' },
-  'القد': { fullName: 'قد 🐟', valPerFish: 18, emoji: '🐟', image: '/fish/qad.png' },
-  'فرس البحر': { fullName: 'فرس البحر 🐠', valPerFish: 19, emoji: '🐠', image: '/fish/seahorse.png' },
+  'قد': { fullName: 'قد 🐟', valPerFish: 18, emoji: '🐟', image: '/fish/qad.webp' },
+  'القد': { fullName: 'قد 🐟', valPerFish: 18, emoji: '🐟', image: '/fish/qad.webp' },
+  'فرس البحر': { fullName: 'فرس البحر 🐠', valPerFish: 19, emoji: '🐠', image: '/fish/seahorse.webp' },
 
   // المستوى 19
-  'الفراشة الملكية': { fullName: 'الفراشة الملكية 🐠', valPerFish: 19, emoji: '🐠', image: '/fish/royal_butterfly.png' },
-  'فراشة ملكية': { fullName: 'الفراشة الملكية 🐠', valPerFish: 19, emoji: '🐠', image: '/fish/royal_butterfly.png' },
-  'حبار الأعماق': { fullName: 'حبار الأعماق 🦑', valPerFish: 20, emoji: '🦑', image: '/fish/deep_squid.png' },
+  'الفراشة الملكية': { fullName: 'الفراشة الملكية 🐠', valPerFish: 19, emoji: '🐠', image: '/fish/royal_butterfly.webp' },
+  'فراشة ملكية': { fullName: 'الفراشة الملكية 🐠', valPerFish: 19, emoji: '🐠', image: '/fish/royal_butterfly.webp' },
+  'حبار الأعماق': { fullName: 'حبار الأعماق 🦑', valPerFish: 20, emoji: '🦑', image: '/fish/deep_squid.webp' },
 
   // المستوى 20
-  'سمكة التنين': { fullName: 'سمكة التنين 🐉', valPerFish: 20, emoji: '🐉', image: '/fish/dragon_fish.png' },
-  'سمكة الشيطان الأسود': { fullName: 'سمكة الشيطان الأسود 🐡', valPerFish: 21, emoji: '🐡', image: '/fish/black_devil_fish.png' },
+  'سمكة التنين': { fullName: 'سمكة التنين 🐉', valPerFish: 20, emoji: '🐉', image: '/fish/dragon_fish.webp' },
+  'سمكة الشيطان الأسود': { fullName: 'سمكة الشيطان الأسود 🐡', valPerFish: 21, emoji: '🐡', image: '/fish/black_devil_fish.webp' },
 
   // المستوى 21
-  'سمكة الموج الذهبي': { fullName: 'سمكة الموج الذهبي 🐠', valPerFish: 21, emoji: '🐠', image: '/fish/golden_wave_fish.png' },
-  'سمكة الدرع الأزرق': { fullName: 'سمكة الدرع الأزرق 🐟', valPerFish: 22, emoji: '🐟', image: '/fish/blue_shield_fish.png' },
+  'سمكة الموج الذهبي': { fullName: 'سمكة الموج الذهبي 🐠', valPerFish: 21, emoji: '🐠', image: '/fish/golden_wave_fish.webp' },
+  'سمكة الدرع الأزرق': { fullName: 'سمكة الدرع الأزرق 🐟', valPerFish: 22, emoji: '🐟', image: '/fish/blue_shield_fish.webp' },
 
   // المستوى 22
-  'سمكة الرمل الذهبي': { fullName: 'سمكة الرمل الذهبي 🐟', valPerFish: 22, emoji: '🐟', image: '/fish/golden_sand_fish.png' },
-  'سمكة المرجان': { fullName: 'سمكة المرجان 🐠', valPerFish: 23, emoji: '🐠', image: '/fish/coral_fish.png' },
+  'سمكة الرمل الذهبي': { fullName: 'سمكة الرمل الذهبي 🐟', valPerFish: 22, emoji: '🐟', image: '/fish/golden_sand_fish.webp' },
+  'سمكة المرجان': { fullName: 'سمكة المرجان 🐠', valPerFish: 23, emoji: '🐠', image: '/fish/coral_fish.webp' },
 
   // المستوى 23
-  'سمكة المانتا الملكية': { fullName: 'سمكة المانتا الملكية 🐠', valPerFish: 23, emoji: '🐠', image: '/fish/royal_manta.png' },
-  'سمكة الزرقاء': { fullName: 'سمكة الزرقاء 🐟', valPerFish: 24, emoji: '🐟', image: '/fish/blue_zarkaa_fish.png' },
+  'سمكة المانتا الملكية': { fullName: 'سمكة المانتا الملكية 🐠', valPerFish: 23, emoji: '🐠', image: '/fish/royal_manta.webp' },
+  'سمكة الزرقاء': { fullName: 'سمكة الزرقاء 🐟', valPerFish: 24, emoji: '🐟', image: '/fish/blue_zarkaa_fish.webp' },
 
   // المستوى 24
-  'سمكة القمر البنفسجي': { fullName: 'سمكة القمر البنفسجي 🐠', valPerFish: 24, emoji: '🐠', image: '/fish/purple_moon_fish.png' },
-  'سمكة الزمرد الأزرق': { fullName: 'سمكة الزمرد الأزرق 🐟', valPerFish: 25, emoji: '🐟', image: '/fish/blue_emerald_fish.png' },
+  'سمكة القمر البنفسجي': { fullName: 'سمكة القمر البنفسجي 🐠', valPerFish: 24, emoji: '🐠', image: '/fish/purple_moon_fish.webp' },
+  'سمكة الزمرد الأزرق': { fullName: 'سمكة الزمرد الأزرق 🐟', valPerFish: 25, emoji: '🐟', image: '/fish/blue_emerald_fish.webp' },
 
   // المستوى 25
-  'سمكة الأسد البحرية': { fullName: 'سمكة الأسد البحرية 🐠', valPerFish: 25, emoji: '🐠', image: '/fish/lionfish.png' },
-  'سمكة السييلاكانت': { fullName: 'سمكة السييلاكانت 🐟', valPerFish: 26, emoji: '🐟', image: '/fish/coelacanth.png' },
-  'سمكة السيلا كانت': { fullName: 'سمكة السييلاكانت 🐟', valPerFish: 26, emoji: '🐟', image: '/fish/coelacanth.png' },
+  'سمكة الأسد البحرية': { fullName: 'سمكة الأسد البحرية 🐠', valPerFish: 25, emoji: '🐠', image: '/fish/lionfish.webp' },
+  'سمكة السييلاكانت': { fullName: 'سمكة السييلاكانت 🐟', valPerFish: 26, emoji: '🐟', image: '/fish/coelacanth.webp' },
+  'سمكة السيلا كانت': { fullName: 'سمكة السييلاكانت 🐟', valPerFish: 26, emoji: '🐟', image: '/fish/coelacanth.webp' },
 
   // المستوى 26
-  'الأطوم': { fullName: 'الأطوم 🐋', valPerFish: 26, emoji: '🐋', image: '/fish/dugong.png' },
-  'أطوم': { fullName: 'الأطوم 🐋', valPerFish: 26, emoji: '🐋', image: '/fish/dugong.png' },
-  'سمكة زهرة القرن': { fullName: 'سمكة زهرة القرن 🐠', valPerFish: 27, emoji: '🐠', image: '/fish/flowerhorn.png' },
+  'الأطوم': { fullName: 'الأطوم 🐋', valPerFish: 26, emoji: '🐋', image: '/fish/dugong.webp' },
+  'أطوم': { fullName: 'الأطوم 🐋', valPerFish: 26, emoji: '🐋', image: '/fish/dugong.webp' },
+  'سمكة زهرة القرن': { fullName: 'سمكة زهرة القرن 🐠', valPerFish: 27, emoji: '🐠', image: '/fish/flowerhorn.webp' },
 
   // المستوى 27
-  'سمكة اللهيب الأحمر': { fullName: 'سمكة اللهيب الأحمر 🐠', valPerFish: 27, emoji: '🐠', image: '/fish/red_flame_fish.png' },
-  'سمكة الزعنفة الحديدية': { fullName: 'سمكة الزعنفة الحديدية 🐟', valPerFish: 28, emoji: '🐟', image: '/fish/iron_fin_fish.png' },
+  'سمكة اللهيب الأحمر': { fullName: 'سمكة اللهيب الأحمر 🐠', valPerFish: 27, emoji: '🐠', image: '/fish/red_flame_fish.webp' },
+  'سمكة الزعنفة الحديدية': { fullName: 'سمكة الزعنفة الحديدية 🐟', valPerFish: 28, emoji: '🐟', image: '/fish/iron_fin_fish.webp' },
 
   // المستوى 28
-  'سمك الدايموند الأحمر': { fullName: 'سمك الدايموند الأحمر 🐠', valPerFish: 28, emoji: '🐠', image: '/fish/red_diamond_fish.png' },
-  'سمكة الدايموند الأحمر': { fullName: 'سمك الدايموند الأحمر 🐠', valPerFish: 28, emoji: '🐠', image: '/fish/red_diamond_fish.png' },
-  'سمك التاج الملكي': { fullName: 'سمك التاج الملكي 🐟', valPerFish: 29, emoji: '🐟', image: '/fish/royal_crown_fish.png' },
-  'سمكة التاج الملكي': { fullName: 'سمك التاج الملكي 🐟', valPerFish: 29, emoji: '🐟', image: '/fish/royal_crown_fish.png' },
+  'سمك الدايموند الأحمر': { fullName: 'سمك الدايموند الأحمر 🐠', valPerFish: 28, emoji: '🐠', image: '/fish/red_diamond_fish.webp' },
+  'سمكة الدايموند الأحمر': { fullName: 'سمك الدايموند الأحمر 🐠', valPerFish: 28, emoji: '🐠', image: '/fish/red_diamond_fish.webp' },
+  'سمك التاج الملكي': { fullName: 'سمك التاج الملكي 🐟', valPerFish: 29, emoji: '🐟', image: '/fish/royal_crown_fish.webp' },
+  'سمكة التاج الملكي': { fullName: 'سمك التاج الملكي 🐟', valPerFish: 29, emoji: '🐟', image: '/fish/royal_crown_fish.webp' },
 
   // المستوى 29
-  'سمكة البلور الملكية': { fullName: 'سمكة البلور الملكية 🐠', valPerFish: 29, emoji: '🐠', image: '/fish/royal_crystal_fish.png' },
-  'سمكة الشراع الجليدية': { fullName: 'سمكة الشراع الجليدية 🐟', valPerFish: 30, emoji: '🐟', image: '/fish/ice_sail_fish.png' },
+  'سمكة البلور الملكية': { fullName: 'سمكة البلور الملكية 🐠', valPerFish: 29, emoji: '🐠', image: '/fish/royal_crystal_fish.webp' },
+  'سمكة الشراع الجليدية': { fullName: 'سمكة الشراع الجليدية 🐟', valPerFish: 30, emoji: '🐟', image: '/fish/ice_sail_fish.webp' },
 
   // المستوى 30
-  'تمساح البحر': { fullName: 'تمساح البحر 🐊', valPerFish: 30, emoji: '🐊', image: '/fish/sea_crocodile.png' },
-  'تنين الأرض': { fullName: 'تنين الأرض 🦎', valPerFish: 31, emoji: '🦎', image: '/fish/land_dragon.png' },
-  'تنين البحر': { fullName: 'تنين البحر 🐉', valPerFish: 31, emoji: '🐉', image: '/fish/land_dragon.png' },
+  'تمساح البحر': { fullName: 'تمساح البحر 🐊', valPerFish: 30, emoji: '🐊', image: '/fish/sea_crocodile.webp' },
+  'تنين الأرض': { fullName: 'تنين الأرض 🦎', valPerFish: 31, emoji: '🦎', image: '/fish/land_dragon.webp' },
+  'تنين البحر': { fullName: 'تنين البحر 🐉', valPerFish: 31, emoji: '🐉', image: '/fish/land_dragon.webp' },
 
   // الغواصات (32-37)
-  'سمكة الشيطان البحري': { fullName: 'سمكة الشيطان البحري 🦈', valPerFish: 32, emoji: '🦈', image: '/fish/sea_devil_ray.png' },
-  'الشيطان البحري': { fullName: 'سمكة الشيطان البحري 🦈', valPerFish: 32, emoji: '🦈', image: '/fish/sea_devil_ray.png' },
-  'سمكة الأعماق': { fullName: 'سمكة الأعماق 🐡', valPerFish: 35, emoji: '🐡', image: '/fish/deep_sea_fish.png' },
-  'الحوت الصيني': { fullName: 'الحوت الصيني 🐋', valPerFish: 36, emoji: '🐋', image: '/fish/chinese_whale.png' },
+  'سمكة الشيطان البحري': { fullName: 'سمكة الشيطان البحري 🦈', valPerFish: 32, emoji: '🦈', image: '/fish/sea_devil_ray.webp' },
+  'الشيطان البحري': { fullName: 'سمكة الشيطان البحري 🦈', valPerFish: 32, emoji: '🦈', image: '/fish/sea_devil_ray.webp' },
+  'سمكة الأعماق': { fullName: 'سمكة الأعماق 🐡', valPerFish: 35, emoji: '🐡', image: '/fish/deep_sea_fish.webp' },
+  'الحوت الصيني': { fullName: 'الحوت الصيني 🐋', valPerFish: 36, emoji: '🐋', image: '/fish/chinese_whale.webp' },
 
   // أسماك قديمة احتياطية للتوافق مع المخازن القديمة
   'الأنشوجة': { fullName: 'الأنشوجة 🐟', valPerFish: 2, emoji: '🐟' },
@@ -1554,10 +1554,10 @@ export const FISH_REWARD_DATA: Record<string, FishRewardItem> = {
 };
 
 const LOW_LEVEL_SHARED_FISH: Record<string, { valPerFish: number; fullName: string; emoji: string; image: string }> = {
-  'شعري': { fullName: 'الشعري (2 🪙) 🐟', valPerFish: 2, emoji: '🐟', image: '/fish/shaeri_2.png' },
-  'ناجل': { fullName: 'الناجل (3 🪙) 🐠', valPerFish: 3, emoji: '🐠', image: '/fish/najal_3.png' },
-  'صافي': { fullName: 'الصافي (4 🪙) 🐟', valPerFish: 4, emoji: '🐟', image: '/fish/safi_3.png' },
-  'دولفين': { fullName: 'دولفين (10 🪙) 🐬', valPerFish: 10, emoji: '🐬', image: '/fish/dolphinfish_9.png' },
+  'شعري': { fullName: 'الشعري (2 🪙) 🐟', valPerFish: 2, emoji: '🐟', image: '/fish/shaeri_2.webp' },
+  'ناجل': { fullName: 'الناجل (3 🪙) 🐠', valPerFish: 3, emoji: '🐠', image: '/fish/najal_3.webp' },
+  'صافي': { fullName: 'الصافي (4 🪙) 🐟', valPerFish: 4, emoji: '🐟', image: '/fish/safi_3.webp' },
+  'دولفين': { fullName: 'دولفين (10 🪙) 🐬', valPerFish: 10, emoji: '🐬', image: '/fish/dolphinfish_9.webp' },
 };
 
 export const getFishRewardForShip = (fishName: string, shipLevel?: number, nowMs: number = Date.now()): FishRewardItem => {
@@ -1632,10 +1632,10 @@ export const getFishImageUrl = (fishName?: string, shipLevel?: number): string |
         (noAl === 'صافي' && inlinePrice === 4) ||
         (noAl === 'دولفين' && inlinePrice === 10)))
   ) {
-    if (noAl === 'شعري') return '/fish/shaeri_2.png';
-    if (noAl === 'صافي') return '/fish/safi_3.png';
-    if (noAl === 'ناجل') return '/fish/najal_3.png';
-    if (noAl === 'دولفين') return '/fish/dolphinfish_9.png';
+    if (noAl === 'شعري') return '/fish/shaeri_2.webp';
+    if (noAl === 'صافي') return '/fish/safi_3.webp';
+    if (noAl === 'ناجل') return '/fish/najal_3.webp';
+    if (noAl === 'دولفين') return '/fish/dolphinfish_9.webp';
   }
 
   if (FISH_REWARD_DATA[trimmed]?.image) return FISH_REWARD_DATA[trimmed].image;
@@ -1770,7 +1770,7 @@ export const FLEET_POKEDEX_CATALOG: FleetPokedexFish[] = (() => {
     minLevel: 1,
     habitat: 'أسطول سفن الشحن الخاصة',
     emoji: '🦁',
-    image: '/assets/aistudio/giant_monster_fish_transparent.png',
+    image: '/assets/aistudio/giant_monster_fish_transparent.webp',
     description: 'سمكة الوحش العملاق الحصرية التي تصطادها سفن الشحن بسعر 14 للسمكة الواحدة وبسعة 30,000 سمكة (60,000 مع الحظ).',
   });
 

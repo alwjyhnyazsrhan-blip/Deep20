@@ -25,7 +25,7 @@ interface RegisterScreenProps {
   onNavigateToLanding: () => void;
 }
 
-const DEFAULT_REGISTER_AVATAR = '/assets/auth_register_avatar.png';
+const DEFAULT_REGISTER_AVATAR = '/assets/auth_register_avatar.webp';
 const SAVED_REGISTER_AVATAR_KEY = 'kod_register_avatar_v2';
 
 export default function RegisterScreen({

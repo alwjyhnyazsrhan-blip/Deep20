@@ -598,10 +598,26 @@ export function subscribeToAllUsers(
   const usersMap = new Map<string, Record<string, any>>();
 
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let emitTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingHiddenEmit = false;
 
   const emit = () => {
     if (!isMounted) return;
     onList(Array.from(usersMap.values()));
+  };
+
+  const scheduleEmit = (delayMs = 1400) => {
+    if (!isMounted) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      pendingHiddenEmit = true;
+      return;
+    }
+    if (emitTimer) return;
+    emitTimer = setTimeout(() => {
+      emitTimer = null;
+      pendingHiddenEmit = false;
+      emit();
+    }, delayMs);
   };
 
   const loadInitial = async () => {
@@ -619,6 +635,11 @@ export function subscribeToAllUsers(
       list.forEach((u) => {
         usersMap.set(u.id, u);
       });
+      if (emitTimer) {
+        clearTimeout(emitTimer);
+        emitTimer = null;
+      }
+      pendingHiddenEmit = false;
       emit();
     } catch (err) {
       if (!isMounted) return;
@@ -635,8 +656,17 @@ export function subscribeToAllUsers(
   const handleOnline = () => {
     if (isMounted) void loadInitial();
   };
+  const handleVisibilityChange = () => {
+    if (isMounted && !document.hidden && pendingHiddenEmit) {
+      pendingHiddenEmit = false;
+      scheduleEmit(120);
+    }
+  };
   if (typeof window !== 'undefined') {
     window.addEventListener('online', handleOnline);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
   }
 
   void loadInitial();
@@ -653,13 +683,13 @@ export function subscribeToAllUsers(
             onUserDeleted(String(oldId));
           }
         }
-        emit();
+        scheduleEmit(350);
         return;
       }
       const parsed = rowToUserDoc(payload.new);
       if (parsed) {
         usersMap.set(parsed.id, parsed);
-        emit();
+        scheduleEmit(1400);
       }
     })
     .subscribe((status, err) => {
@@ -682,12 +712,19 @@ export function subscribeToAllUsers(
 
   return () => {
     isMounted = false;
+    if (emitTimer) {
+      clearTimeout(emitTimer);
+      emitTimer = null;
+    }
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', handleOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     }
     supabase.removeChannel(channel);
   };
@@ -2334,6 +2371,7 @@ export function subscribeToTribes(
   let emitTimer: ReturnType<typeof setTimeout> | null = null;
 
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingHiddenRefresh = false;
 
   const emitList = async () => {
     try {
@@ -2352,31 +2390,46 @@ export function subscribeToTribes(
     }
   };
 
-  const scheduleEmit = () => {
+  const scheduleEmit = (delayMs = 500) => {
     if (!isMounted) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      pendingHiddenRefresh = true;
+      return;
+    }
     if (emitTimer) clearTimeout(emitTimer);
     emitTimer = setTimeout(() => {
       emitTimer = null;
+      pendingHiddenRefresh = false;
       void emitList();
-    }, 60);
+    }, delayMs);
   };
+
+  const handleVisibilityChange = () => {
+    if (isMounted && !document.hidden && pendingHiddenRefresh) {
+      pendingHiddenRefresh = false;
+      scheduleEmit(150);
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
 
   void emitList();
 
   const channel = supabase
     .channel(`public-tribes-feed-${Math.random().toString(36).slice(2, 8)}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tribes' }, () => {
-      scheduleEmit();
+      scheduleEmit(500);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tribe_members' }, () => {
-      scheduleEmit();
+      scheduleEmit(500);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'harbor_events' }, (payload) => {
       const row = (payload.new || payload.old) as any;
       const rowType = String(row?.type || '');
       const rowId = String(row?.id || '');
       if (rowType === 'TRIBE_MONSTER_STATE' || rowId.startsWith('tribe_monster_')) {
-        scheduleEmit();
+        scheduleEmit(700);
       }
     })
     .subscribe((status, err) => {
@@ -2406,6 +2459,9 @@ export function subscribeToTribes(
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     }
     supabase.removeChannel(channel);
   };

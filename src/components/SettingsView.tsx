@@ -346,7 +346,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Top Illustrated Ocean & Crowned Shark Banner */}
       <div className="relative mx-auto w-full max-w-[924px] shrink-0">
         <img
-          src="/assets/aistudio/settings_hero_top.jpg"
+          src="/assets/aistudio/settings_hero_top.webp"
           alt="ملوك الأعماق"
           referrerPolicy="no-referrer"
           className="block w-full h-auto object-cover"
@@ -523,7 +523,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {/* Left Column: Royal Blue & Gold Crown Shield Emblem */}
               <div className="flex shrink-0 items-center justify-center pl-1">
                 <img
-                  src="/assets/aistudio/settings_crown_shield.png"
+                  src="/assets/aistudio/settings_crown_shield.webp"
                   alt="شعار القائد"
                   referrerPolicy="no-referrer"
                   className="h-[182px] w-auto object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.8)]"
@@ -966,7 +966,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <footer className="relative mx-auto mt-auto flex min-h-[186px] w-full max-w-[924px] shrink-0 items-center justify-center px-6 pt-3 pb-7">
         {/* Bottom-left golden treasure chest artwork */}
         <img
-          src="/assets/aistudio/settings_bottom_chest.png"
+          src="/assets/aistudio/settings_bottom_chest.webp"
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
@@ -975,7 +975,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Bottom-right pirate skull & corals artwork */}
         <img
-          src="/assets/aistudio/settings_bottom_skull.png"
+          src="/assets/aistudio/settings_bottom_skull.webp"
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"

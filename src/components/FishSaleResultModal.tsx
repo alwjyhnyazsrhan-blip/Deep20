@@ -1,6 +1,6 @@
 import React from 'react';
-import winBgImg from '../assets/images/sale_result_win_clean_1797617451187.jpg';
-import loseBgImg from '../assets/images/sale_result_lose_clean_1797617451745.jpg';
+import winBgImg from '../assets/images/sale_result_win_clean_1797617451187.webp';
+import loseBgImg from '../assets/images/sale_result_lose_clean_1797617451745.webp';
 
 export interface FishSaleReceiptData {
   fishName: string;

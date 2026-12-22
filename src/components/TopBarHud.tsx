@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { normalizeLocalImageUrl } from '../utils/imagePreloader';
 
 interface TopBarHudProps {
   gold: number;
@@ -64,7 +65,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
   const formattedGold = gold.toLocaleString('en-US');
   const formattedGems = gems.toLocaleString('en-US');
   const formattedFish = fishCount.toLocaleString('en-US');
-  const trimmedAvatar = (avatar || '').trim();
+  const trimmedAvatar = normalizeLocalImageUrl(avatar);
   const isImageAvatar =
     trimmedAvatar.startsWith('data:image') ||
     trimmedAvatar.startsWith('/') ||
@@ -102,7 +103,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
         }}
       >
         <img
-          src="/assets/top_hud_clean.png"
+          src="/assets/top_hud_clean.webp"
           alt="شريط الأيقونات العلوية"
           width={720}
           height={207}
@@ -133,7 +134,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
         >
           {showDefaultHex ? (
             <img
-              src="/assets/profile_hex_default.png"
+              src="/assets/profile_hex_default.webp"
               alt="البروفايل"
               width={164}
               height={192}
@@ -195,7 +196,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
                 )}
               </div>
               <img
-                src="/assets/profile_hex_frame.png"
+                src="/assets/profile_hex_frame.webp"
                 alt="إطار البروفايل"
                 width={164}
                 height={192}
@@ -510,7 +511,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
           }}
         >
           <img
-            src="/assets/alerts_tile.png"
+            src="/assets/alerts_tile.webp"
             alt="التنبيهات"
             width={120}
             height={125}
@@ -576,7 +577,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
           }}
         >
           <img
-            src="/assets/refresh_gold_icon.png"
+            src="/assets/refresh_gold_icon.webp"
             alt="تحديث الصفحة"
             width={256}
             height={256}

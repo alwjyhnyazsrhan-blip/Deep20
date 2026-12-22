@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { ShipState, ShipTowerUpgradeState } from '../types';
-import ShipImage, { getAllShipImageUrls } from './ShipImage';
+import ShipImage, { getAllShipImageUrls, getShipImageUrl } from './ShipImage';
 import ShipCrewMember, { CREW_VISUAL_MAP, sanitizeShipCrew } from './ShipCrewMember';
 import { SHOP_SHIPS, GOLD_COIN_ICON, getShipDataByLevel, ShipData, SHIP_BACKGROUND_IMAGE, FISH_REWARD_DATA, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, getFishImageUrl, getFishUnitPrice, normalizeShipEnergyToCargo, getShipHouseUpgradeCost, getShipHouseUpgradeDurationMs, formatShipHouseUpgradeDuration, getShipHouseSkipGemCost } from '../data';
 import { auth } from '../firebase';
@@ -104,14 +104,10 @@ export default function ShipWarehouse({
   }, [hasAnyFishingShip, hasActiveTowerUpgrade]);
 
   useEffect(() => {
-    const fishUrls = Object.values(FISH_REWARD_DATA)
-      .map((entry: any) => entry?.image)
-      .filter((u): u is string => Boolean(u));
-    preloadImageBatch(
-      [SHIP_BACKGROUND_IMAGE, ...getAllShipImageUrls(), ...fishUrls],
-      6,
-      'high'
-    );
+    const ownedLevels = ships
+      .filter((s) => s.exists)
+      .map((s) => getShipImageUrl(typeof s.level === 'number' && s.level > 0 ? s.level : 1));
+    preloadImageBatch([SHIP_BACKGROUND_IMAGE, ...ownedLevels], 3, 'auto');
   }, []);
 
   const upgradeStat = (shipId: string, stat: 'speed' | 'capacity' | 'defense') => {

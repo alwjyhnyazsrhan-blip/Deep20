@@ -7,7 +7,8 @@
     "dev": "tsx server.ts",
     "build": "vite build && esbuild src/server/vercelHandler.ts --bundle --platform=node --format=cjs --packages=external --outfile=api/_serverApp.cjs && esbuild server.ts --bundle --platform=node --format=cjs --outfile=dist/server.cjs --sourcemap --external:express --external:vite --external:nodemailer --external:dotenv --external:firebase-admin --external:firebase",
     "start": "node dist/server.cjs",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "optimize:images": "node scripts/optimize-images.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -36,6 +37,7 @@
     "esbuild": "^0.25.0",
     "eslint": "^10.15.0",
     "pngjs": "^7.0.0",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2"

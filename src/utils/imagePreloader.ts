@@ -1,5 +1,18 @@
 // Pure in-memory session image preloader (zero localStorage / IndexedDB / game data caching)
 
+const PROTECTED_LOCAL_IMAGE_RE = /^\/(?:icon-(?:192|512)|icon-maskable-(?:192|512)|apple-touch-icon)\.png$|^\/og-cover\.jpg$/i;
+
+export const normalizeLocalImageUrl = (url?: string): string => {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('/')) return trimmed;
+  if (PROTECTED_LOCAL_IMAGE_RE.test(trimmed)) return trimmed;
+  if (/^\/(?:assets|backgrounds|fish|images|ships|icons)\/.+\.(?:png|jpe?g)(?:\?.*)?$/i.test(trimmed)) {
+    return trimmed.replace(/\.(?:png|jpe?g)(\?.*)?$/i, '.webp$1');
+  }
+  return trimmed;
+};
+
 const readyImageUrls = new Set<string>();
 const inflightImagePreloads = new Map<string, Promise<void>>();
 
@@ -16,7 +29,8 @@ export const markImageReady = (url?: string): void => {
 
 export const preloadImage = (
   url?: string,
-  priority: 'high' | 'auto' | 'low' = 'auto'
+  priority: 'high' | 'auto' | 'low' = 'auto',
+  decodeBitmap = priority === 'high'
 ): Promise<void> => {
   if (!url || typeof window === 'undefined') {
     return Promise.resolve();
@@ -43,9 +57,12 @@ export const preloadImage = (
       resolve();
     };
 
+    const timeout = window.setTimeout(finalize, priority === 'high' ? 4500 : 3000);
+
     img.onload = () => {
+      window.clearTimeout(timeout);
       readyImageUrls.add(url);
-      if (typeof img.decode === 'function') {
+      if (decodeBitmap && typeof img.decode === 'function') {
         img.decode().catch(() => {}).finally(finalize);
       } else {
         finalize();
@@ -53,14 +70,16 @@ export const preloadImage = (
     };
 
     img.onerror = () => {
+      window.clearTimeout(timeout);
       finalize();
     };
 
     img.src = url;
 
     if (img.complete && img.naturalWidth > 0) {
+      window.clearTimeout(timeout);
       readyImageUrls.add(url);
-      if (typeof img.decode === 'function') {
+      if (decodeBitmap && typeof img.decode === 'function') {
         img.decode().catch(() => {}).finally(finalize);
       } else {
         finalize();
@@ -74,7 +93,7 @@ export const preloadImage = (
 
 export const preloadImageBatch = (
   urls: (string | undefined | null)[],
-  concurrency = 6,
+  concurrency = 4,
   priority: 'high' | 'auto' | 'low' = 'auto'
 ): void => {
   if (typeof window === 'undefined') return;
@@ -90,13 +109,19 @@ export const preloadImageBatch = (
   if (uniquePending.length === 0) return;
 
   let index = 0;
-  const workerCount = Math.max(1, Math.min(concurrency, uniquePending.length));
+  const maxAllowed = priority === 'low' ? 2 : 4;
+  const workerCount = Math.max(1, Math.min(concurrency, maxAllowed, uniquePending.length));
+  const shouldDecode = priority === 'high' && uniquePending.length <= 12;
 
   const runWorker = async () => {
     while (index < uniquePending.length) {
+      if (priority === 'low' && typeof document !== 'undefined' && document.hidden) {
+        await new Promise((r) => window.setTimeout(r, 800));
+        continue;
+      }
       const nextUrl = uniquePending[index++];
       if (nextUrl) {
-        await preloadImage(nextUrl, priority);
+        await preloadImage(nextUrl, priority, shouldDecode);
       }
     }
   };

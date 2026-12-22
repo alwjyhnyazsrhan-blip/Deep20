@@ -184,10 +184,13 @@ export const CrewTavernModal: React.FC<CrewTavernModalProps> = ({
 
   React.useEffect(() => {
     if (!isOpen) return;
-    const urls = CREW_SHOP_ITEMS.flatMap((item) => [item.image, item.bgImage]).filter(
-      (u): u is string => Boolean(u)
-    );
-    preloadImageBatch(urls, 6, 'high');
+    const timer = window.setTimeout(() => {
+      const urls = CREW_SHOP_ITEMS.flatMap((item) => [item.image, item.bgImage]).filter(
+        (u): u is string => Boolean(u)
+      );
+      preloadImageBatch(urls, 3, 'auto');
+    }, 120);
+    return () => window.clearTimeout(timer);
   }, [isOpen]);
 
   // One-time auto-clean of any legacy non-standard crew IDs stored in ships state

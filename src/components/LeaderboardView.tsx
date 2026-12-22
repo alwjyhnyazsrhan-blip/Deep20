@@ -71,7 +71,8 @@ function getCountryLabel(flagOrName?: string): { flag: string; name: string } {
 }
 
 function renderPlayerAvatar(avatar?: string, sizeClass = 'text-3xl') {
-  const val = (avatar || '').trim();
+  const raw = (avatar || '').trim();
+  const val = raw.startsWith('/assets/') ? raw.replace(/\.(?:png|jpe?g)$/i, '.webp') : raw;
   if (val && (val.startsWith('/') || val.startsWith('http://') || val.startsWith('https://') || val.startsWith('data:image'))) {
     return (
       <img
@@ -406,7 +407,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       {/* Subtle ocean backdrop texture */}
       <div
         className="fixed inset-0 pointer-events-none opacity-15 bg-cover bg-center"
-        style={{ backgroundImage: `url('/backgrounds/leaderboard_bg.jpg')` }}
+        style={{ backgroundImage: `url('/backgrounds/leaderboard_bg.webp')` }}
       />
 
       {/* Centered Content Container - Sized generously for desktop & mobile */}

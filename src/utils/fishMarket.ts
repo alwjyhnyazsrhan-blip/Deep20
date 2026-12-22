@@ -86,12 +86,12 @@ export interface SubmarineFishMarketSpec {
 }
 
 export const SUBMARINE_FISH_MARKET_SPECS: SubmarineFishMarketSpec[] = [
-  { id: 'sub_lvl32', tierLabel: 'المستوى 0', name: 'سمكة الشيطان البحري', shipLevel: 32, minPrice: 21, maxPrice: 32, image: '/fish/sea_devil_ray.png' },
-  { id: 'sub_lvl33', tierLabel: 'المستوى 1', name: 'سمكة الشيطان البحري', shipLevel: 33, minPrice: 22, maxPrice: 33, image: '/fish/sea_devil_ray.png' },
-  { id: 'sub_lvl34', tierLabel: 'المستوى 2', name: 'سمكة الشيطان البحري', shipLevel: 34, minPrice: 22, maxPrice: 34, image: '/fish/sea_devil_ray.png' },
-  { id: 'sub_lvl35', tierLabel: 'المستوى 3', name: 'سمكة الأعماق', shipLevel: 35, minPrice: 23, maxPrice: 35, image: '/fish/deep_sea_fish.png' },
-  { id: 'sub_lvl36', tierLabel: 'المستوى 4', name: 'سمكة الأعماق', shipLevel: 36, minPrice: 23, maxPrice: 35, image: '/fish/deep_sea_fish.png' },
-  { id: 'sub_lvl37', tierLabel: 'MAX', name: 'الحوت الصيني', shipLevel: 37, minPrice: 23, maxPrice: 36, image: '/fish/chinese_whale.png' },
+  { id: 'sub_lvl32', tierLabel: 'المستوى 0', name: 'سمكة الشيطان البحري', shipLevel: 32, minPrice: 21, maxPrice: 32, image: '/fish/sea_devil_ray.webp' },
+  { id: 'sub_lvl33', tierLabel: 'المستوى 1', name: 'سمكة الشيطان البحري', shipLevel: 33, minPrice: 22, maxPrice: 33, image: '/fish/sea_devil_ray.webp' },
+  { id: 'sub_lvl34', tierLabel: 'المستوى 2', name: 'سمكة الشيطان البحري', shipLevel: 34, minPrice: 22, maxPrice: 34, image: '/fish/sea_devil_ray.webp' },
+  { id: 'sub_lvl35', tierLabel: 'المستوى 3', name: 'سمكة الأعماق', shipLevel: 35, minPrice: 23, maxPrice: 35, image: '/fish/deep_sea_fish.webp' },
+  { id: 'sub_lvl36', tierLabel: 'المستوى 4', name: 'سمكة الأعماق', shipLevel: 36, minPrice: 23, maxPrice: 35, image: '/fish/deep_sea_fish.webp' },
+  { id: 'sub_lvl37', tierLabel: 'MAX', name: 'الحوت الصيني', shipLevel: 37, minPrice: 23, maxPrice: 36, image: '/fish/chinese_whale.webp' },
 ];
 
 export const FISH_MARKET_SCHEDULE_HOURS: readonly [8, 9, 22, 23] = [8, 9, 22, 23];

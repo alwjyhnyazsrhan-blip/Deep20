@@ -170,7 +170,7 @@ export const WarLogModal: React.FC<WarLogModalProps> = ({
               }}
             >
               <img
-                src="/assets/alerts_skull_icon.jpg"
+                src="/assets/alerts_skull_icon.webp"
                 alt="Skull War Log"
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />
@@ -654,7 +654,7 @@ export const WarLogModal: React.FC<WarLogModalProps> = ({
                             <span style={{ fontSize: '40px', lineHeight: 1 }}>{gift.senderAvatar}</span>
                           ) : (
                             <img
-                              src={gift.senderAvatar || '/assets/chat_avatar_1.png'}
+                              src={gift.senderAvatar || '/assets/chat_avatar_1.webp'}
                               alt={gift.senderName}
                               referrerPolicy="no-referrer"
                               style={{ width: '100%', height: '100%', objectFit: 'cover' }}

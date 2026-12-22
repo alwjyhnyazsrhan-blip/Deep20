@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { isImageReady, markImageReady, preloadImage } from '../utils/imagePreloader';
+import { isImageReady, markImageReady, normalizeLocalImageUrl, preloadImage } from '../utils/imagePreloader';
 
 interface ShipImageProps {
   level: number;
@@ -340,7 +340,7 @@ const ShipImage: React.FC<ShipImageProps> = ({ level, width = 140, plain = false
   const safeLvl = Math.max(0, Math.min(Number(level) || 0, 37));
   const containerHeight = Math.round(plain ? width * 0.95 : width * 0.9);
   const hasCustomImage = isSafeShipImageUrl(customImage);
-  const localUrl = hasCustomImage ? customImage.trim() : getLocalShipUrl(safeLvl);
+  const localUrl = hasCustomImage ? normalizeLocalImageUrl(customImage) : getLocalShipUrl(safeLvl);
   const scaleVal = hasCustomImage ? 1.0 : (SHIP_SCALES[safeLvl] || (safeLvl === 0 ? 1.0 : 1.35));
   const translateYVal = hasCustomImage ? '0px' : (SHIP_TRANSLATES[safeLvl] || '0px');
   const imgRef = useRef<HTMLImageElement | null>(null);

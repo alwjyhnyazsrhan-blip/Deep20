@@ -588,11 +588,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
   // Map avatar to cropped character artwork
   const getAvatarForMessage = (msg: ChatMessage, index: number): string => {
     const rawAv = (msg.avatar || '').trim();
-    if (rawAv.startsWith('data:image') || rawAv.startsWith('/assets/') || rawAv.startsWith('http://') || rawAv.startsWith('https://')) {
+    if (rawAv.startsWith('data:image') || rawAv.startsWith('http://') || rawAv.startsWith('https://')) {
       return rawAv;
     }
+    if (rawAv.startsWith('/assets/')) {
+      return rawAv.replace(/\.(?:png|jpe?g)$/i, '.webp');
+    }
     if (typeof msg.avatarIndex === 'number' && msg.avatarIndex >= 0) {
-      return `/assets/chat_avatar_${(msg.avatarIndex % 7) + 1}.png`;
+      return `/assets/chat_avatar_${(msg.avatarIndex % 7) + 1}.webp`;
     }
     let hash = 0;
     const seed = msg.sender || msg.senderId || msg.userId || `msg-${index}`;
@@ -601,7 +604,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       hash |= 0;
     }
     const avatarNum = (Math.abs(hash) % 7) + 1;
-    return `/assets/chat_avatar_${avatarNum}.png`;
+    return `/assets/chat_avatar_${avatarNum}.webp`;
   };
 
   // Convert digits to Arabic-Indic format

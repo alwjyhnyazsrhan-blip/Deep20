@@ -40,7 +40,7 @@ const preloadImage = (url: string): Promise<void> =>
       settled = true;
       resolve();
     };
-    const timeout = window.setTimeout(done, 2600);
+    const timeout = window.setTimeout(done, 1000);
     img.onload = () => {
       window.clearTimeout(timeout);
       done();
@@ -59,7 +59,7 @@ const preloadImage = (url: string): Promise<void> =>
 
 export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
   mode = 'scene',
-  backgroundUrl = '/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.jpg',
+  backgroundUrl = '/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.webp',
   assetUrls = [],
   isSceneReady = true,
   initialProgress = 0,
@@ -67,17 +67,22 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
   onFadeStart,
   onComplete,
 }) => {
-  const [displayProgress, setDisplayProgress] = useState<number>(initialProgress);
   const [phase, setPhase] = useState<'loading' | 'complete' | 'fading'>('loading');
 
   const displayRef = useRef<number>(initialProgress);
-  const targetRef = useRef<number>(Math.max(initialProgress, mode === 'boot' ? 10 : 14));
+  const targetRef = useRef<number>(Math.max(initialProgress, mode === 'boot' ? 18 : 24));
   const assetsRatioRef = useRef<number>(0);
   const fontsReadyRef = useRef<boolean>(false);
   const sceneReadyRef = useRef<boolean>(isSceneReady);
   const modeRef = useRef<'boot' | 'scene'>(mode);
   const mountTimeRef = useRef<number>(performance.now());
   const completionTriggeredRef = useRef<boolean>(false);
+
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const captionRef = useRef<HTMLDivElement | null>(null);
+  const fillRef = useRef<HTMLDivElement | null>(null);
+  const tipRef = useRef<HTMLDivElement | null>(null);
+  const pctRef = useRef<HTMLDivElement | null>(null);
 
   const onPreRevealRef = useRef(onPreReveal);
   const onCompleteRef = useRef(onComplete);
@@ -132,7 +137,7 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
         assetsRatioRef.current = 1;
         fontsReadyRef.current = true;
       }
-    }, 3200);
+    }, 1500);
 
     return () => {
       cancelled = true;
@@ -140,25 +145,64 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
     };
   }, [uniqueAssets]);
 
-  // Smooth requestAnimationFrame interpolation loop
+  // Smooth requestAnimationFrame interpolation loop writing directly to DOM refs (0 React re-renders per frame)
   useEffect(() => {
     let rafId = 0;
     let holdTimer: number | null = null;
     let fadeTimer: number | null = null;
     let lastTime = performance.now();
+    let lastCaption = '';
+    let lastRoundedPct = -1;
 
-    const MIN_SCENE_SWEEP_MS = 4500; // Much slower, deliberate cinematic loading speed
-    const MAX_FORCE_COMPLETE_MS = 8000;
+    const MIN_SCENE_SWEEP_MS = 420;
+    const MAX_FORCE_COMPLETE_MS = 2600;
+
+    const applyVisuals = (pctValue: number) => {
+      const clampedFill = Math.min(100, Math.max(0, pctValue));
+      const roundedPct = Math.min(100, Math.max(0, Math.round(clampedFill)));
+
+      if (fillRef.current) {
+        fillRef.current.style.transform = `scaleX(${clampedFill / 100})`;
+      }
+      if (tipRef.current) {
+        tipRef.current.style.opacity = clampedFill > 2 && clampedFill < 100 ? '1' : '0';
+        tipRef.current.style.left = `${clampedFill}%`;
+      }
+      if (roundedPct !== lastRoundedPct) {
+        lastRoundedPct = roundedPct;
+        if (pctRef.current) {
+          pctRef.current.textContent = `${roundedPct}%`;
+        }
+        if (overlayRef.current) {
+          overlayRef.current.setAttribute('aria-valuenow', String(roundedPct));
+        }
+      }
+      const nextCaption = getStageLabel(roundedPct, modeRef.current);
+      if (nextCaption !== lastCaption) {
+        lastCaption = nextCaption;
+        if (captionRef.current) {
+          captionRef.current.textContent = nextCaption;
+        }
+      }
+    };
+
+    applyVisuals(displayRef.current);
 
     const tick = (now: number) => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        lastTime = now;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
       const dt = Math.min((now - lastTime) / 1000, 0.08);
       lastTime = now;
       const elapsed = now - mountTimeRef.current;
 
       if (modeRef.current === 'boot') {
-        const bootCurve = 74 * (1 - Math.exp(-elapsed / 3200));
+        const bootCurve = 82 * (1 - Math.exp(-elapsed / 950));
         const assetBonus = assetsRatioRef.current * 10;
-        targetRef.current = Math.max(targetRef.current, Math.min(78, bootCurve + assetBonus));
+        targetRef.current = Math.max(targetRef.current, Math.min(88, bootCurve + assetBonus));
       } else {
         const timeGate = Math.min(1, elapsed / MIN_SCENE_SWEEP_MS);
         const rawRealProgress =
@@ -173,25 +217,23 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
         if (canFinish) {
           targetRef.current = 100;
         } else {
-          const pacedTarget = Math.min(94, Math.max(timeGate * 84, rawRealProgress * (0.35 + 0.65 * timeGate)));
+          const pacedTarget = Math.min(96, Math.max(timeGate * 86, rawRealProgress * (0.45 + 0.55 * timeGate)));
           targetRef.current = Math.max(targetRef.current, pacedTarget);
         }
       }
 
-      // Exponential smoothing (slower lerp factor for gentle movement)
       const diff = targetRef.current - displayRef.current;
-      const speed = targetRef.current >= 100 ? 5.0 : 2.2;
+      const speed = targetRef.current >= 100 ? 14.0 : 7.5;
       const factor = 1 - Math.exp(-dt * speed);
       displayRef.current += diff * factor;
 
-      if (targetRef.current >= 100 && displayRef.current >= 99.45) {
+      if (targetRef.current >= 100 && displayRef.current >= 98.8) {
         displayRef.current = 100;
-        setDisplayProgress(100);
+        applyVisuals(100);
 
         if (!completionTriggeredRef.current) {
           completionTriggeredRef.current = true;
           setPhase('complete');
-          // Mount the main scene invisibly behind the 100% opaque loading screen before fading out
           onPreRevealRef.current?.();
 
           holdTimer = window.setTimeout(() => {
@@ -200,13 +242,13 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
 
             fadeTimer = window.setTimeout(() => {
               onCompleteRef.current?.();
-            }, 560);
-          }, 260);
+            }, 260);
+          }, 80);
         }
         return;
       }
 
-      setDisplayProgress(displayRef.current);
+      applyVisuals(displayRef.current);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -219,18 +261,18 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
     };
   }, []);
 
-  const roundedPct = Math.min(100, Math.max(0, Math.round(displayProgress)));
-  const clampedFill = Math.min(100, Math.max(0, displayProgress));
-  const stageLabel = getStageLabel(roundedPct, mode);
+  const initialRoundedPct = Math.min(100, Math.max(0, Math.round(initialProgress)));
+  const initialStageLabel = getStageLabel(initialRoundedPct, mode);
 
   return (
     <div
+      ref={overlayRef}
       className={`harbor-loading-overlay ${phase === 'fading' ? 'is-fading' : ''}`}
       role="progressbar"
       aria-label="تحميل اللعبة"
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={roundedPct}
+      aria-valuenow={initialRoundedPct}
     >
       {/* Full-screen opaque game background artwork shown BEFORE entering the main scene */}
       <div
@@ -244,7 +286,7 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
 
       {/* Bottom Horizontal Wooden & Gold Loading Bar Zone */}
       <div className="harbor-loading-dock">
-        <div className="harbor-loading-caption">{stageLabel}</div>
+        <div ref={captionRef} className="harbor-loading-caption">{initialStageLabel}</div>
 
         {/* Locked to LTR so the Captain / Nautical Gear circular badge stays on the LEFT end */}
         <div className="harbor-loading-bar-wrap" dir="ltr">
@@ -260,9 +302,10 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
             <div className="harbor-track-groove">
               {/* Smooth Glossy Golden-Orange Progress Fill */}
               <div
+                ref={fillRef}
                 className={`harbor-progress-fill ${phase === 'complete' ? 'is-complete' : ''}`}
                 style={{
-                  transform: `scaleX(${clampedFill / 100})`,
+                  transform: `scaleX(${Math.min(100, Math.max(0, initialProgress)) / 100})`,
                 }}
               >
                 <div className="harbor-progress-specular" />
@@ -270,17 +313,16 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
               </div>
 
               {/* Leading-edge warm golden spark glow */}
-              {clampedFill > 2 && clampedFill < 100 && (
-                <div
-                  aria-hidden="true"
-                  className="harbor-progress-tip-glow"
-                  style={{ left: `${clampedFill}%` }}
-                />
-              )}
+              <div
+                ref={tipRef}
+                aria-hidden="true"
+                className="harbor-progress-tip-glow"
+                style={{ left: `${initialProgress}%`, opacity: initialProgress > 2 && initialProgress < 100 ? 1 : 0 }}
+              />
 
               {/* Crisp Percentage Counter (0% - 100%) Centered Clearly Inside the Bar */}
-              <div className="harbor-progress-percent" aria-live="polite">
-                {roundedPct}%
+              <div ref={pctRef} className="harbor-progress-percent" aria-live="polite">
+                {initialRoundedPct}%
               </div>
             </div>
           </div>
@@ -449,7 +491,7 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
           pointer-events: auto;
           opacity: 1;
           transform: translateZ(0);
-          transition: opacity 550ms cubic-bezier(0.22, 1, 0.36, 1);
+          transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
           font-family: "Cairo", system-ui, sans-serif;
           user-select: none;
           -webkit-user-select: none;
@@ -501,7 +543,7 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
           align-items: center;
           gap: clamp(10px, 1.4vh, 16px);
           transform: translate3d(0, 0, 0);
-          transition: transform 550ms cubic-bezier(0.22, 1, 0.36, 1);
+          transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         .harbor-loading-caption {

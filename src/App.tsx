@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { supabase, OperationType, handleSupabaseError, isTransientNetworkError } from './supabase';
 import {
   generateUuid,
@@ -59,15 +59,21 @@ import {
   getCachedHarborVideoUrlSync,
   HARBOR_BG_VIDEO_URL,
 } from './utils/offlineVideoCache';
-import FishHouseComponent from './components/FishHouseComponent';
-import GoogleAccountSelector from './components/GoogleAccountSelector';
-import LandingScreen from './components/LandingScreen';
-import SigninScreen from './components/SigninScreen';
-import RegisterScreen from './components/RegisterScreen';
-import ShipWarehouse from './components/ShipWarehouse';
-import PirateShop from './components/PirateShop';
-import InventoryComponent from './components/InventoryComponent';
-import CrewTavernModal from './components/CrewTavernModal';
+const loadFishHouseComponent = () => import('./components/FishHouseComponent');
+const loadSigninScreen = () => import('./components/SigninScreen');
+const loadRegisterScreen = () => import('./components/RegisterScreen');
+const loadShipWarehouse = () => import('./components/ShipWarehouse');
+const loadPirateShop = () => import('./components/PirateShop');
+const loadInventoryComponent = () => import('./components/InventoryComponent');
+const loadCrewTavernModal = () => import('./components/CrewTavernModal');
+
+const FishHouseComponent = lazy(loadFishHouseComponent);
+const SigninScreen = lazy(loadSigninScreen);
+const RegisterScreen = lazy(loadRegisterScreen);
+const ShipWarehouse = lazy(loadShipWarehouse);
+const PirateShop = lazy(loadPirateShop);
+const InventoryComponent = lazy(loadInventoryComponent);
+const CrewTavernModal = lazy(loadCrewTavernModal);
 import ParticlesEffect from './components/ParticlesEffect';
 import { BombingTickerAndModal, GlobalBombingEvent, BombingWeaponType } from './components/BombingTickerAndModal';
 import {
@@ -130,24 +136,104 @@ import {
 } from './utils/tribeProgression';
 
 import ShipImage, { getAllShipImageUrls, getShipImageUrl } from './components/ShipImage';
-import { preloadImage, preloadImageBatch } from './utils/imagePreloader';
+import { normalizeLocalImageUrl, preloadImage, preloadImageBatch } from './utils/imagePreloader';
 import ShipCrewMember, { CREW_VISUAL_MAP, sanitizeShipCrew } from './components/ShipCrewMember';
-import { SettingsView } from './components/SettingsView';
-import { LeaderboardView } from './components/LeaderboardView';
-import { ChatView } from './components/ChatView';
-import TribeView from './components/TribeView';
-import { TribePublicDetailsView } from './components/TribePublicDetailsView';
-import WarLogModal, { AttackLogItem, SupportGiftItem } from './components/WarLogModal';
-import { ShipWorkshopModal } from './components/ShipWorkshopModal';
-import { SubmarineUpgradeModal } from './components/SubmarineUpgradeModal';
+const loadSettingsView = () => import('./components/SettingsView').then((m) => ({ default: m.SettingsView }));
+const loadLeaderboardView = () => import('./components/LeaderboardView').then((m) => ({ default: m.LeaderboardView }));
+const loadChatView = () => import('./components/ChatView').then((m) => ({ default: m.ChatView }));
+const loadTribeView = () => import('./components/TribeView');
+const loadTribePublicDetailsView = () => import('./components/TribePublicDetailsView').then((m) => ({ default: m.TribePublicDetailsView }));
+const loadWarLogModal = () => import('./components/WarLogModal');
+import type { AttackLogItem, SupportGiftItem } from './components/WarLogModal';
+const loadShipWorkshopModal = () => import('./components/ShipWorkshopModal').then((m) => ({ default: m.ShipWorkshopModal }));
+const loadSubmarineUpgradeModal = () => import('./components/SubmarineUpgradeModal').then((m) => ({ default: m.SubmarineUpgradeModal }));
 import { ShipStatusBars } from './components/ShipStatusBars';
 import TopBarHud from './components/TopBarHud';
-import ProfileAvatarModal, { isImageAvatarValue } from './components/ProfileAvatarModal';
+const loadProfileAvatarModal = () => import('./components/ProfileAvatarModal');
+const SettingsView = lazy(loadSettingsView);
+const LeaderboardView = lazy(loadLeaderboardView);
+const ChatView = lazy(loadChatView);
+const TribeView = lazy(loadTribeView);
+const TribePublicDetailsView = lazy(loadTribePublicDetailsView);
+const WarLogModal = lazy(loadWarLogModal);
+const ShipWorkshopModal = lazy(loadShipWorkshopModal);
+const SubmarineUpgradeModal = lazy(loadSubmarineUpgradeModal);
+const ProfileAvatarModal = lazy(loadProfileAvatarModal);
+const isImageAvatarValue = (val?: string): boolean => {
+  const s = (val || '').trim();
+  return s.startsWith('data:image') || s.startsWith('/') || s.startsWith('http://') || s.startsWith('https://');
+};
 import RealisticBurnEffect from './components/RealisticBurnEffect';
 import HarborInfernoOverlay from './components/HarborInfernoOverlay';
 import HarborLoadingScreen from './components/HarborLoadingScreen';
-import { TribeMonsterHarborBattle } from './components/TribeMonsterHarborBattle';
-import tribeMonsterIconImg from './assets/images/tribe_monster_icon_1796481600139.jpg';
+const loadTribeMonsterHarborBattle = () => import('./components/TribeMonsterHarborBattle').then((m) => ({ default: m.TribeMonsterHarborBattle }));
+const TribeMonsterHarborBattle = lazy(loadTribeMonsterHarborBattle);
+import tribeMonsterIconImg from './assets/images/tribe_monster_icon_1796481600139.webp';
+
+const TabChunkFallback: React.FC<{ modal?: boolean }> = React.memo(({ modal = false }) => (
+  <div
+    style={{
+      position: 'fixed',
+      inset: 0,
+      zIndex: modal ? 9990 : 200,
+      background: modal ? 'rgba(4, 9, 20, 0.72)' : 'rgba(4, 9, 20, 0.9)',
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '12px',
+      color: '#e0f2fe',
+      fontFamily: '"Cairo", system-ui, sans-serif',
+      direction: 'rtl',
+    }}
+  >
+    <div
+      style={{
+        width: '42px',
+        height: '42px',
+        border: '3.5px solid rgba(56, 189, 248, 0.22)',
+        borderTopColor: '#fbbf24',
+        borderRadius: '50%',
+        animation: 'spin 0.8s linear infinite',
+      }}
+    />
+    <div style={{ fontSize: '15px', fontWeight: 800, color: '#fde68a' }}>
+      جاري الفتح...
+    </div>
+  </div>
+));
+
+function arePlayerListsEquivalent(prev: any[], next: any[]): boolean {
+  if (prev === next) return true;
+  if (!Array.isArray(prev) || !Array.isArray(next) || prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (a === b) continue;
+    if (!a || !b) return false;
+    if (
+      a.id !== b.id ||
+      a.userId !== b.userId ||
+      a.updatedAt !== b.updatedAt ||
+      a.gold !== b.gold ||
+      a.gems !== b.gems ||
+      a.redGems !== b.redGems ||
+      a.exp !== b.exp ||
+      a.username !== b.username ||
+      a.avatar !== b.avatar ||
+      a.tribeId !== b.tribeId ||
+      a.tribeName !== b.tribeName ||
+      a.shipTowerLevel !== b.shipTowerLevel ||
+      a.fishStorageLevel !== b.fishStorageLevel ||
+      a.portDestroyed !== b.portDestroyed ||
+      a.blackDeathHits !== b.blackDeathHits ||
+      (a.ships?.length || 0) !== (b.ships?.length || 0)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 import { auth } from './firebase';
 import {
@@ -231,7 +317,8 @@ const LEGACY_SHIP_LEVEL_BY_NAME: Record<string, number> = {
 const resolveCargoShipSpec = (s: any, fallbackIndex = 0) => {
   const specs = CARGO_SHIPS_BUNDLE.givesCargoShips || [];
   if (typeof s?.customImage === 'string' && s.customImage.trim()) {
-    const byImg = specs.find((sp) => sp.image === s.customImage.trim());
+    const normalizedCustomImg = normalizeLocalImageUrl(s.customImage);
+    const byImg = specs.find((sp) => sp.image === normalizedCustomImg);
     if (byImg) return byImg;
   }
   const slotMatch = typeof s?.id === 'string' ? /^s(\d+)$/.exec(s.id) : null;
@@ -267,7 +354,7 @@ const syncShipMetadata = (s: any) => {
       ...s,
       isCargoShip: true,
       name: resolvedName,
-      customImage: s.customImage || cargoSpec?.image,
+      customImage: s.customImage ? normalizeLocalImageUrl(s.customImage) : cargoSpec?.image,
       level: safeCargoLvl,
       cargo: cargoCap,
       durationStr: cargoSpec?.durationStr || '1س',
@@ -1022,11 +1109,11 @@ export default function App() {
     );
 
   const renderInlineAvatar = (av?: string, sizePx = 28) => {
-    const val = (av || '').trim();
+    const val = normalizeLocalImageUrl(av);
     if (val === 'default' || val === 'silhouette') {
       return (
         <img
-          src="/assets/profile_hex_default.png"
+          src="/assets/profile_hex_default.webp"
           alt="صورة القبطان"
           style={{ width: `${sizePx}px`, height: `${sizePx}px`, objectFit: 'contain', display: 'inline-block', verticalAlign: 'middle' }}
         />
@@ -1047,6 +1134,8 @@ export default function App() {
 
   // --- Active Tab ---
   const [activeTab, setActiveTab] = useState<'harbor' | 'battle' | 'shop' | 'tribes' | 'chat' | 'leaderboard' | 'reports' | 'settings' | 'inventory' | 'warehouse' | 'friends'>('harbor');
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   const [openTribeMonsterOnEntry, setOpenTribeMonsterOnEntry] = useState<boolean>(false);
   const lastTribeMonsterByTribeRef = useRef<Record<string, number>>({});
   const [lastGoldDonateByTribe, setLastGoldDonateByTribe] = useState<Record<string, number>>({});
@@ -4897,6 +4986,17 @@ export default function App() {
   const [crewModal, setCrewModal] = useState(false);
   const [expectedFishModalShipId, setExpectedFishModalShipId] = useState<string | null>(null);
   const [shipDetailsModalShipId, setShipDetailsModalShipId] = useState<string | null>(null);
+  const crewModalRef = useRef(crewModal);
+  crewModalRef.current = crewModal;
+  const shipDetailsModalShipIdRef = useRef(shipDetailsModalShipId);
+  shipDetailsModalShipIdRef.current = shipDetailsModalShipId;
+  const stealControlShipIdRef = useRef(stealControlShipId);
+  stealControlShipIdRef.current = stealControlShipId;
+  useEffect(() => {
+    if (activeTab === 'harbor' || activeTab === 'inventory' || activeTab === 'shop' || crewModal || Boolean(shipDetailsModalShipId) || Boolean(stealControlShipId)) {
+      syncTimerNow(Date.now(), true);
+    }
+  }, [activeTab, crewModal, shipDetailsModalShipId, stealControlShipId, syncTimerNow]);
   const [crewTab, setCrewTab] = useState<'sailors' | 'special'>('sailors');
   const [activeReport, setActiveReport] = useState<BattleReport | null>(null);
 
@@ -4996,64 +5096,114 @@ export default function App() {
     setNotificationAudioState({ isMuted, isSfxMuted, notifSoundEnabled: showSoundTones });
   }, [isMuted, isSfxMuted, showSoundTones]);
 
-  // --- Preloading & Async Decoding Optimization (In-Memory Only, Zero localStorage Cache) ---
+  // --- Preloading & Async Decoding Optimization (Targeted Critical Assets + Idle Chunk Prefetching) ---
   useEffect(() => {
-    // 1. Immediate high-priority preload of visible port buildings, active ships, HUD, and shop frames
+    // Only preload immediately visible HUD & active harbor icons so Supabase & JS chunks never get starved
     const immediateAssets: (string | undefined)[] = [
       GOLD_COIN_ICON,
       GEM_ICON,
-      SHIP_BACKGROUND_IMAGE,
-      WAREHOUSE_BG,
-      PIRATE_SHOP_BG,
-      '/assets/top_hud_clean.png',
-      '/assets/profile_hex_default.png',
-      '/assets/profile_hex_frame.png',
-      '/assets/icon_clan_alliance.png',
-      '/assets/icon_rank_attack.png',
-      '/assets/icon_shop_market.png',
-      '/assets/icon_storage_backpack.png',
-      '/assets/icon_chat_bubble.png',
-      '/assets/icon_settings_wheel.png',
+      '/assets/top_hud_clean.webp',
+      '/assets/profile_hex_default.webp',
+      '/assets/profile_hex_frame.webp',
+      '/assets/icon_clan_alliance.webp',
+      '/assets/icon_rank_attack.webp',
+      '/assets/icon_shop_market.webp',
+      '/assets/icon_storage_backpack.webp',
+      '/assets/icon_chat_bubble.webp',
+      '/assets/icon_settings_wheel.webp',
       tribeMonsterIconImg,
-      '/assets/aistudio/IMG-20261205-WA0016_a3267eb3.jpg',
+      '/assets/aistudio/IMG-20261205-WA0016_a3267eb3.webp',
       getHarborImageUrl(shipTowerLevel || 1),
-      getHarborImageUrl(Math.min(35, (shipTowerLevel || 1) + 1)),
       getFishHouseImageUrl(fishStorageLevel || 1),
-      getFishHouseImageUrl(Math.min(35, (fishStorageLevel || 1) + 1)),
       ...ships.filter((s) => s.exists).map((s) => getShipImageUrl(typeof s.level === 'number' && s.level > 0 ? s.level : 1)),
     ];
 
-    preloadImageBatch(immediateAssets, 6, 'high');
-
-    // 2. Non-blocking background preload of all ship, submarine, building levels & store assets
-    const bgTimer = setTimeout(() => {
-      const allShipUrls = getAllShipImageUrls();
-      const allHarborUrls = Array.from({ length: 31 }, (_, i) => getHarborImageUrl(i + 1));
-      const allFishHouseUrls = Array.from({ length: 31 }, (_, i) => getFishHouseImageUrl(i + 1));
-      const shopAssetUrls = [
-        ...WEAPONS_DATA.flatMap((w) => [w.image, w.bgImage]),
-        ...CREW_SHOP_ITEMS.flatMap((c) => [c.image, c.bgImage]),
-      ];
-      const fishImageUrls = Object.values(FISH_REWARD_DATA).map((f) => f.image);
-
-      preloadImageBatch(
-        [
-          ...allShipUrls,
-          ...allHarborUrls,
-          ...allFishHouseUrls,
-          ...shopAssetUrls,
-          ...fishImageUrls,
-        ],
-        6,
-        'auto'
-      );
-    }, 150);
-
-    return () => clearTimeout(bgTimer);
+    preloadImageBatch(immediateAssets, 4, 'high');
   }, []);
+
+  // Warm auth screens immediately when logged out, or quietly warm all gameplay lazy chunks once harbor is mounted
+  useEffect(() => {
+    if (!isLoggedIn && !loadingFirebase) {
+      void loadSigninScreen();
+      void loadRegisterScreen();
+      return;
+    }
+    if (!isLoggedIn || loadingFirebase || !harborSceneMounted) return;
+
+    let cancelled = false;
+    const loaders = [
+      loadChatView,
+      loadLeaderboardView,
+      loadPirateShop,
+      loadInventoryComponent,
+      loadTribeView,
+      loadShipWarehouse,
+      loadFishHouseComponent,
+      loadSettingsView,
+      loadWarLogModal,
+      loadCrewTavernModal,
+      loadShipWorkshopModal,
+      loadProfileAvatarModal,
+      loadTribePublicDetailsView,
+      loadSubmarineUpgradeModal,
+      loadTribeMonsterHarborBattle,
+    ];
+
+    let idx = 0;
+    const timers: number[] = [];
+
+    const step = () => {
+      if (cancelled || idx >= loaders.length) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        timers.push(window.setTimeout(step, 1000));
+        return;
+      }
+      const batch = loaders.slice(idx, idx + 3);
+      idx += 3;
+      batch.forEach((loader) => {
+        try {
+          void loader();
+        } catch {}
+      });
+      if (idx < loaders.length) {
+        timers.push(window.setTimeout(step, 280));
+      }
+    };
+
+    const startId =
+      typeof window !== 'undefined' && typeof (window as any).requestIdleCallback === 'function'
+        ? (window as any).requestIdleCallback(
+            () => {
+              if (!cancelled) {
+                step();
+                preloadImageBatch([WAREHOUSE_BG, PIRATE_SHOP_BG, SHIP_BACKGROUND_IMAGE], 2, 'low');
+              }
+            },
+            { timeout: 900 }
+          )
+        : window.setTimeout(() => {
+            if (!cancelled) {
+              step();
+              preloadImageBatch([WAREHOUSE_BG, PIRATE_SHOP_BG, SHIP_BACKGROUND_IMAGE], 2, 'low');
+            }
+          }, 350);
+
+    return () => {
+      cancelled = true;
+      if (typeof window !== 'undefined' && typeof (window as any).cancelIdleCallback === 'function') {
+        try {
+          (window as any).cancelIdleCallback(startId);
+        } catch {}
+      } else {
+        window.clearTimeout(startId);
+      }
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [isLoggedIn, loadingFirebase, harborSceneMounted]);
 
   // Keep current & next building levels and owned ships preloaded whenever Supabase state updates
   useEffect(() => {
+    if (!isLoggedIn || loadingFirebase) return;
     const towerLvl = Math.max(1, Number(shipTowerLevel) || 1);
     const fishLvl = Math.max(1, Number(fishStorageLevel) || 1);
     const activeUrls: string[] = [
@@ -5063,10 +5213,8 @@ export default function App() {
       getFishHouseImageUrl(Math.min(35, fishLvl + 1)),
       ...ships.filter((s) => s.exists).map((s) => getShipImageUrl(typeof s.level === 'number' && s.level > 0 ? s.level : 1)),
     ];
-    activeUrls.forEach((url) => {
-      void preloadImage(url, 'high');
-    });
-  }, [shipTowerLevel, fishStorageLevel, ships]);
+    preloadImageBatch(activeUrls, 3, 'high');
+  }, [isLoggedIn, loadingFirebase, shipTowerLevel, fishStorageLevel, ships]);
 
   // Preload visited player's buildings and ships immediately when inspecting another harbor
   useEffect(() => {
@@ -5079,7 +5227,7 @@ export default function App() {
         .filter((s: any) => s && s.exists !== false)
         .map((s: any) => getShipImageUrl(typeof s.level === 'number' && s.level > 0 ? s.level : 1)),
     ];
-    preloadImageBatch(visitedUrls, 6, 'high');
+    preloadImageBatch(visitedUrls, 4, 'high');
   }, [inspectedPlayer]);
 
   // Sub-modals for settings interactions
@@ -5452,8 +5600,8 @@ export default function App() {
       ...(bgTheme === 'pirate_bay' ? [PIRATE_BAY_NIGHT_BG] : []),
       getFishHouseImageUrl(fishStorageLevel),
       getHarborImageUrl(shipTowerLevel),
-      '/assets/orig_bg.png',
-      '/assets/icon_clan_alliance.png',
+      '/assets/orig_bg.webp',
+      '/assets/icon_clan_alliance.webp',
     ],
     [bgTheme, fishStorageLevel, shipTowerLevel]
   );
@@ -7817,7 +7965,7 @@ export default function App() {
       return p;
     });
     deduplicatedList.sort((a, b) => (b.gold || 0) - (a.gold || 0));
-    setRealPlayers(prev => (JSON.stringify(prev) === JSON.stringify(deduplicatedList) ? prev : deduplicatedList));
+    setRealPlayers(prev => (arePlayerListsEquivalent(prev, deduplicatedList) ? prev : deduplicatedList));
   }, [currentUser]);
 
   useEffect(() => {
@@ -8162,8 +8310,6 @@ export default function App() {
     avatar,
   };
 
-  const activeTabRef = useRef(activeTab);
-  activeTabRef.current = activeTab;
   const inspectedPlayerShipVisitRef = useRef(inspectedPlayerShipVisit);
   inspectedPlayerShipVisitRef.current = inspectedPlayerShipVisit;
   const inspectedPlayerRef = useRef(inspectedPlayer);
@@ -11025,7 +11171,15 @@ export default function App() {
 
     const tick = () => {
       const now = Date.now();
-      syncTimerNow(now);
+      if (
+        activeTabRef.current === 'harbor' ||
+        activeTabRef.current === 'inventory' ||
+        activeTabRef.current === 'shop' ||
+        crewModalRef.current ||
+        Boolean(shipDetailsModalShipIdRef.current)
+      ) {
+        syncTimerNow(now);
+      }
       for (const ship of shipsRef.current) {
         if (
           ship.exists &&
@@ -11065,7 +11219,9 @@ export default function App() {
 
     const tickSteals = () => {
       const now = Date.now();
-      syncTimerNow(now);
+      if (activeTabRef.current === 'harbor' || Boolean(shipDetailsModalShipIdRef.current) || Boolean(stealControlShipIdRef.current)) {
+        syncTimerNow(now);
+      }
 
       const dueShips = shipsRef.current.filter(
         (ship) =>
@@ -11362,7 +11518,9 @@ export default function App() {
 
     const tickStealCooldown = () => {
       const now = Date.now();
-      syncTimerNow(now);
+      if (activeTabRef.current === 'harbor') {
+        syncTimerNow(now);
+      }
       let hasExpired = false;
       const nextMap: Record<string, number> = {};
       Object.entries(stealCooldownsRef.current).forEach(([k, until]) => {
@@ -14613,11 +14771,13 @@ export default function App() {
       return (
         <>
           {renderGlobalToastOverlay()}
-          <SigninScreen
-            onSuccess={handleSelectAccount}
-            onNavigateToRegister={() => setAuthScreen('register')}
-            onNavigateToLanding={() => setAuthScreen('login')}
-          />
+          <Suspense fallback={<TabChunkFallback />}>
+            <SigninScreen
+              onSuccess={handleSelectAccount}
+              onNavigateToRegister={() => setAuthScreen('register')}
+              onNavigateToLanding={() => setAuthScreen('login')}
+            />
+          </Suspense>
         </>
       );
     }
@@ -14626,11 +14786,13 @@ export default function App() {
       return (
         <>
           {renderGlobalToastOverlay()}
-          <RegisterScreen
-            onSuccess={handleSelectAccount}
-            onNavigateToLogin={() => setAuthScreen('login')}
-            onNavigateToLanding={() => setAuthScreen('login')}
-          />
+          <Suspense fallback={<TabChunkFallback />}>
+            <RegisterScreen
+              onSuccess={handleSelectAccount}
+              onNavigateToLogin={() => setAuthScreen('login')}
+              onNavigateToLanding={() => setAuthScreen('login')}
+            />
+          </Suspense>
         </>
       );
     }
@@ -15558,7 +15720,7 @@ export default function App() {
           right: 0;
           width: 100%;
           height: 162px !important;
-          background: #081522 url("/assets/orig_bg.png") center bottom/cover no-repeat !important;
+          background: #081522 url("/assets/orig_bg.webp") center bottom/cover no-repeat !important;
           border-top: 1.5px solid rgba(15, 23, 42, 0.9) !important;
           box-shadow: 0 -8px 25px rgba(0, 0, 0, 0.92) !important;
           display: flex !important;
@@ -16552,8 +16714,10 @@ export default function App() {
       )}
 
       {/* Solo Member Single-Ship Tribe Monster Harbor ("ميناء وحش القبيلة") */}
-      <TribeMonsterHarborBattle
-        isOpen={isTribeMonsterSoloOpen && activeTab === 'harbor' && !inspectedPlayerShipVisit}
+      {isTribeMonsterSoloOpen && activeTab === 'harbor' && !inspectedPlayerShipVisit && (
+        <Suspense fallback={<TabChunkFallback />}>
+          <TribeMonsterHarborBattle
+            isOpen={true}
         onClose={() => {
           setIsTribeMonsterSoloOpen(false);
           setTribeMonsterSoloShipId('');
@@ -16767,13 +16931,16 @@ export default function App() {
           }
           return true;
         }}
-      />
+          />
+        </Suspense>
+      )}
 
 
 
       {/* ----------------- INVENTORY TAB (المخزن - العتاد والمعدات والأسلحة وسجل المكتشفات) ----------------- */}
       {activeTab === 'inventory' && (
-        <InventoryComponent 
+        <Suspense fallback={<TabChunkFallback />}>
+          <InventoryComponent 
           gold={gold}
           setGold={setGold}
           gems={gems}
@@ -16821,7 +16988,8 @@ export default function App() {
           initialTabTrigger={inventoryTabTrigger}
           onlyPokedex={inventoryOnlyPokedex}
           onClose={() => setActiveTab('harbor')}
-        />
+          />
+        </Suspense>
       )}
 
       {/* ----------------- FLEET WAREHOUSE TAB (بيت السفن / مستودع الأسطول) ----------------- */}
@@ -16834,28 +17002,31 @@ export default function App() {
           overflowY: 'auto',
           paddingBottom: '100px'
         }}>
-          <ShipWarehouse
-            shipTowerLevel={shipTowerLevel}
-            setShipTowerLevel={setShipTowerLevel}
-            shipTowerUpgrade={shipTowerUpgrade}
-            setShipTowerUpgrade={setShipTowerUpgrade}
-            gold={gold}
-            setGold={setGold}
-            gems={gems}
-            setGems={setGems}
-            ships={ships}
-            setShips={setShips}
-            buyShipLevel={buyShipLevel}
-            crewServices={crewServices}
-            setCrewServices={setCrewServices}
-            onClose={() => setActiveTab('harbor')}
-          />
+          <Suspense fallback={<TabChunkFallback />}>
+            <ShipWarehouse
+              shipTowerLevel={shipTowerLevel}
+              setShipTowerLevel={setShipTowerLevel}
+              shipTowerUpgrade={shipTowerUpgrade}
+              setShipTowerUpgrade={setShipTowerUpgrade}
+              gold={gold}
+              setGold={setGold}
+              gems={gems}
+              setGems={setGems}
+              ships={ships}
+              setShips={setShips}
+              buyShipLevel={buyShipLevel}
+              crewServices={crewServices}
+              setCrewServices={setCrewServices}
+              onClose={() => setActiveTab('harbor')}
+            />
+          </Suspense>
         </div>
       )}
 
       {/* ----------------- SETTINGS TAB (الإعدادات) ----------------- */}
       {activeTab === 'settings' && (
-        <SettingsView
+        <Suspense fallback={<TabChunkFallback />}>
+          <SettingsView
           playerId={auth.currentUser?.uid || activeAuthUidRef.current || ''}
           userEmail={auth.currentUser?.email || ''}
           language={language}
@@ -16869,12 +17040,14 @@ export default function App() {
           handleDeleteAccountPermanently={handleDeleteAccountPermanently}
           showToast={showToast}
           onClose={() => setActiveTab('harbor')}
-        />
+          />
+        </Suspense>
       )}
 
       {/* ----------------- SHOP TAB (متجر شابك 360) ----------------- */}
       {activeTab === 'shop' && (
-        <PirateShop
+        <Suspense fallback={<TabChunkFallback />}>
+          <PirateShop
           playerId={currentUser?.uid || activeAuthUidRef.current || ''}
           playerName={username}
           playerEmail={currentUser?.email || ''}
@@ -17041,7 +17214,8 @@ export default function App() {
           confirmUpgradeShip={confirmUpgradeShip}
           upgradeTargetSpec={upgradeTargetSpec}
           setUpgradeTargetSpec={setUpgradeTargetSpec}
-        />
+          />
+        </Suspense>
       )}
 
       {/* ----------------- OLD SHOP TAB (DEACTIVATED) ----------------- */}
@@ -18370,7 +18544,8 @@ export default function App() {
 
       {/* ----------------- TRIBES TAB (القبائل والتحالفات - ملوك الأعماق) ----------------- */}
       {activeTab === 'tribes' && (
-        <TribeView
+        <Suspense fallback={<TabChunkFallback />}>
+          <TribeView
           onClose={() => {
             setOpenTribeMonsterOnEntry(false);
             setActiveTab('harbor');
@@ -18499,12 +18674,14 @@ export default function App() {
             setInspectedPlayerShipVisit(true);
             void handleOpenProfile(memberPlayer);
           }}
-        />
+          />
+        </Suspense>
       )}
 
       {/* ----------------- CHAT TAB (الشات والدردشة العامة ملوك الأعماق) ----------------- */}
       {activeTab === 'chat' && (
-        <ChatView
+        <Suspense fallback={<TabChunkFallback />}>
+          <ChatView
           chatMessages={chatMessages}
           privateChatMessages={privateChatMessages}
           sendChatMessage={sendChatMessage}
@@ -18538,7 +18715,8 @@ export default function App() {
           unreadPrivateCount={unreadPrivateCount}
           onPrivateTabViewed={handlePrivateTabViewed}
           resolveCanonicalUid={resolveCanonicalUid}
-        />
+          />
+        </Suspense>
       )}
 
       {/* ----------------- FRIENDS TAB (قائمة الأصدقاء الحقيقيين) ----------------- */}
@@ -18683,25 +18861,27 @@ export default function App() {
             {/* ----------------- LEADERBOARD TAB (لوحة الترتيب والمتصدرين - ملوك الأعماق) ----------------- */}
       {activeTab === 'leaderboard' && (
         <>
-          <LeaderboardView
-            realPlayers={realPlayers}
-            tribes={tribes}
-            setTribes={setTribes}
-            currentTribeId={tribeId}
-            currentUser={currentUser}
-            currentGold={gold}
-            currentGems={gems}
-            leaderboardFilter={leaderboardFilter}
-            setLeaderboardFilter={setLeaderboardFilter}
-            leaderboardSearchQuery={leaderboardSearchQuery}
-            setLeaderboardSearchQuery={setLeaderboardSearchQuery}
-            handleOpenProfile={handleOpenProfile}
-            onVisitHarbor={(player) => handleOpenProfile(player, true)}
-            setActiveTab={setActiveTab}
-            outgoingTribeJoinRequests={outgoingTribeJoinRequests}
-            onJoinTribe={joinTribe}
-            onCancelTribeJoin={handleCancelTribeJoin}
-          />
+          <Suspense fallback={<TabChunkFallback />}>
+            <LeaderboardView
+              realPlayers={realPlayers}
+              tribes={tribes}
+              setTribes={setTribes}
+              currentTribeId={tribeId}
+              currentUser={currentUser}
+              currentGold={gold}
+              currentGems={gems}
+              leaderboardFilter={leaderboardFilter}
+              setLeaderboardFilter={setLeaderboardFilter}
+              leaderboardSearchQuery={leaderboardSearchQuery}
+              setLeaderboardSearchQuery={setLeaderboardSearchQuery}
+              handleOpenProfile={handleOpenProfile}
+              onVisitHarbor={(player) => handleOpenProfile(player, true)}
+              setActiveTab={setActiveTab}
+              outgoingTribeJoinRequests={outgoingTribeJoinRequests}
+              onJoinTribe={joinTribe}
+              onCancelTribeJoin={handleCancelTribeJoin}
+            />
+          </Suspense>
 
           {/* Real Donation Modal Popup */}
           {donationTargetPlayer && (
@@ -23713,29 +23893,33 @@ export default function App() {
       )}
 
       {/* ----------------- TAVERN / CREW RECRUITMENT MODAL ----------------- */}
-      <CrewTavernModal
-        isOpen={crewModal}
-        onClose={() => setCrewModal(false)}
-        gold={gold}
-        setGold={setGold}
-        gems={gems}
-        setGems={setGems}
-        crewServices={crewServices}
-        setCrewServices={setCrewServices}
-        ships={ships}
-        setShips={setShips}
-        currentShipId={currentShipId}
-        onSelectShip={setCurrentShipId}
-        buyCrewService={buyCrewService}
-        unassignCrewFromShip={unassignCrewFromShip}
-        unassignCrewFromAllShips={unassignCrewFromAllShips}
-        assignCrewToAllShips={assignCrewToAllShips}
-        assignCrewToShip={assignCrewToShip}
-        crewInventory={crewInventory}
-        crewExpirations={crewExpirations}
-        timerNow={timerNow}
-        onToggleAutoFishing={toggleAutoFishing}
-      />
+      {crewModal && (
+        <Suspense fallback={<TabChunkFallback modal />}>
+          <CrewTavernModal
+            isOpen={crewModal}
+            onClose={() => setCrewModal(false)}
+            gold={gold}
+            setGold={setGold}
+            gems={gems}
+            setGems={setGems}
+            crewServices={crewServices}
+            setCrewServices={setCrewServices}
+            ships={ships}
+            setShips={setShips}
+            currentShipId={currentShipId}
+            onSelectShip={setCurrentShipId}
+            buyCrewService={buyCrewService}
+            unassignCrewFromShip={unassignCrewFromShip}
+            unassignCrewFromAllShips={unassignCrewFromAllShips}
+            assignCrewToAllShips={assignCrewToAllShips}
+            assignCrewToShip={assignCrewToShip}
+            crewInventory={crewInventory}
+            crewExpirations={crewExpirations}
+            timerNow={timerNow}
+            onToggleAutoFishing={toggleAutoFishing}
+          />
+        </Suspense>
+      )}
 
       {/* ----------------- VIEW REPORT DETAILED MODAL ----------------- */}
       {activeReport && (
@@ -23772,16 +23956,18 @@ export default function App() {
 
       {/* ----------------- SHIP WORKSHOP & RESTORATION MODAL (ورشة ملوك الأعماق) ----------------- */}
       {repairModalShip && (
-        <ShipWorkshopModal
-          ship={ships.find(s => s.id === repairModalShip.id) || repairModalShip}
-          allShips={ships}
-          crewServices={crewServices}
-          onClose={() => setRepairModalShip(null)}
-          onRepair={handleRepairShip}
-          onSelectShip={(selected) => setRepairModalShip(selected)}
-          gold={gold}
-          gems={gems}
-        />
+        <Suspense fallback={<TabChunkFallback modal />}>
+          <ShipWorkshopModal
+            ship={ships.find(s => s.id === repairModalShip.id) || repairModalShip}
+            allShips={ships}
+            crewServices={crewServices}
+            onClose={() => setRepairModalShip(null)}
+            onRepair={handleRepairShip}
+            onSelectShip={(selected) => setRepairModalShip(selected)}
+            gold={gold}
+            gems={gems}
+          />
+        </Suspense>
       )}
 
       {/* ----------------- CONFIRM SELL MODAL ----------------- */}
@@ -24132,7 +24318,8 @@ export default function App() {
 
       {/* ----------------- FISH STORAGE MODAL (بيت السمك) ----------------- */}
       {fishStorageModal && (
-        <FishHouseComponent 
+        <Suspense fallback={<TabChunkFallback modal />}>
+          <FishHouseComponent 
           userLevel={fishStorageLevel} 
           fishStorageUpgrade={fishStorageUpgrade}
           fishFreshnessState={fishFreshnessState}
@@ -24438,7 +24625,8 @@ export default function App() {
               }
             });
           }}
-        />
+          />
+        </Suspense>
       )}
 
       {/* ----------------- SHIP SELECTION ACTION MENU ----------------- */}
@@ -24486,7 +24674,7 @@ export default function App() {
               }}
             >
               <img
-                src="/assets/ship_menu_card.jpg"
+                src="/assets/ship_menu_card.webp"
                 alt="خيارات السفينة"
                 className="w-full h-full object-fill block pointer-events-none"
               />
@@ -24830,27 +25018,29 @@ export default function App() {
       })()}
 
       {visitedTribeDetailsTarget && (
-        <TribePublicDetailsView
-          tribe={visitedTribeDetailsTarget}
-          tribes={tribes}
-          setTribes={setTribes}
-          realPlayers={realPlayers}
-          currentUser={currentUser}
-          currentTribeId={tribeId}
-          outgoingTribeJoinRequests={outgoingTribeJoinRequests}
-          onJoinTribe={joinTribe}
-          onCancelTribeJoin={handleCancelTribeJoin}
-          onOpenMyTribe={() => {
-            setVisitedTribeDetailsTarget(null);
-            setVisitedTribeDropdownOpen(false);
-            setInspectedPlayerShipVisit(false);
-            setInspectedPlayer(null);
-            setActiveTab('tribes');
-          }}
-          onVisitPlayerHarbor={(player) => handleOpenProfile(player, true)}
-          onClose={() => setVisitedTribeDetailsTarget(null)}
-          zIndex={10020}
-        />
+        <Suspense fallback={<TabChunkFallback modal />}>
+          <TribePublicDetailsView
+            tribe={visitedTribeDetailsTarget}
+            tribes={tribes}
+            setTribes={setTribes}
+            realPlayers={realPlayers}
+            currentUser={currentUser}
+            currentTribeId={tribeId}
+            outgoingTribeJoinRequests={outgoingTribeJoinRequests}
+            onJoinTribe={joinTribe}
+            onCancelTribeJoin={handleCancelTribeJoin}
+            onOpenMyTribe={() => {
+              setVisitedTribeDetailsTarget(null);
+              setVisitedTribeDropdownOpen(false);
+              setInspectedPlayerShipVisit(false);
+              setInspectedPlayer(null);
+              setActiveTab('tribes');
+            }}
+            onVisitPlayerHarbor={(player) => handleOpenProfile(player, true)}
+            onClose={() => setVisitedTribeDetailsTarget(null)}
+            zIndex={10020}
+          />
+        </Suspense>
       )}
 
       {/* ----------------- TOP BAR / RESOURCES HUD ----------------- */}
@@ -25110,21 +25300,25 @@ export default function App() {
           </button>
         )}
 
-      <ProfileAvatarModal
-        isOpen={showProfileAvatarModal}
-        currentAvatar={avatar}
-        useCustomAvatarFrame={useCustomAvatarFrame}
-        username={getEffectiveUsername() || username}
-        pirateClass={pirateClass}
-        level={Math.max(1, Math.floor(Math.sqrt(exp || 0) / 10) + 1)}
-        googlePhotoUrl={auth.currentUser?.photoURL || null}
-        onUpdateUsername={handleUpdateUsername}
-        onSelectAvatar={(nextAvatar, isCustom) => {
-          setAvatar(nextAvatar);
-          setUseCustomAvatarFrame(isCustom);
-        }}
-        onClose={() => setShowProfileAvatarModal(false)}
-      />
+      {showProfileAvatarModal && (
+        <Suspense fallback={<TabChunkFallback modal />}>
+          <ProfileAvatarModal
+            isOpen={showProfileAvatarModal}
+            currentAvatar={avatar}
+            useCustomAvatarFrame={useCustomAvatarFrame}
+            username={getEffectiveUsername() || username}
+            pirateClass={pirateClass}
+            level={Math.max(1, Math.floor(Math.sqrt(exp || 0) / 10) + 1)}
+            googlePhotoUrl={auth.currentUser?.photoURL || null}
+            onUpdateUsername={handleUpdateUsername}
+            onSelectAvatar={(nextAvatar, isCustom) => {
+              setAvatar(nextAvatar);
+              setUseCustomAvatarFrame(isCustom);
+            }}
+            onClose={() => setShowProfileAvatarModal(false)}
+          />
+        </Suspense>
+      )}
 
       {/* ----------------- OFFLINE FINANCIAL NOTICE BANNER ----------------- */}
       {offlineNotice && (
@@ -25402,6 +25596,8 @@ export default function App() {
         {/* 1. تحالف الأعماق (Alliance / Tribe) */}
         <div 
           className={`nav-item nav-item-clan ${activeTab === 'tribes' ? 'active' : ''}`} 
+          onPointerEnter={() => { void loadTribeView(); }}
+          onTouchStart={() => { void loadTribeView(); }}
           onClick={() => {
             setOpenTribeMonsterOnEntry(false);
             setActiveTab('tribes');
@@ -25409,7 +25605,7 @@ export default function App() {
           title="تحالف الأعماق"
         >
           <img 
-            src="/assets/icon_clan_alliance.png" 
+            src="/assets/icon_clan_alliance.webp" 
             alt="تحالف الأعماق"
             width={48}
             height={48}
@@ -25421,11 +25617,13 @@ export default function App() {
         {/* 2. ترتيب الهجوم (Attack Ranking / Leaderboard) */}
         <div 
           className={`nav-item nav-item-rank ${activeTab === 'leaderboard' ? 'active' : ''}`} 
+          onPointerEnter={() => { void loadLeaderboardView(); }}
+          onTouchStart={() => { void loadLeaderboardView(); }}
           onClick={() => setActiveTab('leaderboard')} 
           title="ترتيب الهجوم"
         >
           <img 
-            src="/assets/icon_rank_attack.png" 
+            src="/assets/icon_rank_attack.webp" 
             alt="ترتيب الهجوم"
             width={48}
             height={48}
@@ -25437,11 +25635,13 @@ export default function App() {
         {/* 3. متجر (Shop) */}
         <div 
           className={`nav-item nav-item-shop ${activeTab === 'shop' ? 'active' : ''}`} 
+          onPointerEnter={() => { void loadPirateShop(); }}
+          onTouchStart={() => { void loadPirateShop(); }}
           onClick={() => setActiveTab('shop')} 
           title="متجر"
         >
           <img 
-            src="/assets/icon_shop_market.png" 
+            src="/assets/icon_shop_market.webp" 
             alt="متجر"
             width={48}
             height={48}
@@ -25453,6 +25653,8 @@ export default function App() {
         {/* 4. شنطة الأغراض (Backpack / Storage Inventory) */}
         <div 
           className={`nav-item nav-item-storage ${activeTab === 'inventory' ? 'active' : ''}`} 
+          onPointerEnter={() => { void loadInventoryComponent(); }}
+          onTouchStart={() => { void loadInventoryComponent(); }}
           onClick={() => {
             setInventoryInitialTab('crew');
             setInventoryOnlyPokedex(false);
@@ -25462,7 +25664,7 @@ export default function App() {
           title="شنطة الأغراض"
         >
           <img 
-            src="/assets/icon_storage_backpack.png" 
+            src="/assets/icon_storage_backpack.webp" 
             alt="شنطة الأغراض"
             width={48}
             height={48}
@@ -25474,6 +25676,8 @@ export default function App() {
         {/* 5. شات (Chat) */}
         <div 
           className={`nav-item nav-item-chat ${activeTab === 'chat' ? 'active' : ''}`} 
+          onPointerEnter={() => { void loadChatView(); }}
+          onTouchStart={() => { void loadChatView(); }}
           onClick={() => {
             const savedChatUid = (() => {
               try { return localStorage.getItem('last_private_chat_uid') || undefined; } catch { return undefined; }
@@ -25493,7 +25697,7 @@ export default function App() {
           style={{ position: 'relative' }}
         >
           <img 
-            src="/assets/icon_chat_bubble.png" 
+            src="/assets/icon_chat_bubble.webp" 
             alt="شات"
             width={48}
             height={48}
@@ -25530,11 +25734,13 @@ export default function App() {
         {/* 6. إعدادات (Settings) */}
         <div 
           className={`nav-item nav-item-settings ${activeTab === 'settings' ? 'active' : ''}`} 
+          onPointerEnter={() => { void loadSettingsView(); }}
+          onTouchStart={() => { void loadSettingsView(); }}
           onClick={() => setActiveTab('settings')} 
           title="إعدادات"
         >
           <img 
-            src="/assets/icon_settings_wheel.png" 
+            src="/assets/icon_settings_wheel.webp" 
             alt="إعدادات"
             width={48}
             height={48}
@@ -25545,14 +25751,16 @@ export default function App() {
       </div>
 
       {showSubmarineUpgradeModal && (
-        <SubmarineUpgradeModal
-          ships={ships}
-          setShips={setShips}
-          gold={gold}
-          setGold={setGold}
-          initialShipId={upgradeSubmarineShipId}
-          onClose={() => setShowSubmarineUpgradeModal(false)}
-        />
+        <Suspense fallback={<TabChunkFallback modal />}>
+          <SubmarineUpgradeModal
+            ships={ships}
+            setShips={setShips}
+            gold={gold}
+            setGold={setGold}
+            initialShipId={upgradeSubmarineShipId}
+            onClose={() => setShowSubmarineUpgradeModal(false)}
+          />
+        </Suspense>
       )}
 
       {/* ----------------- CHOOSE SHIP TO UPGRADE MODAL (3-SHIP LIMIT) ----------------- */}
@@ -25822,22 +26030,24 @@ export default function App() {
 
       {/* War & Revenge Log Modal (سجل الغارات والانتقام والدعوم) */}
       {showWarLogModal && (
-        <WarLogModal
-          onClose={() => setShowWarLogModal(false)}
-          onRevenge={handleRevenge}
-          onVisitPlayer={handleVisitPlayerFromWarLog}
-          onClaimGift={handleClaimGift}
-          battleReports={battleReports}
-          attackLogs={attackLogs}
-          supportGifts={supportGifts}
-          onClearLogs={handleClearLogs}
-          tribeJoinRequests={activeIncomingTribeJoinRequests}
-          onApproveTribeJoin={handleApproveTribeJoin}
-          onRejectTribeJoin={handleRejectTribeJoin}
-          tribeInvitations={incomingTribeInvitations}
-          onAcceptTribeInvite={handleAcceptTribeInvite}
-          onDeclineTribeInvite={handleDeclineTribeInvite}
-        />
+        <Suspense fallback={<TabChunkFallback modal />}>
+          <WarLogModal
+            onClose={() => setShowWarLogModal(false)}
+            onRevenge={handleRevenge}
+            onVisitPlayer={handleVisitPlayerFromWarLog}
+            onClaimGift={handleClaimGift}
+            battleReports={battleReports}
+            attackLogs={attackLogs}
+            supportGifts={supportGifts}
+            onClearLogs={handleClearLogs}
+            tribeJoinRequests={activeIncomingTribeJoinRequests}
+            onApproveTribeJoin={handleApproveTribeJoin}
+            onRejectTribeJoin={handleRejectTribeJoin}
+            tribeInvitations={incomingTribeInvitations}
+            onAcceptTribeInvite={handleAcceptTribeInvite}
+            onDeclineTribeInvite={handleDeclineTribeInvite}
+          />
+        </Suspense>
       )}
 
       {/* Wooden Signboard Full Details Modal */}
@@ -26305,7 +26515,7 @@ export default function App() {
       {isPreEntryLoading && (
         <HarborLoadingScreen
           mode={loadingFirebase ? 'boot' : 'scene'}
-          backgroundUrl="/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.jpg"
+          backgroundUrl="/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.webp"
           assetUrls={harborPreloadAssets}
           isSceneReady={!loadingFirebase && (!currentUser || userDocReadyUid === currentUser.uid)}
           onPreReveal={() => setHarborSceneMounted(true)}

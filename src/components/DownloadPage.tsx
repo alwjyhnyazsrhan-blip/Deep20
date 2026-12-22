@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Download, X } from 'lucide-react';
-import heroSceneImg from '../assets/images/landing_hero_scene_1797870644180.jpg';
-import oceanMidImg from '../assets/images/landing_ocean_mid_1797870649553.jpg';
-import footerTreasureImg from '../assets/images/landing_footer_treasure_1797870644873.jpg';
+import heroSceneImg from '../assets/images/landing_hero_scene_1797870644180.webp';
+import oceanMidImg from '../assets/images/landing_ocean_mid_1797870649553.webp';
+import footerTreasureImg from '../assets/images/landing_footer_treasure_1797870644873.webp';
 import {
   ANDROID_APK_URL,
   WINDOWS_APP_URL,

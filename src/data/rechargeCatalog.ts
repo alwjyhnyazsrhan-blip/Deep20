@@ -32,7 +32,7 @@ export interface RechargePackageSpec {
 
 export const CARGO_SHIP_FISH = {
   name: 'سمكة الوحش العملاق',
-  image: '/assets/aistudio/giant_monster_fish_transparent.png',
+  image: '/assets/aistudio/giant_monster_fish_transparent.webp',
   unitPrice: 14,
 } as const;
 
@@ -61,7 +61,7 @@ export const CARGO_SHIPS_BUNDLE: RechargePackageSpec = {
       slotIndex: 0,
       name: 'سفينة الشحن الجليدية',
       subtitle: 'سفينة الشحن 1',
-      image: '/assets/aistudio/ship-1-right_5c558417.png',
+      image: '/assets/aistudio/ship-1-right_5c558417.webp',
       cargo: 30000,
       durationStr: '1س',
       fishTypes: [CARGO_SHIP_FISH.name],
@@ -74,7 +74,7 @@ export const CARGO_SHIPS_BUNDLE: RechargePackageSpec = {
       slotIndex: 1,
       name: 'سفينة الشحن البركانية',
       subtitle: 'سفينة الشحن 2',
-      image: '/assets/aistudio/ship-2-right_57b75ccb.png',
+      image: '/assets/aistudio/ship-2-right_57b75ccb.webp',
       cargo: 30000,
       durationStr: '1س',
       fishTypes: [CARGO_SHIP_FISH.name],
@@ -87,7 +87,7 @@ export const CARGO_SHIPS_BUNDLE: RechargePackageSpec = {
       slotIndex: 2,
       name: 'سفينة الشحن الملكية',
       subtitle: 'سفينة الشحن 3',
-      image: '/assets/aistudio/ship-3-right_783ecfa5.png',
+      image: '/assets/aistudio/ship-3-right_783ecfa5.webp',
       cargo: 30000,
       durationStr: '1س',
       fishTypes: [CARGO_SHIP_FISH.name],

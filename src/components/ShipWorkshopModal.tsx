@@ -83,7 +83,7 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
         {/* Exact aspect ratio 1206x245 with object-fill so letter 'و' and 'ورشة' are 100% intact and NEVER cut off */}
         <div className="relative w-full aspect-[1206/245] max-h-[175px] overflow-hidden select-none bg-[#020b16]">
           <img 
-            src="/assets/ship_workshop_header.jpg" 
+            src="/assets/ship_workshop_header.webp" 
             alt="ورشة ملوك الأعماق" 
             width={1206}
             height={245}
@@ -196,7 +196,7 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
                     <ShipImage level={activeShip.level} width={110} plain={true} fill={true} customImage={activeShip.customImage} />
                   ) : (
                     <img 
-                      src="/assets/workshop_boat_crop.png" 
+                      src="/assets/workshop_boat_crop.webp" 
                       alt={activeShip.name}
                       width={110}
                       height={82}
@@ -289,7 +289,7 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
               <div className="flex flex-col items-center justify-center gap-1 min-w-[96px] sm:min-w-[106px]">
                 <div className="w-[88px] h-[88px] sm:w-[106px] sm:h-[106px] flex items-center justify-center overflow-visible">
                   <img 
-                    src="/assets/mechanic_small_photo.png" 
+                    src="/assets/mechanic_small_photo.webp" 
                     alt="مُصْلِح صغِير"
                     width={97}
                     height={97}
@@ -344,7 +344,7 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
               <div className="flex flex-col items-center justify-center gap-1 min-w-[96px] sm:min-w-[106px]">
                 <div className="w-[88px] h-[88px] sm:w-[106px] sm:h-[106px] flex items-center justify-center overflow-visible">
                   <img 
-                    src="/assets/mechanic_medium_photo.png" 
+                    src="/assets/mechanic_medium_photo.webp" 
                     alt="مُصْلِح وسِيط"
                     width={97}
                     height={97}
@@ -399,7 +399,7 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
               <div className="flex flex-col items-center justify-center gap-1 min-w-[96px] sm:min-w-[106px]">
                 <div className="w-[88px] h-[88px] sm:w-[106px] sm:h-[106px] flex items-center justify-center overflow-visible">
                   <img 
-                    src="/assets/mechanic_large_photo.png" 
+                    src="/assets/mechanic_large_photo.webp" 
                     alt="مُصْلِح كبِير"
                     width={97}
                     height={97}
@@ -455,7 +455,7 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
               <div className="flex flex-col items-center justify-center gap-1 min-w-[96px] sm:min-w-[106px]">
                 <div className="w-[88px] h-[88px] sm:w-[106px] sm:h-[106px] flex items-center justify-center overflow-visible">
                   <img 
-                    src="/assets/mechanic_legendary_photo.png" 
+                    src="/assets/mechanic_legendary_photo.webp" 
                     alt="مصلح يصلح جميع سفن ملوك الأعماق"
                     width={97}
                     height={97}
