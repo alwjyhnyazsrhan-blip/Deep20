@@ -497,6 +497,9 @@ export default function App() {
     return Boolean(auth.currentUser);
   });
   const [currentUser, setCurrentUser] = useState<any>(() => auth.currentUser);
+  const [authResolved, setAuthResolved] = useState<boolean>(() => {
+    return Boolean(auth.currentUser);
+  });
 
   if (isTunnel) {
     return <GoogleLoginTunnelHelper />;
@@ -6416,6 +6419,7 @@ export default function App() {
     setIsLoggedIn(false);
     setAuthScreen('login');
     setLoadingFirebase(false);
+    setAuthResolved(true);
 
     showToast(customMessage || '⚠️ تم حذف الحساب من قاعدة البيانات. تم تسجيل الخروج فوراً.', 'warning');
 
@@ -6778,15 +6782,25 @@ export default function App() {
 
   // --- Firebase Auth State & Direct Supabase Sync ---
   useEffect(() => {
-    const quickTimer = setTimeout(() => {
+    // Safety fallback: only if Firebase Auth takes more than 5000ms (e.g. extreme network stall)
+    const fallbackTimer = setTimeout(() => {
+      setAuthResolved(true);
       setLoadingFirebase(false);
-    }, 200);
+    }, 5000);
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-      clearTimeout(quickTimer);
+      clearTimeout(fallbackTimer);
+      setAuthResolved(true);
       if (user) {
         setCurrentUser(user);
-        await loadAndSubscribeUserDocRef.current?.(user);
+        setIsLoggedIn(true);
+        try {
+          await loadAndSubscribeUserDocRef.current?.(user);
+        } catch (err) {
+          console.error('[Supabase Bootstrap Error]:', err);
+        } finally {
+          setLoadingFirebase(false);
+        }
       } else {
         setCurrentUser(null);
         setIsLoggedIn(false);
@@ -6802,7 +6816,7 @@ export default function App() {
     });
 
     return () => {
-      clearTimeout(quickTimer);
+      clearTimeout(fallbackTimer);
       unsubscribeAuth();
       if (unsubUserSnapshot.current) {
         unsubUserSnapshot.current();
@@ -10041,6 +10055,7 @@ export default function App() {
     setShowHarborLoading(true);
     setHarborSceneMounted(false);
     setIsLoggedIn(true);
+    setAuthResolved(true);
 
     if (authUser) {
       await registerNewUserSession(authUser.uid);
@@ -10178,6 +10193,7 @@ export default function App() {
 
     setIsLoggedIn(false);
     setAuthScreen('login');
+    setAuthResolved(true);
     isDeletingAccount.current = false;
 
     showToast('✅ تم تسجيل الخروج بنجاح. تم حفظ كافة بيانات حسابك وتقدمك في السيرفر ويمكنك استرجاعها من أي جهاز.', 'success');
@@ -10296,6 +10312,7 @@ export default function App() {
 
       setIsLoggedIn(false);
       setAuthScreen('login');
+      setAuthResolved(true);
       setActiveSettingsModal(null);
 
       showToast('✅ تم حذف الحساب نهائياً وإزالته من الترتيب العام وقوائم الأصدقاء وقاعدة البيانات.', 'success');
@@ -14515,16 +14532,17 @@ export default function App() {
     );
   }
 
-  if (loadingFirebase && !isLoggedIn) {
+  if (!authResolved || (loadingFirebase && !isLoggedIn)) {
     return (
       <>
         {renderGlobalToastOverlay()}
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: '#040914',
-          }}
+        <HarborLoadingScreen
+          mode="boot"
+          backgroundUrl="/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.webp"
+          assetUrls={harborPreloadAssets}
+          isSceneReady={false}
+          onPreReveal={() => {}}
+          onComplete={() => {}}
         />
       </>
     );
