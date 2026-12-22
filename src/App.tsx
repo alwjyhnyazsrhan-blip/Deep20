@@ -54,11 +54,6 @@ import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, get
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
-import {
-  getOfflineHarborVideoUrl,
-  getCachedHarborVideoUrlSync,
-  HARBOR_BG_VIDEO_URL,
-} from './utils/offlineVideoCache';
 import FishHouseComponent from './components/FishHouseComponent';
 import SigninScreen from './components/SigninScreen';
 import RegisterScreen from './components/RegisterScreen';
@@ -569,36 +564,9 @@ export default function App() {
       await handleRecoverSessionRef.current();
     }
   };
-  const videoRefA = useRef<HTMLVideoElement | null>(null);
-  const [bgVideoSrc, setBgVideoSrc] = useState<string>(() => getCachedHarborVideoUrlSync() || '');
-  const [isBgVideoReady, setIsBgVideoReady] = useState<boolean>(false);
   const [isPageHidden, setIsPageHidden] = useState<boolean>(() =>
     typeof document !== 'undefined' ? document.hidden : false
   );
-
-  // Cache harbor background video once locally (Cache Storage + RAM Blob URL)
-  // so looping playback never depends on internet speed or drops.
-  useEffect(() => {
-    let cancelled = false;
-    const loadOfflineVideo = () => {
-      void getOfflineHarborVideoUrl(HARBOR_BG_VIDEO_URL).then((resolvedUrl) => {
-        if (!cancelled && resolvedUrl) {
-          setBgVideoSrc((prev) => (prev === resolvedUrl ? prev : resolvedUrl));
-        }
-      });
-    };
-    loadOfflineVideo();
-    const handleOnline = () => {
-      if (!getCachedHarborVideoUrlSync()) {
-        loadOfflineVideo();
-      }
-    };
-    window.addEventListener('online', handleOnline);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('online', handleOnline);
-    };
-  }, []);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -5434,52 +5402,6 @@ export default function App() {
     return () => clearInterval(interval);
   }, [tide]);
 
-  // --- Harbor Background Video Controller ---
-  const shouldPlayHarborVideo =
-    isLoggedIn &&
-    !loadingFirebase &&
-    harborSceneMounted &&
-    !portDestroyed &&
-    !isPageHidden &&
-    !inspectedPlayer &&
-    activeTab === 'harbor' &&
-    bgTheme === 'classic' &&
-    !disableAnimatedBackground &&
-    !powerSaver &&
-    Boolean(bgVideoSrc);
-
-  const ensureHarborVideoPlaying = useCallback(
-    (preferUnmuted: boolean) => {
-      const video = videoRefA.current;
-      if (!video || !shouldPlayHarborVideo) return;
-      video.playsInline = true;
-      const wantMuted = !preferUnmuted || isMusicMuted;
-      video.muted = wantMuted;
-      video.volume = wantMuted ? 0 : 1;
-      const p = video.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          video.muted = true;
-          video.volume = 0;
-          video.play().catch(() => {});
-        });
-      }
-    },
-    [shouldPlayHarborVideo, isMusicMuted]
-  );
-
-  useEffect(() => {
-    const video = videoRefA.current;
-    if (!video) return;
-    if (!shouldPlayHarborVideo) {
-      try {
-        video.pause();
-      } catch (e) {}
-      return;
-    }
-    ensureHarborVideoPlaying(!isMusicMuted);
-  }, [shouldPlayHarborVideo, isMusicMuted, bgVideoSrc, ensureHarborVideoPlaying]);
-
   // Ensure the pre-entry loading screen always runs BEFORE entering the main scene on login/logout cycles
   useEffect(() => {
     if (!isLoggedIn) {
@@ -5507,31 +5429,6 @@ export default function App() {
     ],
     [bgTheme, fishStorageLevel, shipTowerLevel]
   );
-
-  useEffect(() => {
-    if (!shouldPlayHarborVideo) return;
-    const handleInteraction = () => {
-      ensureHarborVideoPlaying(true);
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        const video = videoRefA.current;
-        if (video && video.paused) {
-          ensureHarborVideoPlaying(false);
-        }
-      }
-    };
-    window.addEventListener('click', handleInteraction, { once: true });
-    window.addEventListener('touchend', handleInteraction, { once: true });
-    window.addEventListener('pointerdown', handleInteraction, { once: true });
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.removeEventListener('click', handleInteraction);
-      window.removeEventListener('touchend', handleInteraction);
-      window.removeEventListener('pointerdown', handleInteraction);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [shouldPlayHarborVideo, isMusicMuted, bgVideoSrc, ensureHarborVideoPlaying]);
 
   // --- Captain Level Calculation ---
   const playerLevel = Math.floor(exp / 100) + 1;
@@ -6399,7 +6296,7 @@ export default function App() {
 
     if (data.bgTheme && VALID_BG_THEMES.includes(data.bgTheme)) {
       setBgTheme(data.bgTheme);
-    } else if (isInitial) {
+    } else if (isInitial || data.bgTheme !== undefined) {
       setBgTheme(DEFAULT_BG_THEME);
     }
 
@@ -15912,52 +15809,6 @@ export default function App() {
             <HarborInfernoOverlay bgTheme={bgTheme} lowGraphics={lowGraphics || powerSaver} />
           )}
 
-          {!portDestroyed && bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
-            <video
-              ref={videoRefA}
-              src={bgVideoSrc}
-              autoPlay
-              playsInline
-              muted
-              loop
-              preload="auto"
-              onLoadedData={() => {
-                setIsBgVideoReady(true);
-                ensureHarborVideoPlaying(false);
-              }}
-              onCanPlay={() => {
-                setIsBgVideoReady(true);
-                if (videoRefA.current?.paused) {
-                  ensureHarborVideoPlaying(false);
-                }
-              }}
-              onStalled={() => ensureHarborVideoPlaying(false)}
-              onEnded={() => {
-                const video = videoRefA.current;
-                if (video) {
-                  video.currentTime = 0;
-                  ensureHarborVideoPlaying(false);
-                }
-              }}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                zIndex: 2,
-                pointerEvents: 'none',
-                opacity: isBgVideoReady ? 1 : 0,
-                filter: portDestroyed
-                  ? 'brightness(0.56) contrast(1.26) saturate(0.38) sepia(0.58) hue-rotate(-34deg)'
-                  : 'none',
-                transition: 'opacity 0.25s ease, filter 0.8s ease',
-                transform: 'translateZ(0)',
-                willChange: 'transform',
-              }}
-            />
-          )}
           {/* Particles Effect System Overlay */}
           <ParticlesEffect portDestroyed={portDestroyed} />
 
@@ -16152,7 +16003,7 @@ export default function App() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  zIndex: 10,
+                  zIndex: (!bgTheme || bgTheme === 'pirate_bay' || bgTheme === 'pirate_bay_night') ? 5 : 10,
                   willChange: 'transform'
                 }} 
                 onClick={() => {
@@ -20240,39 +20091,6 @@ export default function App() {
                 : 'none'
             }}
           >
-            {/* Real animated water background video - served from local offline cache Blob URL */}
-            {!inspectedPlayer.portDestroyed && !isPageHidden && inspectedPlayer.bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && bgVideoSrc && (
-              <video
-                src={bgVideoSrc}
-                playsInline
-                muted
-                autoPlay
-                loop
-                preload="auto"
-                onEnded={(e) => {
-                  const v = e.currentTarget;
-                  v.currentTime = 0;
-                  v.play().catch(() => {});
-                }}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'cover',
-                  zIndex: 1,
-                  pointerEvents: 'none',
-                  filter: inspectedPlayer.portDestroyed
-                    ? 'brightness(0.56) contrast(1.26) saturate(0.38) sepia(0.58) hue-rotate(-34deg)'
-                    : 'none',
-                  transition: 'filter 0.8s ease',
-                  transform: 'translateZ(0)',
-                  willChange: 'transform',
-                }}
-              />
-            )}
-            
             {/* Main background image */}
             <div 
               data-harbor-bg="true"
@@ -20440,7 +20258,7 @@ export default function App() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
-                zIndex: 10,
+                zIndex: (!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'pirate_bay' || inspectedPlayer.bgTheme === 'pirate_bay_night') ? 5 : 10,
                 willChange: 'transform'
               }}
               onClick={() => {
@@ -20501,6 +20319,7 @@ export default function App() {
                     height: '100%',
                     objectFit: 'contain',
                     pointerEvents: 'none',
+                    transform: 'translateZ(0)',
                     filter: 'drop-shadow(0 8px 16px rgba(0,0,0,0.7))'
                   }}
                   onError={(e) => {

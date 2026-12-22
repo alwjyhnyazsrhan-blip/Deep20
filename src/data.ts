@@ -138,24 +138,6 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     rarity: 'ليلية',
   },
   {
-    id: 'classic',
-    title: 'الميناء الكلاسيكي ⚓',
-    subtitle: 'خلفية الميناء الكلاسيكية مع حركة الأمواج البحرية',
-    image: '/backgrounds/harbor_main.webp',
-    priceGold: 0,
-    isFree: true,
-    rarity: 'كلاسيكية',
-  },
-  {
-    id: 'pirate_fortress',
-    title: 'قلعة القراصنة والمنارة 🏴‍☠️',
-    subtitle: 'قلعة القراصنة المطلة على الشاطئ الذهبي والمنارة المضيئة',
-    image: '/assets/aistudio/IMG-20261201-WA0002_056d4b9a.webp',
-    priceGold: 0,
-    isFree: true,
-    rarity: 'مميزة',
-  },
-  {
     id: 'london_day',
     title: 'لندن التاريخية — النهار ☀️',
     subtitle: 'إطلالة ساحرة على ساعة بيغ بن وجسر البرج تحت سماء النهار',
@@ -230,8 +212,6 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
 export const VALID_BG_THEMES = [
   'pirate_bay',
   'pirate_bay_night',
-  'classic',
-  'pirate_fortress',
   'london_day',
   'london_night',
   'green_coast_day',
@@ -270,8 +250,8 @@ export interface HarborThemeLayout {
 
 const PIRATE_BAY_HARBOR_LAYOUT: HarborThemeLayout = {
   fishHouse: { left: '5%', top: '35%' },
-  shipTowerOwn: { left: '42%', top: '33%' },
-  shipTowerVisited: { left: '42%', top: '33%' },
+  shipTowerOwn: { left: '28.5%', top: '33%' },
+  shipTowerVisited: { left: '28.5%', top: '33%' },
   woodenSign: { left: '26%', top: '40%' },
   docks: {
     s1: { l: '26%', t: '44%' },
@@ -286,48 +266,6 @@ const PIRATE_BAY_HARBOR_LAYOUT: HarborThemeLayout = {
     s3: { l: '55%', t: '68.5%' },
     s4: { l: '55%', t: '78.5%' },
     s5: { l: '54%', t: '82.5%' },
-  },
-};
-
-const CLASSIC_HARBOR_LAYOUT: HarborThemeLayout = {
-  fishHouse: { left: '8%', top: '36%' },
-  shipTowerOwn: { left: '75%', top: '27%' },
-  shipTowerVisited: { left: '75%', top: '22%' },
-  woodenSign: { left: '27.8%', top: '39.5%' },
-  docks: {
-    s1: { l: '27%', t: '41%' },
-    s2: { l: '26%', t: '53%' },
-    s3: { l: '29%', t: '65%' },
-    s4: { l: '32%', t: '76%' },
-    s5: { l: '30%', t: '82%' },
-  },
-  fishSpots: {
-    s1: { l: '55%', t: '41%' },
-    s2: { l: '55%', t: '53%' },
-    s3: { l: '56%', t: '65%' },
-    s4: { l: '55%', t: '76%' },
-    s5: { l: '54%', t: '82%' },
-  },
-};
-
-const PIRATE_FORTRESS_HARBOR_LAYOUT: HarborThemeLayout = {
-  fishHouse: { left: '26%', top: '24%' },
-  shipTowerOwn: { left: '68%', top: '22%' },
-  shipTowerVisited: { left: '69%', top: '21%' },
-  woodenSign: { left: '44%', top: '31%' },
-  docks: {
-    s1: { l: '38%', t: '41%' },
-    s2: { l: '37%', t: '50.5%' },
-    s3: { l: '37%', t: '60%' },
-    s4: { l: '38%', t: '74%' },
-    s5: { l: '39%', t: '81%' },
-  },
-  fishSpots: {
-    s1: { l: '55%', t: '41%' },
-    s2: { l: '55%', t: '50.5%' },
-    s3: { l: '55%', t: '60%' },
-    s4: { l: '55%', t: '74%' },
-    s5: { l: '55%', t: '81%' },
   },
 };
 
@@ -419,12 +357,6 @@ export const getHarborThemeLayout = (
   bgTheme?: string,
   _portDestroyed?: boolean
 ): HarborThemeLayout => {
-  if (bgTheme === 'classic') {
-    return CLASSIC_HARBOR_LAYOUT;
-  }
-  if (bgTheme === 'pirate_fortress') {
-    return PIRATE_FORTRESS_HARBOR_LAYOUT;
-  }
   if (bgTheme === 'london_day' || bgTheme === 'london_night') {
     return LONDON_HARBOR_LAYOUT;
   }

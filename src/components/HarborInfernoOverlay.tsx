@@ -84,29 +84,6 @@ interface SkySmokeBank {
   spriteIdx: number;
 }
 
-const CLASSIC_HOTSPOTS: FireHotspot[] = [
-  // Left pine trees & coastal firepit
-  { nx: 0.11, ny: 0.44, scale: 1.05, waterReflectY: 0.54, waterReflectSpan: 0.18, waterReflectWidth: 0.18 },
-  { nx: 0.21, ny: 0.46, scale: 0.88, waterReflectY: 0.56, waterReflectSpan: 0.16, waterReflectWidth: 0.16 },
-  // Right wooded shore & coastal cottages
-  { nx: 0.78, ny: 0.34, scale: 0.92, waterReflectY: 0.42, waterReflectSpan: 0.19, waterReflectWidth: 0.2 },
-  { nx: 0.90, ny: 0.35, scale: 0.78, waterReflectY: 0.43, waterReflectSpan: 0.16, waterReflectWidth: 0.15 },
-  // Lower-left beach promenade brush
-  { nx: 0.08, ny: 0.77, scale: 0.62 },
-];
-
-const PIRATE_FORTRESS_HOTSPOTS: FireHotspot[] = [
-  // Pirate castle battlements & skull gate
-  { nx: 0.32, ny: 0.31, scale: 1.15, waterReflectY: 0.42, waterReflectSpan: 0.18, waterReflectWidth: 0.22 },
-  { nx: 0.23, ny: 0.34, scale: 0.90, waterReflectY: 0.45, waterReflectSpan: 0.15, waterReflectWidth: 0.16 },
-  // Lighthouse island on upper-right
-  { nx: 0.82, ny: 0.28, scale: 0.98, waterReflectY: 0.36, waterReflectSpan: 0.22, waterReflectWidth: 0.2 },
-  // Red-roofed coastal cottage on mid-left
-  { nx: 0.12, ny: 0.49, scale: 0.86, waterReflectY: 0.57, waterReflectSpan: 0.13, waterReflectWidth: 0.14 },
-  // Foreground wooden pier & boat
-  { nx: 0.19, ny: 0.76, scale: 0.80, waterReflectY: 0.84, waterReflectSpan: 0.11, waterReflectWidth: 0.18 },
-];
-
 const PIRATE_BAY_HOTSPOTS: FireHotspot[] = [
   // Main watchtower & wooden village huts on upper-left shore
   { nx: 0.28, ny: 0.25, scale: 1.15, waterReflectY: 0.36, waterReflectSpan: 0.18, waterReflectWidth: 0.22 },
@@ -163,11 +140,7 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
 
     const sprites = getFireNoiseSprites();
     const hotspots =
-      bgTheme === 'classic'
-        ? CLASSIC_HOTSPOTS
-        : bgTheme === 'pirate_fortress'
-        ? PIRATE_FORTRESS_HOTSPOTS
-        : bgTheme === 'london_day' || bgTheme === 'london_night' || bgTheme === 'statue_of_liberty_day' || bgTheme === 'statue_of_liberty_night'
+      bgTheme === 'london_day' || bgTheme === 'london_night' || bgTheme === 'statue_of_liberty_day' || bgTheme === 'statue_of_liberty_night'
         ? LONDON_HOTSPOTS
         : bgTheme === 'green_coast_day' || bgTheme === 'green_coast_night'
         ? GREEN_COAST_HOTSPOTS
