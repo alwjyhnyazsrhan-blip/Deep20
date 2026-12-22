@@ -4943,7 +4943,7 @@ export default function App() {
   stealControlShipIdRef.current = stealControlShipId;
   useEffect(() => {
     if (activeTab === 'harbor' || activeTab === 'inventory' || activeTab === 'shop' || crewModal || Boolean(shipDetailsModalShipId) || Boolean(stealControlShipId)) {
-      syncTimerNow(Date.now(), true);
+      syncTimerNow(Date.now());
     }
   }, [activeTab, crewModal, shipDetailsModalShipId, stealControlShipId, syncTimerNow]);
   const [crewTab, setCrewTab] = useState<'sailors' | 'special'>('sailors');
@@ -5932,7 +5932,7 @@ export default function App() {
     const handleOutsideClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && target.closest('#ship-menu')) return;
-      setMenu(prev => ({ ...prev, visible: false }));
+      setMenu(prev => (prev.visible ? { ...prev, visible: false } : prev));
     };
     document.addEventListener('click', handleOutsideClick);
     return () => {
@@ -11430,14 +11430,12 @@ export default function App() {
     Object.keys(crewExpirations).length > 0 ||
     ships.some(s => (s.assignedCrew || []).some(c => isTimedCrewKey(c)));
   useEffect(() => {
-    if (!isLoggedIn) return;
-    if (!hasTimedCrewActive && activeTab !== 'shop' && activeTab !== 'inventory' && !crewModal && !shipDetailsModalShipId) {
-      return;
-    }
+    if (!isLoggedIn || !hasTimedCrewActive) return;
 
     const checkAndTickCrew = () => {
       const now = Date.now();
-      if (activeTab === 'inventory' || activeTab === 'shop' || crewModal || shipDetailsModalShipId) {
+      const tab = activeTabRef.current;
+      if (tab === 'inventory' || tab === 'shop' || crewModalRef.current || shipDetailsModalShipIdRef.current) {
         syncTimerNow(now);
       }
 
@@ -11501,7 +11499,7 @@ export default function App() {
     checkAndTickCrew();
     const interval = setInterval(checkAndTickCrew, 1000);
     return () => clearInterval(interval);
-  }, [isLoggedIn, hasTimedCrewActive, activeTab, crewModal, shipDetailsModalShipId, showToast]);
+  }, [isLoggedIn, hasTimedCrewActive, showToast]);
 
   // Live 1-second Ship Tower Upgrade countdown + automatic completion
   const completingTowerUpgradeRef = useRef(false);
@@ -11953,7 +11951,7 @@ export default function App() {
 
   // --- Perform Ship Actions ---
   const act = (type: 'crew' | 'sell' | 'fish' | 'collect' | 'repair') => {
-    setMenu(prev => ({ ...prev, visible: false }));
+    setMenu(prev => (prev.visible ? { ...prev, visible: false } : prev));
     if (!currentShipId) return;
 
     if (type === 'sell') {
@@ -14756,14 +14754,16 @@ export default function App() {
             position: absolute;
             cursor: pointer;
             z-index: 5;
-            transition: transform 0.2s ease, filter 0.2s ease;
+            transition: transform 0.12s ease-out;
             display: flex;
             flex-direction: column;
             align-items: center;
         }
         .building-hotspot:hover {
-            transform: scale(1.1);
-            filter: drop-shadow(0 0 10px rgba(254, 240, 138, 0.8));
+            transform: scale(1.06);
+        }
+        .building-hotspot:active {
+            transform: scale(0.95);
         }
         .building-label {
             background: rgba(30, 15, 5, 0.98);
@@ -14788,7 +14788,7 @@ export default function App() {
         }
 
         .top-bar { position: fixed; top: 16px; width: 95%; left: 2.5%; display: flex; justify-content: space-between; z-index: 15; }
-        .resource-box { background: rgba(40, 30, 20, 0.94); border: 4px solid #ca8a04; padding: 18px 34px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; min-width: 240px; color: #fff; cursor: pointer; transition: all 0.2s ease; box-shadow: 0 8px 24px rgba(0,0,0,0.8); }
+        .resource-box { background: rgba(40, 30, 20, 0.94); border: 4px solid #ca8a04; padding: 18px 34px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; min-width: 240px; color: #fff; cursor: pointer; transition: transform 0.1s ease-out, background-color 0.1s ease-out; box-shadow: 0 8px 24px rgba(0,0,0,0.8); }
         .resource-box:hover { background: rgba(55, 40, 30, 0.98); transform: scale(1.05); }
         .res-icon { width: 102px; height: 102px; }
         .res-label { font-size: 34px; border-top: 3px solid #5d4037; padding-top: 8px; margin-top: 8px; width: 100%; text-align: center; font-weight: 900; color: #fef08a; text-shadow: 0 2px 4px rgba(0,0,0,0.9); }
@@ -15635,26 +15635,25 @@ export default function App() {
           position: absolute;
           top: 45%;
           left: 50%;
-          transform: translate(-50%, -50%);
-          width: 108px;
-          height: 108px;
+          transform: translate(-50%, -50%) scale(0.92);
+          width: 118px;
+          height: 118px;
           border-radius: 50%;
-          background: radial-gradient(circle, rgba(234, 179, 8, 0.16) 0%, rgba(202, 138, 4, 0.05) 50%, transparent 72%);
+          background: radial-gradient(circle, rgba(250, 204, 21, 0.36) 0%, rgba(202, 138, 4, 0.12) 52%, transparent 72%);
+          opacity: 0.45;
           pointer-events: none;
-          transition: all 0.25s ease;
+          transition: transform 0.12s ease-out, opacity 0.12s ease-out;
           z-index: 0;
         }
 
         .nav-item:hover::before {
-          width: 122px;
-          height: 122px;
-          background: radial-gradient(circle, rgba(250, 204, 21, 0.35) 0%, rgba(202, 138, 4, 0.12) 55%, transparent 75%);
+          transform: translate(-50%, -50%) scale(1.04);
+          opacity: 0.85;
         }
 
         .nav-item.active::before {
-          width: 126px;
-          height: 126px;
-          background: radial-gradient(circle, rgba(250, 204, 21, 0.42) 0%, rgba(202, 138, 4, 0.15) 55%, transparent 75%);
+          transform: translate(-50%, -50%) scale(1.08);
+          opacity: 1;
         }
 
         .nav-item img {
@@ -15664,21 +15663,23 @@ export default function App() {
           width: auto !important;
           max-width: 98% !important;
           object-fit: contain !important;
-          image-rendering: -webkit-optimize-contrast !important;
-          image-rendering: high-quality !important;
-          filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.95)) !important;
-          transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s ease !important;
+          filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.9)) !important;
+          transition: transform 0.1s ease-out !important;
+          will-change: transform !important;
           pointer-events: none !important;
         }
 
         .nav-item:hover img {
           transform: translateY(-4px) scale(1.03) !important;
-          filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 10px rgba(250, 204, 21, 0.75)) brightness(1.1) !important;
+        }
+
+        .nav-item:active img {
+          transform: translateY(1px) scale(0.92) !important;
+          transition-duration: 0.05s !important;
         }
 
         .nav-item.active img {
           transform: translateY(-5px) scale(1.05) !important;
-          filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 14px rgba(250, 204, 21, 0.9)) brightness(1.16) !important;
         }
 
         @keyframes pulseMedallion {
@@ -24508,7 +24509,7 @@ export default function App() {
             className="fixed inset-0 z-[135] flex items-center justify-center bg-black/55] p-4"
             onClick={(e) => {
               e.stopPropagation();
-              setMenu(prev => ({ ...prev, visible: false }));
+              setMenu(prev => (prev.visible ? { ...prev, visible: false } : prev));
             }}
           >
             <div
@@ -24603,7 +24604,7 @@ export default function App() {
                 aria-label="تفاصيل السفينة"
                 onClick={() => {
                   const targetId = activeShip?.id || currentShipId || menu.shipId;
-                  setMenu(prev => ({ ...prev, visible: false }));
+                  setMenu(prev => (prev.visible ? { ...prev, visible: false } : prev));
                   if (targetId) {
                     setCurrentShipId(targetId);
                     setShipDetailsModalShipId(targetId);
@@ -24617,7 +24618,7 @@ export default function App() {
               <button
                 type="button"
                 aria-label="إلغاء"
-                onClick={() => setMenu(prev => ({ ...prev, visible: false }))}
+                onClick={() => setMenu(prev => (prev.visible ? { ...prev, visible: false } : prev))}
                 className="absolute cursor-pointer bg-transparent hover:bg-rose-400/10 active:bg-rose-400/20 active:scale-[0.985] transition-all rounded-xl"
                 style={{ top: '74.0%', height: '17.5%', left: '18%', width: '64%' }}
               />

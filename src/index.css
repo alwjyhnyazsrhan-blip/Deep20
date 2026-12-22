@@ -7,9 +7,27 @@ html, body, #root {
   touch-action: pan-y;
 }
 
-button, [role="button"] {
+button,
+[role="button"],
+a,
+.nav-item,
+.building-hotspot,
+.ship,
+.menu-btn,
+.close-tab-btn,
+.resource-box,
+.cursor-pointer,
+[class*="btn"] {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+button:active,
+[role="button"]:active,
+.menu-btn:active,
+.close-tab-btn:active,
+.resource-box:active {
+  scale: 0.96;
 }
 
 @keyframes shake {

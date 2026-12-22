@@ -129,13 +129,7 @@
           setTimeout(enforceDesktopSite, 100);
         });
 
-        // منع التكبير والتصغير بإصبعين (Pinch-to-zoom) كلياً
-        window.addEventListener('touchstart', function(e) {
-          if (e.touches && e.touches.length > 1) {
-            e.preventDefault();
-          }
-        }, { passive: false });
-
+        // منع التكبير والتصغير بإصبعين (Pinch-to-zoom) دون إبطاء النقرات الفردية على الأزرار
         window.addEventListener('touchmove', function(e) {
           if (e.touches && e.touches.length > 1) {
             e.preventDefault();
@@ -151,16 +145,6 @@
         }, { passive: false });
         window.addEventListener('gestureend', function(e) {
           e.preventDefault();
-        }, { passive: false });
-
-        // منع النقر المزدوج للتكبير (Double-tap to zoom)
-        var lastTouchEnd = 0;
-        window.addEventListener('touchend', function(e) {
-          var now = Date.now();
-          if (now - lastTouchEnd <= 300) {
-            e.preventDefault();
-          }
-          lastTouchEnd = now;
         }, { passive: false });
       })();
     </script>
