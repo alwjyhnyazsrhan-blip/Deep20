@@ -256,28 +256,16 @@ function formatCountdownSeconds(sec: number): string {
 
 const MAX_BOMBING_LIST_COUNT = 10;
 const FULL_LIST_HIDE_DELAY_MS = 5000;
-const CLEARED_BOMBING_IDS_STORAGE_KEY = 'kod_cleared_bombing_ids_v1';
+const inMemoryClearedBombingIds = new Set<string>();
 
 function loadClearedBombingIds(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(CLEARED_BOMBING_IDS_STORAGE_KEY);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return new Set(parsed.filter((id): id is string => typeof id === 'string').slice(-200));
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return new Set();
+  return new Set(inMemoryClearedBombingIds);
 }
 
 function saveClearedBombingIds(ids: Set<string>): void {
-  try {
-    const arr = Array.from(ids).slice(-200);
-    window.localStorage.setItem(CLEARED_BOMBING_IDS_STORAGE_KEY, JSON.stringify(arr));
-  } catch {
-    // ignore storage errors
+  inMemoryClearedBombingIds.clear();
+  for (const id of Array.from(ids).slice(-200)) {
+    inMemoryClearedBombingIds.add(id);
   }
 }
 

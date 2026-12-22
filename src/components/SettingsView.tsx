@@ -36,6 +36,8 @@ interface SettingsViewProps {
   userEmail?: string;
   language?: string;
   setLanguage?: (lang: string) => void;
+  graphicsQuality?: GraphicsQuality;
+  setGraphicsQuality?: (quality: GraphicsQuality) => void;
   disableAnimatedBackground?: boolean;
   setDisableAnimatedBackground?: (val: boolean) => void;
   powerSaver?: boolean;
@@ -49,8 +51,6 @@ interface SettingsViewProps {
 
 type ActiveModal = 'password' | 'logout' | 'delete' | null;
 type OpenDropdown = 'language' | 'graphics' | null;
-
-const GRAPHICS_STORAGE_KEY = 'deep_kings_graphics_quality';
 
 const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'ar', label: 'العربية' },
@@ -75,6 +75,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   userEmail,
   language = 'ar',
   setLanguage,
+  graphicsQuality: controlledGraphicsQuality,
+  setGraphicsQuality: setControlledGraphicsQuality,
   disableAnimatedBackground = false,
   setDisableAnimatedBackground,
   powerSaver = false,
@@ -90,17 +92,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [openDropdown, setOpenDropdown] = useState<OpenDropdown>(null);
 
   const [selectedLang, setSelectedLang] = useState<string>(language || 'ar');
-  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => {
-    try {
-      const saved = window.localStorage.getItem(GRAPHICS_STORAGE_KEY);
-      if (saved === 'high' || saved === 'medium' || saved === 'low') {
-        return saved;
-      }
-    } catch {
-      // Ignore storage access failures
+  const [localGraphicsQuality, setLocalGraphicsQuality] = useState<GraphicsQuality>(
+    controlledGraphicsQuality || 'high'
+  );
+  const graphicsQuality = controlledGraphicsQuality || localGraphicsQuality;
+
+  useEffect(() => {
+    setSelectedLang(language === 'en' ? 'en' : 'ar');
+  }, [language]);
+
+  useEffect(() => {
+    if (controlledGraphicsQuality) {
+      setLocalGraphicsQuality(controlledGraphicsQuality);
     }
-    return 'high';
-  });
+  }, [controlledGraphicsQuality]);
 
   // Change password modal states
   const [currentPassword, setCurrentPassword] = useState('');
@@ -229,11 +234,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setLanguage?.(nextLang);
     document.documentElement.lang = nextLang;
     document.documentElement.dataset.lang = nextLang;
-    try {
-      window.localStorage.setItem('deep_kings_language', nextLang);
-    } catch {
-      // Ignore storage failures
-    }
     setOpenDropdown(null);
     showToast(
       nextLang === 'en'
@@ -244,12 +244,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleSelectGraphics = (value: GraphicsQuality) => {
-    setGraphicsQuality(value);
-    try {
-      window.localStorage.setItem(GRAPHICS_STORAGE_KEY, value);
-    } catch {
-      // Ignore storage failures
-    }
+    setLocalGraphicsQuality(value);
+    setControlledGraphicsQuality?.(value);
     document.documentElement.dataset.graphicsQuality = value;
     setOpenDropdown(null);
     const label = activeGraphicsOptions.find((opt) => opt.value === value)?.label || value;

@@ -30,22 +30,14 @@ interface SigninScreenProps {
   onNavigateToLanding: () => void;
 }
 
-const REMEMBER_IDENTIFIER_KEY = 'kod_remembered_login_id';
 const DEFAULT_LOGIN_AVATAR = '/assets/auth_login_avatar.webp';
-const SAVED_LOGIN_AVATAR_KEY = 'kod_login_avatar_v2';
 
 export default function SigninScreen({
   onSuccess,
   onNavigateToRegister,
   onNavigateToLanding,
 }: SigninScreenProps) {
-  const [email, setEmail] = useState(() => {
-    try {
-      return localStorage.getItem(REMEMBER_IDENTIFIER_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
@@ -53,13 +45,7 @@ export default function SigninScreen({
   const [googleLoading, setGoogleLoading] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [error, setError] = useState('');
-  const [avatarPreview, setAvatarPreview] = useState<string>(() => {
-    try {
-      return localStorage.getItem(SAVED_LOGIN_AVATAR_KEY) || DEFAULT_LOGIN_AVATAR;
-    } catch {
-      return DEFAULT_LOGIN_AVATAR;
-    }
-  });
+  const [avatarPreview, setAvatarPreview] = useState<string>(DEFAULT_LOGIN_AVATAR);
 
   const googleLoginInProgress = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -125,11 +111,6 @@ export default function SigninScreen({
       const result = typeof reader.result === 'string' ? reader.result : '';
       if (result) {
         setAvatarPreview(result);
-        try {
-          localStorage.setItem(SAVED_LOGIN_AVATAR_KEY, result);
-        } catch {
-          // Ignore storage quota errors for large local previews
-        }
       }
     };
     reader.readAsDataURL(file);
@@ -256,16 +237,6 @@ export default function SigninScreen({
 
     try {
       let targetEmail = email.trim();
-
-      try {
-        if (rememberMe) {
-          localStorage.setItem(REMEMBER_IDENTIFIER_KEY, targetEmail);
-        } else {
-          localStorage.removeItem(REMEMBER_IDENTIFIER_KEY);
-        }
-      } catch {
-        // Ignore storage errors
-      }
 
       if (!targetEmail.includes('@')) {
         const matchedByUsername = await findUsersByUsername(targetEmail, 1);

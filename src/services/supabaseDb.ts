@@ -235,12 +235,6 @@ export function isUserDeletedError(error: any): boolean {
 }
 
 export function dispatchUserAccountDeleted(uid?: string | null, message?: string): void {
-  if (typeof localStorage !== 'undefined' && uid) {
-    try {
-      localStorage.removeItem(`local_user_backup_${uid}`);
-      localStorage.removeItem(`pending_user_save_${uid}`);
-    } catch {}
-  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('user-account-deleted', {
@@ -270,15 +264,7 @@ export async function getUserDoc(uid: string): Promise<Record<string, any> | nul
         if (q.error) throw q.error;
         return q.data;
       });
-      const doc = rowToUserDoc(res);
-      // Clean up any legacy client-side backup keys so player state is never served locally
-      if (typeof localStorage !== 'undefined') {
-        try {
-          localStorage.removeItem(`local_user_backup_${uid}`);
-          localStorage.removeItem(`pending_user_save_${uid}`);
-        } catch {}
-      }
-      return doc;
+      return rowToUserDoc(res);
     } catch (error) {
       handleSupabaseError(error, OperationType.GET, 'users');
       throw error;
@@ -506,14 +492,6 @@ export async function upsertUserDoc(
     throw createUserDeletedError(uid);
   }
 
-  // Ensure no legacy local player backup remains stored
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.removeItem(`local_user_backup_${uid}`);
-      localStorage.removeItem(`pending_user_save_${uid}`);
-    } catch {}
-  }
-
   return rowToUserDoc(savedRow) || merged;
 }
 
@@ -614,11 +592,19 @@ export function subscribeToUserDoc(
 export function subscribeToAllUsers(
   onList: (users: Record<string, any>[]) => void,
   onError?: (err: any) => void,
-  onUserDeleted?: (deletedId: string) => void
+  onUserDeleted?: (deletedId: string) => void,
+  options?: { initialUsers?: Record<string, any>[] | null; skipInitialFetch?: boolean }
 ): () => void {
   let isMounted = true;
   let hadDisconnect = false;
   const usersMap = new Map<string, Record<string, any>>();
+  if (Array.isArray(options?.initialUsers)) {
+    options.initialUsers.forEach((u) => {
+      if (u && (u.id || u.userId)) {
+        usersMap.set(String(u.id || u.userId), u);
+      }
+    });
+  }
 
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let emitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -644,13 +630,6 @@ export function subscribeToAllUsers(
   };
 
   const loadInitial = async () => {
-    // Server-authoritative: always read player lists directly from Supabase, never local cache
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.removeItem('local_all_users_cache');
-      } catch {}
-    }
-
     try {
       const list = await listAllUsers();
       if (!isMounted) return;
@@ -692,7 +671,9 @@ export function subscribeToAllUsers(
     document.addEventListener('visibilitychange', handleVisibilityChange);
   }
 
-  void loadInitial();
+  if (!options?.skipInitialFetch) {
+    void loadInitial();
+  }
 
   const channel = supabase
     .channel(`public-users-feed-${Math.random().toString(36).slice(2, 8)}`)
@@ -1106,18 +1087,12 @@ function readTribeMonsterLocalCache(_tribeId: string): Record<string, any> | nul
 }
 
 export function cacheTribeMonsterSnapshot(
-  tribeId: string,
+  _tribeId: string,
   _monster: any,
   _tribeCreatedAt?: string,
   _lockInfo?: TribeMonsterLockInfo | null
 ): void {
-  // Server-authoritative: never persist tribe monster state in localStorage
-  const cleanTid = String(tribeId || '').trim();
-  if (cleanTid && typeof localStorage !== 'undefined') {
-    try {
-      localStorage.removeItem(`tribe_monster_cache_${cleanTid}`);
-    } catch {}
-  }
+  // Server-authoritative: no browser storage
 }
 
 export function cacheTribeLockSnapshot(
@@ -1728,9 +1703,6 @@ export async function createTribeDoc(tribeData: Record<string, any>): Promise<Re
 
   // Purge any old monster state, orphan members, old tribe chats, or join/invite events for this tribe ID
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(`tribe_monster_cache_${createdId}`);
-    }
     await Promise.all([
       supabase.from('tribe_members').delete().eq('tribe_id', toDbIdValue(createdId)),
       supabase.from('chats').delete().eq('channel', `tribe_${createdId}`),
@@ -2355,9 +2327,6 @@ export async function deleteTribeDoc(tribeId: string, requesterUserId: string): 
   }
 
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(`tribe_monster_cache_${cleanTid}`);
-    }
     await Promise.all([
       supabase.from('chats').delete().eq('channel', `tribe_${cleanTid}`),
       supabase.from('harbor_events').delete().eq('id', `tribe_monster_${cleanTid}`),
@@ -2387,7 +2356,8 @@ export async function deleteTribeDoc(tribeId: string, requesterUserId: string): 
 
 export function subscribeToTribes(
   onList: (tribes: Record<string, any>[]) => void,
-  onError?: (err: any) => void
+  onError?: (err: any) => void,
+  options?: { skipInitialFetch?: boolean }
 ): () => void {
   let isMounted = true;
   let hadDisconnect = false;
@@ -2437,7 +2407,9 @@ export function subscribeToTribes(
     document.addEventListener('visibilitychange', handleVisibilityChange);
   }
 
-  void emitList();
+  if (!options?.skipInitialFetch) {
+    void emitList();
+  }
 
   const channel = supabase
     .channel(`public-tribes-feed-${Math.random().toString(36).slice(2, 8)}`)

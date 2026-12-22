@@ -21,6 +21,7 @@ export interface GameAlertPayload {
 
 // In-memory cooldown dictionary: key -> timestamp of last notification
 const notificationCooldowns = new Map<string, number>();
+const lastSavedPushEndpointByUser = new Map<string, string>();
 
 // Global throttle to prevent spamming audio or animations
 let lastAnyNotificationAt = 0;
@@ -277,11 +278,10 @@ export async function setupWebPushNotifications(
 
     // 4. Persist PushSubscription JSON in Supabase public.users.push_subscription
     if (userId && subJson?.endpoint) {
-      const cacheKey = `web_push_sub_endpoint_${userId}`;
-      const lastSavedEndpoint = localStorage.getItem(cacheKey);
+      const lastSavedEndpoint = lastSavedPushEndpointByUser.get(userId);
       if (lastSavedEndpoint !== subJson.endpoint) {
         await saveUserPushSubscription(userId, subJson);
-        localStorage.setItem(cacheKey, subJson.endpoint);
+        lastSavedPushEndpointByUser.set(userId, subJson.endpoint);
       } else {
         // Still refresh last_active_at silently
         void updateUserLastActiveAt(userId);
@@ -316,7 +316,7 @@ export async function unsubscribeWebPushNotifications(userId?: string): Promise<
       }
     }
     if (userId) {
-      localStorage.removeItem(`web_push_sub_endpoint_${userId}`);
+      lastSavedPushEndpointByUser.delete(userId);
       await saveUserPushSubscription(userId, null).catch(() => {});
     }
   } catch (err) {

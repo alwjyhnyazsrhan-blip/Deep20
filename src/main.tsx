@@ -3,8 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { isInstalledAppContext } from './hooks/usePWAInstall.ts';
 import './index.css';
 
-const MODULE_RETRY_KEY = 'kod_module_reload_attempted';
-
 function isModuleImportError(error: unknown): boolean {
   const msg = String((error as any)?.message || error || '').toLowerCase();
   return (
@@ -18,31 +16,30 @@ function isModuleImportError(error: unknown): boolean {
   );
 }
 
+let hasAttemptedReloadInMemory = false;
+
 function attemptSilentCacheReload(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || hasAttemptedReloadInMemory) return false;
   try {
-    const lastAttempt = Number(sessionStorage.getItem(MODULE_RETRY_KEY) || '0');
+    const currentUrl = new URL(window.location.href);
+    const lastAttempt = Number(currentUrl.searchParams.get('_r') || '0');
     const now = Date.now();
     // Guard against reload loops (allow at most 1 automatic reload per 20 seconds)
     if (lastAttempt && now - lastAttempt < 20000) {
       return false;
     }
-    sessionStorage.setItem(MODULE_RETRY_KEY, String(now));
-  } catch {
-    return false;
-  }
+    hasAttemptedReloadInMemory = true;
 
-  const performReload = () => {
-    try {
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set('_r', String(Date.now()));
-      window.location.replace(nextUrl.toString());
-    } catch {
-      window.location.reload();
-    }
-  };
+    const performReload = () => {
+      try {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('_r', String(now));
+        window.location.replace(nextUrl.toString());
+      } catch {
+        window.location.reload();
+      }
+    };
 
-  try {
     const tasks: Promise<unknown>[] = [];
     if ('serviceWorker' in navigator) {
       tasks.push(
@@ -52,22 +49,14 @@ function attemptSilentCacheReload(): boolean {
           .catch(() => {})
       );
     }
-    if ('caches' in window) {
-      tasks.push(
-        caches
-          .keys()
-          .then((names) => Promise.all(names.map((name) => caches.delete(name))))
-          .catch(() => {})
-      );
-    }
     Promise.race([
       Promise.all(tasks),
-      new Promise((resolve) => window.setTimeout(resolve, 600)),
+      new Promise((resolve) => window.setTimeout(resolve, 400)),
     ]).finally(performReload);
+    return true;
   } catch {
-    performReload();
+    return false;
   }
-  return true;
 }
 
 function importWithRecovery<T>(importer: () => Promise<T>): Promise<T> {
@@ -79,19 +68,16 @@ function importWithRecovery<T>(importer: () => Promise<T>): Promise<T> {
       window.setTimeout(() => {
         importer()
           .then((mod) => {
-            try {
-              sessionStorage.removeItem(MODULE_RETRY_KEY);
-            } catch {}
+            hasAttemptedReloadInMemory = false;
             resolve(mod);
           })
           .catch((retryErr) => {
             if (isModuleImportError(retryErr) && attemptSilentCacheReload()) {
-              // Keep pending briefly while the page cleanly reloads fresh assets
               return;
             }
             reject(retryErr);
           });
-      }, 350);
+      }, 300);
     });
   });
 }

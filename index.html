@@ -194,27 +194,26 @@
     </style>
     <script>
       window.__appLoaded = false;
-      // Global function to purge caches and force reload
+      // Global function to force fresh reload without browser storage
       window.clearCacheAndReload = function() {
-        console.log('[RELOAD] Clearing caches...');
         try {
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(function(regs) {
               regs.forEach(function(r) { r.unregister(); });
             });
           }
-          if ('caches' in window) {
-            caches.keys().then(function(names) {
-              names.forEach(function(name) { caches.delete(name); });
-            });
-          }
-          sessionStorage.clear();
         } catch(err) {
-          console.warn('Error clearing caches:', err);
+          console.warn('Error refreshing service worker:', err);
         }
         setTimeout(function() {
-          window.location.reload();
-        }, 150);
+          try {
+            var nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('_r', String(Date.now()));
+            window.location.replace(nextUrl.toString());
+          } catch (e) {
+            window.location.reload();
+          }
+        }, 100);
       };
       window.addEventListener('error', function(e) {
         var msg = e.message || '';

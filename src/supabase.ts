@@ -35,14 +35,12 @@ export function isMissingTableError(error: unknown): boolean {
   );
 }
 
-// Test Supabase connection on startup across all core tables and log any error explicitly without hiding
 export async function testSupabaseConnection() {
   try {
-    console.log('[Supabase] Testing direct database connection (no local cache) to:', SUPABASE_URL);
     const tables = ['users', 'tribes', 'tribe_members', 'chats', 'harbor_events'] as const;
     const results = await Promise.all(
       tables.map(async (table) => {
-        const { data, error } = await supabase.from(table).select('*').limit(1);
+        const { data, error } = await supabase.from(table).select('id').limit(1);
         if (error) {
           if (table === 'tribe_members' && isMissingTableError(error)) {
             console.warn('[Supabase Connection Warning - tribe_members]: Table public.tribe_members does not exist yet in Supabase.', error);
@@ -55,20 +53,16 @@ export async function testSupabaseConnection() {
         return { table, ok: !error, sampleCount: data?.length ?? 0 };
       })
     );
-    const allOk = results.every((r) => r.ok);
-    if (allOk) {
-      console.log('[Supabase Connection Success!]: Connected directly to users, tribes, tribe_members, chats, and harbor_events.');
-    }
+    return results.every((r) => r.ok);
   } catch (err) {
     if (isTransientNetworkError(err)) {
       console.warn('[Supabase Connection Network Warning]:', err);
     } else {
       console.error('[Supabase Connection Exception]:', err);
     }
+    return false;
   }
 }
-
-testSupabaseConnection();
 
 export enum OperationType {
   CREATE = 'create',

@@ -12,12 +12,13 @@ export function removeWhiteBackground(src: string): Promise<string> {
   if (existing) return existing;
 
   const promise = new Promise<string>((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.referrerPolicy = 'no-referrer';
+    const runProcessing = () => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
 
-    img.onload = () => {
-      try {
+      img.onload = () => {
+        try {
         const w = img.naturalWidth || img.width;
         const h = img.naturalHeight || img.height;
         if (!w || !h) {
@@ -200,6 +201,17 @@ export function removeWhiteBackground(src: string): Promise<string> {
 
     img.onerror = () => resolve(src);
     img.src = src;
+    };
+
+    if (typeof window !== 'undefined') {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(runProcessing, { timeout: 300 });
+      } else {
+        window.setTimeout(runProcessing, 0);
+      }
+    } else {
+      runProcessing();
+    }
   });
 
   spriteCache.set(src, promise);

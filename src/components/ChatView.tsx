@@ -119,10 +119,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [showReportModal, setShowReportModal] = useState(false);
   const [selectedWhisperPlayerId, setSelectedWhisperPlayerId] = useState<string>(() => {
     if (initialPrivatePlayerId) return initialPrivatePlayerId;
-    try {
-      const saved = localStorage.getItem('last_private_chat_uid');
-      if (saved) return saved;
-    } catch {}
     return '';
   });
 
@@ -267,12 +263,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
         const canonical = resolver ? resolver(initialPrivatePlayerId) : initialPrivatePlayerId;
         const resolvedId = canonical || initialPrivatePlayerId;
         setSelectedWhisperPlayerId(resolvedId);
-        try {
-          localStorage.setItem('last_private_chat_uid', resolvedId);
-          if (initialPrivatePlayerName) {
-            localStorage.setItem('last_private_chat_name', initialPrivatePlayerName);
-          }
-        } catch {}
       }
     }
   }, [launchNonce, initialTab, initialPrivatePlayerId, initialPrivatePlayerName]);
@@ -500,10 +490,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (activeTab === 'private' && selectedWhisperTarget?.uid) {
       if (!selectedWhisperPlayerId || selectedWhisperPlayerId !== selectedWhisperTarget.uid) {
         setSelectedWhisperPlayerId(selectedWhisperTarget.uid);
-        try {
-          localStorage.setItem('last_private_chat_uid', selectedWhisperTarget.uid);
-          localStorage.setItem('last_private_chat_name', selectedWhisperTarget.name);
-        } catch {}
       }
     }
   }, [activeTab, selectedWhisperTarget, selectedWhisperPlayerId]);
@@ -566,10 +552,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
       if (sendPrivateChatMessage) {
         void sendPrivateChatMessage(selectedWhisperTarget.uid, selectedWhisperTarget.name, trimmed);
-        try {
-          localStorage.setItem('last_private_chat_uid', selectedWhisperTarget.uid);
-          localStorage.setItem('last_private_chat_name', selectedWhisperTarget.name);
-        } catch {}
       }
       return;
     }
@@ -949,12 +931,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     onChange={(e) => {
                       const val = e.target.value;
                       if (val) {
-                        const t = targetMap.get(val);
                         setSelectedWhisperPlayerId(val);
-                        try {
-                          localStorage.setItem('last_private_chat_uid', val);
-                          if (t?.name) localStorage.setItem('last_private_chat_name', t.name);
-                        } catch {}
                       }
                     }}
                     style={{
@@ -1019,10 +996,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         type="button"
                         onClick={() => {
                           setSelectedWhisperPlayerId(peer.uid);
-                          try {
-                            localStorage.setItem('last_private_chat_uid', peer.uid);
-                            localStorage.setItem('last_private_chat_name', peer.name);
-                          } catch {}
                         }}
                         style={{
                           background: isActive
@@ -1655,10 +1628,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               const peerName = String(msg.sender || '').trim();
                               if (peer) {
                                 setSelectedWhisperPlayerId(peer);
-                                try {
-                                  localStorage.setItem('last_private_chat_uid', peer);
-                                  if (peerName) localStorage.setItem('last_private_chat_name', peerName);
-                                } catch {}
                                 showToast?.(`تم توجيه الرد إلى @${peerName || 'القبطان'}`);
                               }
                             }}

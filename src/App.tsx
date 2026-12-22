@@ -494,12 +494,7 @@ export default function App() {
 
   // --- Authentication State ---
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
-    try {
-      if (auth.currentUser) return true;
-      return localStorage.getItem('kod_is_logged_in') === 'true';
-    } catch {
-      return Boolean(auth.currentUser);
-    }
+    return Boolean(auth.currentUser);
   });
   const [currentUser, setCurrentUser] = useState<any>(() => auth.currentUser);
 
@@ -974,11 +969,6 @@ export default function App() {
       setOfflineNotice(null);
       const activeUid = auth.currentUser?.uid;
       if (activeUid) {
-        // Clear any legacy local save caches and re-fetch authoritative state from Supabase
-        try {
-          localStorage.removeItem(`pending_user_save_${activeUid}`);
-          localStorage.removeItem(`local_user_backup_${activeUid}`);
-        } catch {}
         if (!isUserDocBusy(activeUid)) {
           void getUserDoc(activeUid)
             .then((freshDoc) => {
@@ -4992,20 +4982,15 @@ export default function App() {
   const [lowGraphics, setLowGraphics] = useState(false);
 
   // --- Customized Settings Menu States ---
-  const [language, setLanguage] = useState(() => {
-    try {
-      const saved = localStorage.getItem('deep_kings_language');
-      return saved === 'en' || saved === 'ar' ? saved : 'ar';
-    } catch {
-      return 'ar';
-    }
-  });
+  const [language, setLanguageState] = useState<'ar' | 'en'>('ar');
+  const setLanguage = (lang: string) => {
+    setLanguageState(lang === 'en' ? 'en' : 'ar');
+  };
   useEffect(() => {
     const normalized = language === 'en' ? 'en' : 'ar';
     try {
       document.documentElement.lang = normalized;
       document.documentElement.dataset.lang = normalized;
-      localStorage.setItem('deep_kings_language', normalized);
     } catch {}
   }, [language]);
   const [showDeathBanners, setShowDeathBanners] = useState(true);
@@ -6407,7 +6392,7 @@ export default function App() {
 
     const deletingUid = auth.currentUser?.uid || activeAuthUidRef.current;
 
-    // Clear all local user/session/state data (localStorage, sessionStorage, cookies, memory)
+    // Clear all session/state data in memory
     clearAllUserLocalData(deletingUid);
     isSessionTerminated.current = false;
     setSessionTerminationNotice(null);
@@ -6500,14 +6485,6 @@ export default function App() {
       );
       unsubUserSnapshot.current = rawUnsub;
     };
-
-    // Server-authoritative: never hydrate Gold, Gems, Ships, or Buildings from localStorage.
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.removeItem(`local_user_backup_${user.uid}`);
-        localStorage.removeItem(`pending_user_save_${user.uid}`);
-      } catch {}
-    }
 
     try {
       let existingData = await getUserDoc(user.uid);
@@ -6809,16 +6786,10 @@ export default function App() {
       clearTimeout(quickTimer);
       if (user) {
         setCurrentUser(user);
-        try {
-          localStorage.setItem('kod_is_logged_in', 'true');
-        } catch {}
         await loadAndSubscribeUserDocRef.current?.(user);
       } else {
         setCurrentUser(null);
         setIsLoggedIn(false);
-        try {
-          localStorage.removeItem('kod_is_logged_in');
-        } catch {}
         isLoadedFromFirebase.current = false;
         activeAuthUidRef.current = null;
         setUserDocReadyUid(null);
@@ -10070,9 +10041,6 @@ export default function App() {
     setShowHarborLoading(true);
     setHarborSceneMounted(false);
     setIsLoggedIn(true);
-    try {
-      localStorage.setItem('kod_is_logged_in', 'true');
-    } catch {}
 
     if (authUser) {
       await registerNewUserSession(authUser.uid);
@@ -25380,17 +25348,11 @@ export default function App() {
         <div 
           className={`nav-item nav-item-chat ${activeTab === 'chat' ? 'active' : ''}`} 
           onClick={() => {
-            const savedChatUid = (() => {
-              try { return localStorage.getItem('last_private_chat_uid') || undefined; } catch { return undefined; }
-            })();
-            const savedChatName = (() => {
-              try { return localStorage.getItem('last_private_chat_name') || undefined; } catch { return undefined; }
-            })();
             setChatLaunchOptions((prev) => ({
               tab: unreadPrivateCount > 0 ? 'private' : 'general',
               nonce: Date.now(),
-              playerId: prev.playerId || savedChatUid,
-              playerName: prev.playerName || savedChatName,
+              playerId: prev.playerId,
+              playerName: prev.playerName,
             }));
             setActiveTab('chat');
           }} 

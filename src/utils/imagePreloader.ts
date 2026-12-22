@@ -5,10 +5,14 @@ const PROTECTED_LOCAL_IMAGE_RE = /^\/(?:icon-(?:192|512)|icon-maskable-(?:192|51
 export const normalizeLocalImageUrl = (url?: string): string => {
   if (!url || typeof url !== 'string') return '';
   const trimmed = url.trim();
+  if (trimmed.startsWith('/api/assets/proxy?url=')) return trimmed;
+  if (/^https:\/\/raw\.githubusercontent\.com\/alwjyhnyazsrhan-blip\/(?:my-game-assets|Aamaaq|FISH)\/.+$/i.test(trimmed)) {
+    return `/api/assets/proxy?url=${encodeURIComponent(trimmed)}`;
+  }
   if (!trimmed.startsWith('/')) return trimmed;
   if (PROTECTED_LOCAL_IMAGE_RE.test(trimmed)) return trimmed;
   if (/^\/(?:assets|backgrounds|fish|images|ships|icons)\/.+\.(?:png|jpe?g)(?:\?.*)?$/i.test(trimmed)) {
-    return trimmed.replace(/\.(?:png|jpe?g)(\?.*)?$/i, '.webp$1');
+    return trimmed.replace(/\.(?:png|jpe?g)(\?.*)?$"/i, '.webp$1');
   }
   return trimmed;
 };

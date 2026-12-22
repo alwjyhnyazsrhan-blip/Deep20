@@ -44,13 +44,7 @@ export default function RegisterScreen({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [avatarPreview, setAvatarPreview] = useState<string>(() => {
-    try {
-      return localStorage.getItem(SAVED_REGISTER_AVATAR_KEY) || DEFAULT_REGISTER_AVATAR;
-    } catch {
-      return DEFAULT_REGISTER_AVATAR;
-    }
-  });
+  const [avatarPreview, setAvatarPreview] = useState<string>(DEFAULT_REGISTER_AVATAR);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -62,11 +56,6 @@ export default function RegisterScreen({
       const result = typeof reader.result === 'string' ? reader.result : '';
       if (result) {
         setAvatarPreview(result);
-        try {
-          localStorage.setItem(SAVED_REGISTER_AVATAR_KEY, result);
-        } catch {
-          // Ignore storage quota errors
-        }
       }
     };
     reader.readAsDataURL(file);

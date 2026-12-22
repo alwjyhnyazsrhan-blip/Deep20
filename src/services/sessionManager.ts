@@ -129,73 +129,12 @@ export function clearLocalSessionId(): void {
 }
 
 /**
- * Completely wipes local user/session/game state from memory, localStorage, sessionStorage,
- * and accessible cookies when a user account is deleted from Supabase.
+ * Completely wipes in-memory user/session state and accessible cookies when a user account is deleted.
  */
-export function clearAllUserLocalData(uid?: string | null): void {
+export function clearAllUserLocalData(_uid?: string | null): void {
   inMemorySessionId = null;
   inMemoryDeviceId = null;
   inMemoryLoginInProgress = false;
-
-  if (typeof localStorage !== 'undefined') {
-    try {
-      const exactKeysToRemove = new Set<string>([
-        'kod_is_logged_in',
-        'local_all_users_cache',
-        'last_private_chat_uid',
-        'last_private_chat_name',
-        'kod_remembered_identifier',
-        'kod_remembered_email',
-        'kod_saved_avatars',
-        'saved_avatar',
-      ]);
-      if (uid) {
-        exactKeysToRemove.add(`local_user_backup_${uid}`);
-        exactKeysToRemove.add(`pending_user_save_${uid}`);
-        exactKeysToRemove.add(`web_push_sub_endpoint_${uid}`);
-      }
-
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (!key) continue;
-        const lower = key.toLowerCase();
-        if (
-          exactKeysToRemove.has(key) ||
-          key.startsWith('local_user_backup_') ||
-          key.startsWith('pending_user_save_') ||
-          key.startsWith('tribe_monster_cache_') ||
-          key.startsWith('tribe_donate_time_') ||
-          key.startsWith('web_push_sub_endpoint_') ||
-          key.startsWith('sb-') ||
-          key.startsWith('kod_') ||
-          lower.includes('supabase') ||
-          lower.includes('firebase') ||
-          lower.includes('session') ||
-          lower.includes('auth') ||
-          lower.includes('token') ||
-          lower.includes('remember') ||
-          lower.includes('avatar') ||
-          (uid && key.includes(uid))
-        ) {
-          keysToRemove.push(key);
-        }
-      }
-      for (const key of keysToRemove) {
-        localStorage.removeItem(key);
-      }
-    } catch (err) {
-      console.warn('[SESSION] Failed clearing localStorage:', err);
-    }
-  }
-
-  if (typeof sessionStorage !== 'undefined') {
-    try {
-      sessionStorage.clear();
-    } catch (err) {
-      console.warn('[SESSION] Failed clearing sessionStorage:', err);
-    }
-  }
 
   if (typeof document !== 'undefined' && typeof document.cookie === 'string') {
     try {
@@ -219,7 +158,10 @@ export function clearAllUserLocalData(uid?: string | null): void {
 /**
  * Registers a new session in Supabase `users` table when the user logs in from this device.
  */
-export async function registerNewUserSession(userId: string): Promise<{ sessionId: string; deviceId: string }> {
+export async function registerNewUserSession(
+  userId: string,
+  existingDoc?: Record<string, any> | null
+): Promise<{ sessionId: string; deviceId: string }> {
   const newSessionId = generateSessionId();
   const deviceId = getOrCreateDeviceId();
   const deviceInfo = getClientDeviceInfo();
@@ -228,7 +170,7 @@ export async function registerNewUserSession(userId: string): Promise<{ sessionI
   setLocalSessionId(newSessionId);
 
   try {
-    const existing = await getUserDoc(userId);
+    const existing = existingDoc !== undefined ? existingDoc : await getUserDoc(userId);
     if (existing) {
       await upsertUserDoc(
         userId,
