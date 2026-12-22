@@ -2,7 +2,7 @@
 // Handles background asset caching AND Standard Web Push (VAPID) notifications
 /* eslint-disable no-undef */
 
-const CACHE_NAME = 'king-of-deep-v7';
+const CACHE_NAME = 'king-of-deep-v8';
 const VIDEO_CACHE_NAME = 'king-of-deep-bg-video-v2';
 const BG_VIDEO_URL = '/background_video.mp4?v=2';
 
@@ -54,22 +54,8 @@ function shouldBypassCache(request) {
   return false;
 }
 
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
   self.skipWaiting();
-  event.waitUntil(
-    caches.open(VIDEO_CACHE_NAME).then((cache) =>
-      cache.match(BG_VIDEO_URL).then((existing) => {
-        if (existing) return;
-        return fetch(BG_VIDEO_URL)
-          .then((res) => {
-            if (res && res.ok && res.status === 200) {
-              return cache.put(BG_VIDEO_URL, res.clone());
-            }
-          })
-          .catch(() => {});
-      })
-    )
-  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -147,6 +133,27 @@ self.addEventListener('fetch', (event) => {
   const reqUrl = new URL(event.request.url);
   if (reqUrl.pathname === '/background_video.mp4') {
     event.respondWith(serveCachedVideo(event.request));
+    return;
+  }
+
+  const isStaticAsset = /\.(?:webp|png|jpe?g|gif|svg|ico|woff2?|ttf|mp3|wav|ogg|css|js|mjs)$/i.test(reqUrl.pathname);
+
+  if (isStaticAsset) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(event.request).then((cached) => {
+          if (cached) {
+            return cached;
+          }
+          return fetch(event.request).then((networkRes) => {
+            if (networkRes && networkRes.ok && networkRes.status === 200 && networkRes.type === 'basic') {
+              cache.put(event.request, networkRes.clone()).catch(() => {});
+            }
+            return networkRes;
+          });
+        })
+      ).catch(() => fetch(event.request))
+    );
     return;
   }
 
