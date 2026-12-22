@@ -200,9 +200,14 @@ export const HarborLoadingScreen: React.FC<HarborLoadingScreenProps> = ({
       const elapsed = now - mountTimeRef.current;
 
       if (modeRef.current === 'boot') {
-        const bootCurve = 82 * (1 - Math.exp(-elapsed / 950));
-        const assetBonus = assetsRatioRef.current * 10;
-        targetRef.current = Math.max(targetRef.current, Math.min(88, bootCurve + assetBonus));
+        const canBootFinish = sceneReadyRef.current || elapsed >= MAX_FORCE_COMPLETE_MS;
+        if (canBootFinish) {
+          targetRef.current = 100;
+        } else {
+          const bootCurve = 82 * (1 - Math.exp(-elapsed / 950));
+          const assetBonus = assetsRatioRef.current * 10;
+          targetRef.current = Math.max(targetRef.current, Math.min(88, bootCurve + assetBonus));
+        }
       } else {
         const timeGate = Math.min(1, elapsed / MIN_SCENE_SWEEP_MS);
         const rawRealProgress =

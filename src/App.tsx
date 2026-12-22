@@ -486,6 +486,88 @@ function GoogleLoginTunnelHelper() {
   );
 }
 
+function checkHasStoredFirebaseUser(): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof window === 'undefined' || !window.indexedDB) {
+        resolve(false);
+        return;
+      }
+      const req = indexedDB.open('firebaseLocalStorageDb');
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          if (!db.objectStoreNames.contains('firebaseLocalStorage')) {
+            db.close();
+            resolve(false);
+            return;
+          }
+          const tx = db.transaction('firebaseLocalStorage', 'readonly');
+          const store = tx.objectStore('firebaseLocalStorage');
+          const getReq = store.getAllKeys();
+          getReq.onsuccess = () => {
+            const keys = getReq.result || [];
+            const hasUser = keys.some(
+              (k) => typeof k === 'string' && k.startsWith('firebase:authUser:')
+            );
+            db.close();
+            resolve(hasUser);
+          };
+          getReq.onerror = () => {
+            db.close();
+            resolve(false);
+          };
+        } catch {
+          db.close();
+          resolve(false);
+        }
+      };
+      req.onerror = () => {
+        resolve(false);
+      };
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+const AUTH_SESSION_STORAGE_KEY = 'kotd_auth_session';
+
+function setAuthSessionFlag(): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage?.setItem(AUTH_SESSION_STORAGE_KEY, '1');
+    } catch {}
+  }
+  if (typeof document !== 'undefined') {
+    document.cookie = 'kotd_auth=1; path=/; max-age=31536000; SameSite=Lax';
+  }
+}
+
+function clearAuthSessionFlag(): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage?.removeItem(AUTH_SESSION_STORAGE_KEY);
+    } catch {}
+  }
+  if (typeof document !== 'undefined') {
+    document.cookie = 'kotd_auth=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
+  }
+}
+
+function hasStoredAuthSession(): boolean {
+  if (Boolean(auth.currentUser)) return true;
+  if (typeof window !== 'undefined') {
+    try {
+      if (window.localStorage?.getItem(AUTH_SESSION_STORAGE_KEY) === '1') return true;
+    } catch {}
+  }
+  if (typeof document !== 'undefined' && document.cookie.includes('kotd_auth=1')) {
+    return true;
+  }
+  return false;
+}
+
 export default function App() {
   // --- Google Login Tunnel Interceptor ---
   const [isTunnel] = useState<boolean>(() => {
@@ -494,11 +576,11 @@ export default function App() {
 
   // --- Authentication State ---
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
-    return Boolean(auth.currentUser);
+    return hasStoredAuthSession();
   });
   const [currentUser, setCurrentUser] = useState<any>(() => auth.currentUser);
   const [authResolved, setAuthResolved] = useState<boolean>(() => {
-    return Boolean(auth.currentUser);
+    return hasStoredAuthSession();
   });
 
   if (isTunnel) {
@@ -6415,6 +6497,7 @@ export default function App() {
     }
 
     // Redirect to login screen
+    clearAuthSessionFlag();
     setCurrentUser(null);
     setIsLoggedIn(false);
     setAuthScreen('login');
@@ -6782,6 +6865,16 @@ export default function App() {
 
   // --- Firebase Auth State & Direct Supabase Sync ---
   useEffect(() => {
+    // Quick IndexedDB check to sync session flag if a session already exists
+    if (!hasStoredAuthSession()) {
+      checkHasStoredFirebaseUser().then((hasStored) => {
+        if (hasStored) {
+          setAuthSessionFlag();
+          setIsLoggedIn(true);
+        }
+      });
+    }
+
     // Safety fallback: only if Firebase Auth takes more than 5000ms (e.g. extreme network stall)
     const fallbackTimer = setTimeout(() => {
       setAuthResolved(true);
@@ -6792,6 +6885,7 @@ export default function App() {
       clearTimeout(fallbackTimer);
       setAuthResolved(true);
       if (user) {
+        setAuthSessionFlag();
         setCurrentUser(user);
         setIsLoggedIn(true);
         try {
@@ -6802,6 +6896,7 @@ export default function App() {
           setLoadingFirebase(false);
         }
       } else {
+        clearAuthSessionFlag();
         setCurrentUser(null);
         setIsLoggedIn(false);
         isLoadedFromFirebase.current = false;
@@ -10052,16 +10147,25 @@ export default function App() {
       setServer(serv);
       setPirateClass(pCl);
     }
+    setAuthSessionFlag();
     setShowHarborLoading(true);
     setHarborSceneMounted(false);
     setIsLoggedIn(true);
     setAuthResolved(true);
 
     if (authUser) {
-      await registerNewUserSession(authUser.uid);
-      if (!isLoadedFromFirebase.current || activeAuthUidRef.current !== authUser.uid) {
-        await loadAndSubscribeUserDocRef.current?.(authUser, { forceTakeoverSession: true, isExplicitLogin: true });
+      try {
+        await registerNewUserSession(authUser.uid);
+        if (!isLoadedFromFirebase.current || activeAuthUidRef.current !== authUser.uid) {
+          await loadAndSubscribeUserDocRef.current?.(authUser, { forceTakeoverSession: true, isExplicitLogin: true });
+        }
+      } catch (err) {
+        console.error('[Login Session Register Error]:', err);
+      } finally {
+        setLoadingFirebase(false);
       }
+    } else {
+      setLoadingFirebase(false);
     }
   };
 
@@ -10191,6 +10295,7 @@ export default function App() {
       console.error("Error signing out from Firebase Auth:", err);
     }
 
+    clearAuthSessionFlag();
     setIsLoggedIn(false);
     setAuthScreen('login');
     setAuthResolved(true);
@@ -10310,6 +10415,7 @@ export default function App() {
         await auth.signOut().catch(() => {});
       }
 
+      clearAuthSessionFlag();
       setIsLoggedIn(false);
       setAuthScreen('login');
       setAuthResolved(true);
@@ -14532,22 +14638,6 @@ export default function App() {
     );
   }
 
-  if (!authResolved || (loadingFirebase && !isLoggedIn)) {
-    return (
-      <>
-        {renderGlobalToastOverlay()}
-        <HarborLoadingScreen
-          mode="boot"
-          backgroundUrl="/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.webp"
-          assetUrls={harborPreloadAssets}
-          isSceneReady={false}
-          onPreReveal={() => {}}
-          onComplete={() => {}}
-        />
-      </>
-    );
-  }
-
   if (!isLoggedIn) {
     const handleSelectAccount = (name: string, email: string) => {
       let selectedAvatar = '⚓';
@@ -14593,8 +14683,7 @@ export default function App() {
 
   return (
     <>
-      {shouldMountMainScene ? (
-        <div style={{ margin: 0, background: '#080604', overflow: 'hidden', width: '100vw', minWidth: '1024px', height: '100dvh', position: 'relative' }}>
+      <div style={{ margin: 0, background: '#080604', overflow: 'hidden', width: '100vw', minWidth: '1024px', height: '100dvh', position: 'relative' }}>
       <style>{`
         @keyframes shake-viewport-extreme {
           0% { transform: translate(0, 0) scale(1) rotate(0deg); }
@@ -26182,17 +26271,16 @@ export default function App() {
       )}
 
         </div>
-      ) : (
-        renderGlobalToastOverlay()
-      )}
+
+      {renderGlobalToastOverlay()}
 
       {/* Pre-Entry Loading Screen displayed BEFORE entering the main harbor scene (0% -> 100%, then smooth fade-out into main scene) */}
       {isPreEntryLoading && (
         <HarborLoadingScreen
-          mode={loadingFirebase ? 'boot' : 'scene'}
+          mode="scene"
           backgroundUrl="/assets/aistudio/IMG-20261215-WA0029_c4e7bd9d.webp"
           assetUrls={harborPreloadAssets}
-          isSceneReady={!loadingFirebase && (!currentUser || userDocReadyUid === currentUser.uid)}
+          isSceneReady={!loadingFirebase || Boolean(userDocReadyUid)}
           onPreReveal={() => setHarborSceneMounted(true)}
           onComplete={() => {
             setShowHarborLoading(false);
