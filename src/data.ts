@@ -269,23 +269,23 @@ export interface HarborThemeLayout {
 }
 
 const PIRATE_BAY_HARBOR_LAYOUT: HarborThemeLayout = {
-  fishHouse: { left: '5%', top: '21%' },
-  shipTowerOwn: { left: '42%', top: '18.5%' },
-  shipTowerVisited: { left: '42%', top: '18.5%' },
-  woodenSign: { left: '26%', top: '27%' },
+  fishHouse: { left: '5%', top: '35%' },
+  shipTowerOwn: { left: '42%', top: '33%' },
+  shipTowerVisited: { left: '42%', top: '33%' },
+  woodenSign: { left: '26%', top: '40%' },
   docks: {
-    s1: { l: '26%', t: '32%' },
-    s2: { l: '24%', t: '47%' },
-    s3: { l: '23%', t: '62%' },
-    s4: { l: '25%', t: '74%' },
-    s5: { l: '27%', t: '79%' },
+    s1: { l: '26%', t: '44%' },
+    s2: { l: '24%', t: '56%' },
+    s3: { l: '23%', t: '68.5%' },
+    s4: { l: '25%', t: '78.5%' },
+    s5: { l: '27%', t: '82.5%' },
   },
   fishSpots: {
-    s1: { l: '57%', t: '32%' },
-    s2: { l: '56%', t: '47%' },
-    s3: { l: '55%', t: '62%' },
-    s4: { l: '55%', t: '74%' },
-    s5: { l: '54%', t: '79%' },
+    s1: { l: '57%', t: '44%' },
+    s2: { l: '56%', t: '56%' },
+    s3: { l: '55%', t: '68.5%' },
+    s4: { l: '55%', t: '78.5%' },
+    s5: { l: '54%', t: '82.5%' },
   },
 };
 
@@ -396,8 +396,8 @@ const MOONLIT_BAY_HARBOR_LAYOUT: HarborThemeLayout = {
 
 const STATUE_OF_LIBERTY_HARBOR_LAYOUT: HarborThemeLayout = {
   fishHouse: { left: '8%', top: '42%' },
-  shipTowerOwn: { left: '75%', top: '31%' },
-  shipTowerVisited: { left: '75%', top: '28%' },
+  shipTowerOwn: { left: '29%', top: '31%' },
+  shipTowerVisited: { left: '29%', top: '29.5%' },
   woodenSign: { left: '27.8%', top: '46%' },
   docks: {
     s1: { l: '31%', t: '45%' },
