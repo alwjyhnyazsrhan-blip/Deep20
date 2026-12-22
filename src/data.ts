@@ -205,6 +205,26 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     isFree: false,
     rarity: 'ليلية • نادرة',
   },
+  {
+    id: 'statue_of_liberty_day',
+    title: 'تمثال الحرية الثلجي — النهار ☀️',
+    subtitle: 'إطلالة نهارية مشرقة على تمثال الحرية والشاطئ المكسو بالثلوج',
+    image: '/assets/aistudio/IMG-20261222-WA0007_845c704d.webp',
+    priceGold: 0,
+    priceGems: 1000,
+    isFree: false,
+    rarity: 'نهارية • نادرة',
+  },
+  {
+    id: 'statue_of_liberty_night',
+    title: 'تمثال الحرية الثلجي — الليل 🌙',
+    subtitle: 'أجواء ليلية عاصفة ومضاءة بالبرق فوق تمثال الحرية والمياه الجليدية',
+    image: '/assets/aistudio/IMG-20261222-WA0006_8e7b653d.webp',
+    priceGold: 0,
+    priceGems: 1000,
+    isFree: false,
+    rarity: 'ليلية • نادرة',
+  },
 ];
 
 export const VALID_BG_THEMES = [
@@ -217,6 +237,8 @@ export const VALID_BG_THEMES = [
   'green_coast_day',
   'green_coast_night',
   'moonlit_bay',
+  'statue_of_liberty_day',
+  'statue_of_liberty_night',
   'destroyed',
 ];
 
@@ -372,6 +394,27 @@ const MOONLIT_BAY_HARBOR_LAYOUT: HarborThemeLayout = {
   },
 };
 
+const STATUE_OF_LIBERTY_HARBOR_LAYOUT: HarborThemeLayout = {
+  fishHouse: { left: '8%', top: '36%' },
+  shipTowerOwn: { left: '75%', top: '23%' },
+  shipTowerVisited: { left: '75%', top: '19%' },
+  woodenSign: { left: '27.8%', top: '39.5%' },
+  docks: {
+    s1: { l: '31%', t: '35%' },
+    s2: { l: '29%', t: '46.5%' },
+    s3: { l: '30%', t: '58%' },
+    s4: { l: '37%', t: '69.5%' },
+    s5: { l: '45%', t: '79%' },
+  },
+  fishSpots: {
+    s1: { l: '58%', t: '35%' },
+    s2: { l: '58%', t: '46.5%' },
+    s3: { l: '58%', t: '58%' },
+    s4: { l: '60%', t: '69.5%' },
+    s5: { l: '63%', t: '79%' },
+  },
+};
+
 export const getHarborThemeLayout = (
   bgTheme?: string,
   _portDestroyed?: boolean
@@ -390,6 +433,9 @@ export const getHarborThemeLayout = (
   }
   if (bgTheme === 'moonlit_bay') {
     return MOONLIT_BAY_HARBOR_LAYOUT;
+  }
+  if (bgTheme === 'statue_of_liberty_day' || bgTheme === 'statue_of_liberty_night') {
+    return STATUE_OF_LIBERTY_HARBOR_LAYOUT;
   }
   return PIRATE_BAY_HARBOR_LAYOUT;
 };

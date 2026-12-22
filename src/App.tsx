@@ -5481,7 +5481,10 @@ export default function App() {
   const harborPreloadAssets = useMemo(
     () => [
       getHarborBackgroundUrl(bgTheme, false),
-      ...(bgTheme === 'pirate_bay' ? [PIRATE_BAY_NIGHT_BG] : []),
+      ...(() => {
+        const themeObj = HARBOR_BACKGROUNDS.find((item) => item.id === bgTheme);
+        return themeObj?.nightImage ? [themeObj.nightImage] : [];
+      })(),
       getFishHouseImageUrl(fishStorageLevel),
       getHarborImageUrl(shipTowerLevel),
       '/assets/orig_bg.webp',

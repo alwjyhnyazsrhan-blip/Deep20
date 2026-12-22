@@ -167,7 +167,7 @@ export const HarborInfernoOverlay: React.FC<HarborInfernoOverlayProps> = ({
         ? CLASSIC_HOTSPOTS
         : bgTheme === 'pirate_fortress'
         ? PIRATE_FORTRESS_HOTSPOTS
-        : bgTheme === 'london_day' || bgTheme === 'london_night'
+        : bgTheme === 'london_day' || bgTheme === 'london_night' || bgTheme === 'statue_of_liberty_day' || bgTheme === 'statue_of_liberty_night'
         ? LONDON_HOTSPOTS
         : bgTheme === 'green_coast_day' || bgTheme === 'green_coast_night'
         ? GREEN_COAST_HOTSPOTS
