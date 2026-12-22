@@ -8037,7 +8037,6 @@ export default function App() {
     }
 
     const mountTime = Date.now() - 4000;
-    const recentWindowMs = Date.now() - 15 * 60 * 1000;
     const weaponLabelMap: Record<BombingWeaponType, string> = {
       ATOMIC_BOMB: 'قنبلة الموت الأسود',
       AD_BOMB: 'رسالة تفجير',
@@ -8062,7 +8061,6 @@ export default function App() {
         if (type !== 'ATOMIC_BOMB' && type !== 'AD_BOMB') continue;
         const createdIso = ev.createdAt || new Date().toISOString();
         const evMs = new Date(createdIso).getTime();
-        if (Number.isFinite(evMs) && evMs < recentWindowMs) continue;
 
         const defenderMatch =
           resolveRealUsername(ev.payload?.targetName) ||
@@ -24988,7 +24986,6 @@ export default function App() {
             listHarborEventsByTypes(['ATOMIC_BOMB', 'AD_BOMB'], 20)
               .then((rows) => {
                 if (!Array.isArray(rows)) return;
-                const recentWindowMs = Date.now() - 48 * 60 * 60 * 1000;
                 const weaponLabelMap: Record<BombingWeaponType, string> = {
                   ATOMIC_BOMB: 'قنبلة الموت الأسود',
                   AD_BOMB: 'رسالة تفجير',
@@ -25001,8 +24998,6 @@ export default function App() {
                   const type = ev?.type as BombingWeaponType | undefined;
                   if (type !== 'ATOMIC_BOMB' && type !== 'AD_BOMB') continue;
                   const createdIso = ev.createdAt || new Date().toISOString();
-                  const evMs = new Date(createdIso).getTime();
-                  if (Number.isFinite(evMs) && evMs < recentWindowMs) continue;
                   list.push({
                     id: ev.id,
                     attackerId: ev.attackerId || '',

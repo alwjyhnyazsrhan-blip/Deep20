@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, List, X } from 'lucide-react';
 
 export type BombingWeaponType =
@@ -254,6 +254,33 @@ function formatCountdownSeconds(sec: number): string {
   return `00:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
+const MAX_BOMBING_LIST_COUNT = 10;
+const FULL_LIST_HIDE_DELAY_MS = 5000;
+const CLEARED_BOMBING_IDS_STORAGE_KEY = 'kod_cleared_bombing_ids_v1';
+
+function loadClearedBombingIds(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(CLEARED_BOMBING_IDS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((id): id is string => typeof id === 'string').slice(-200));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return new Set();
+}
+
+function saveClearedBombingIds(ids: Set<string>): void {
+  try {
+    const arr = Array.from(ids).slice(-200);
+    window.localStorage.setItem(CLEARED_BOMBING_IDS_STORAGE_KEY, JSON.stringify(arr));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
   events,
   visible,
@@ -265,6 +292,8 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [unreadWhileHidden, setUnreadWhileHidden] = useState<boolean>(false);
+  const [clearedEventIds, setClearedEventIds] = useState<Set<string>>(() => loadClearedBombingIds());
+  const [fullSinceMs, setFullSinceMs] = useState<number | null>(null);
 
   // Update relative timestamps and countdown every second only while visible
   useEffect(() => {
@@ -292,19 +321,57 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
 
   const latestEvent = filteredEvents[0] || null;
 
-  // Active list events: notifications disappear from the list after 10 seconds
+  // Keep events that haven't been cleared in a previous full 10-explosion batch
+  const activeEvents = useMemo(
+    () => filteredEvents.filter((ev) => !clearedEventIds.has(ev.id)),
+    [filteredEvents, clearedEventIds]
+  );
+  const activeEventsRef = useRef<GlobalBombingEvent[]>(activeEvents);
+  activeEventsRef.current = activeEvents;
+
   const listEvents = useMemo(() => {
-    return filteredEvents.filter((ev) => {
-      const evMs = new Date(ev.createdAt).getTime();
-      const refMs = Math.max(
-        evMs || 0,
-        ev.id === latestEvent?.id && latestPulseAt ? latestPulseAt : 0
-      );
-      if (!Number.isFinite(refMs) || refMs <= 0) return false;
-      const elapsedSec = (nowMs - refMs) / 1000;
-      return elapsedSec >= 0 && elapsedSec <= 10;
-    });
-  }, [filteredEvents, latestEvent?.id, latestPulseAt, nowMs]);
+    return activeEvents.slice(0, MAX_BOMBING_LIST_COUNT);
+  }, [activeEvents]);
+
+  const isListFull = activeEvents.length >= MAX_BOMBING_LIST_COUNT;
+
+  // Start the 5-second clear countdown once the list fills up with 10 explosions
+  useEffect(() => {
+    if (!visible && !isModalOpen) return;
+    if (isListFull) {
+      setFullSinceMs((prev) => (prev === null ? Date.now() : prev));
+    } else {
+      setFullSinceMs(null);
+    }
+  }, [isListFull, visible, isModalOpen]);
+
+  // Clear all active batch items 5 seconds after reaching 10 explosions
+  useEffect(() => {
+    if (!isListFull || fullSinceMs === null || (!visible && !isModalOpen)) return;
+    const remainingMs = Math.max(0, fullSinceMs + FULL_LIST_HIDE_DELAY_MS - Date.now());
+    const timer = window.setTimeout(() => {
+      const idsToClear = activeEventsRef.current.map((ev) => ev.id);
+      if (idsToClear.length === 0) {
+        setFullSinceMs(null);
+        return;
+      }
+      setClearedEventIds((prev) => {
+        const next = new Set(prev);
+        idsToClear.forEach((id) => next.add(id));
+        saveClearedBombingIds(next);
+        return next;
+      });
+      setFullSinceMs(null);
+    }, remainingMs);
+    return () => window.clearTimeout(timer);
+  }, [isListFull, fullSinceMs, visible, isModalOpen]);
+
+  const fullHideRemainingSec = useMemo(() => {
+    if (!isListFull || fullSinceMs === null) return 0;
+    const remMs = fullSinceMs + FULL_LIST_HIDE_DELAY_MS - nowMs;
+    if (remMs <= 0) return 0;
+    return Math.ceil(remMs / 1000);
+  }, [isListFull, fullSinceMs, nowMs]);
 
   // Sync clock immediately when a new bombing pulse/event arrives
   useEffect(() => {
@@ -1005,6 +1072,26 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
                 overflow: 'hidden',
               }}
             >
+              {listEvents.length > 0 && (
+                <div
+                  style={{
+                    padding: '6px 14px',
+                    background: isListFull
+                      ? 'linear-gradient(90deg, #991b1b 0%, #b91c1c 50%, #991b1b 100%)'
+                      : 'linear-gradient(90deg, #78350f 0%, #92400e 50%, #78350f 100%)',
+                    borderBottom: '2px solid #eab308',
+                    color: isListFull ? '#fef08a' : '#fde68a',
+                    fontSize: '18px',
+                    fontWeight: '900',
+                    textAlign: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {isListFull && fullHideRemainingSec > 0
+                    ? `اكتملت القائمة (${listEvents.length}/${MAX_BOMBING_LIST_COUNT}) — ستختفي بعد ${fullHideRemainingSec} ث`
+                    : `التفجيرات المسجلة: ${listEvents.length} / ${MAX_BOMBING_LIST_COUNT}`}
+                </div>
+              )}
               <div
                 className="bomb-modal-scroll"
                 style={{
@@ -1148,7 +1235,7 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
                               textAlign: 'center',
                             }}
                           >
-                            {remainingSec > 0 ? `الآن (${remainingSec} ث)` : 'الآن'}
+                            {remainingSec > 0 ? `الآن (${remainingSec} ث)` : formatRelativeArabicTime(ev.createdAt, nowMs)}
                           </span>
                           <YellowClockIcon size={30} />
                         </div>
