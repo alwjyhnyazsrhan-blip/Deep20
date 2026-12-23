@@ -171,6 +171,7 @@ function arePlayerListsEquivalent(prev: any[], next: any[]): boolean {
       a.fishStorageLevel !== b.fishStorageLevel ||
       a.portDestroyed !== b.portDestroyed ||
       a.blackDeathHits !== b.blackDeathHits ||
+      a.bgTheme !== b.bgTheme ||
       (a.ships?.length || 0) !== (b.ships?.length || 0)
     ) {
       return false;
@@ -4671,6 +4672,12 @@ export default function App() {
             tribeId: d.tribeId || freshPlayer.tribeId || '',
             tribeName: d.tribeName || freshPlayer.tribeName || '',
             harborSign: d.harborSign || freshPlayer.harborSign || null,
+            bgTheme:
+              d.bgTheme && VALID_BG_THEMES.includes(d.bgTheme)
+                ? d.bgTheme
+                : (freshPlayer.bgTheme && VALID_BG_THEMES.includes(freshPlayer.bgTheme)
+                    ? freshPlayer.bgTheme
+                    : DEFAULT_BG_THEME),
             updatedAt: d.updatedAt || new Date().toISOString()
           };
           setInspectedPlayer((cur: any) => (cur && (cur.id === targetDocId || cur.userId === targetDocId) ? { ...cur, ...merged } : cur));
@@ -5158,6 +5165,7 @@ export default function App() {
     if (!inspectedPlayer) return;
     const visitedShips = Array.isArray(inspectedPlayer.ships) ? inspectedPlayer.ships : [];
     const visitedUrls = [
+      getHarborBackgroundUrl(inspectedPlayer.bgTheme, isNightTime),
       getHarborImageUrl(inspectedPlayer.shipTowerLevel || 1),
       getFishHouseImageUrl(inspectedPlayer.fishStorageLevel || 1),
       ...visitedShips
@@ -5165,7 +5173,7 @@ export default function App() {
         .map((s: any) => getShipImageUrl(typeof s.level === 'number' && s.level > 0 ? s.level : 1)),
     ];
     preloadImageBatch(visitedUrls, 4, 'high');
-  }, [inspectedPlayer]);
+  }, [inspectedPlayer, isNightTime]);
 
   // Sub-modals for settings interactions
   const [activeSettingsModal, setActiveSettingsModal] = useState<'email' | 'password' | 'ticket' | 'icons' | 'delete' | null>(null);
@@ -7895,6 +7903,10 @@ export default function App() {
             blackDeathHits: typeof data.blackDeathHits === 'number' ? Math.max(0, Math.floor(data.blackDeathHits)) : 0,
             activeAd: data.activeAd || null,
             harborSign: data.harborSign || null,
+            bgTheme:
+              data.bgTheme && VALID_BG_THEMES.includes(data.bgTheme)
+                ? data.bgTheme
+                : DEFAULT_BG_THEME,
             crewServices: data.crewServices || {},
             crewExpirations: data.crewExpirations || {},
             pirateClass: data.pirateClass || 'صياد البحار',
@@ -7941,7 +7953,8 @@ export default function App() {
             p.gems === gems &&
             p.fishStorageLevel === fishStorageLevel &&
             p.shipTowerLevel === shipTowerLevel &&
-            p.ships === ships
+            p.ships === ships &&
+            p.bgTheme === bgTheme
           ) {
             return p;
           }
@@ -7953,13 +7966,14 @@ export default function App() {
             ships,
             fishStorageLevel,
             shipTowerLevel,
+            bgTheme,
           };
         }
         return p;
       });
       return changed ? next : prev;
     });
-  }, [currentUser?.uid, gold, gems, ships, fishStorageLevel, shipTowerLevel]);
+  }, [currentUser?.uid, gold, gems, ships, fishStorageLevel, shipTowerLevel, bgTheme]);
 
   // --- Live Supabase Global Notifications Listener ---
   useEffect(() => {
@@ -10002,6 +10016,7 @@ export default function App() {
       bd: currentInspected.blackDeathHits || 0,
       ad: currentInspected.activeAd,
       hs: currentInspected.harborSign,
+      bt: currentInspected.bgTheme || DEFAULT_BG_THEME,
     });
     const updatedSig = JSON.stringify({
       g: updated.gold,
@@ -10013,6 +10028,7 @@ export default function App() {
       bd: updated.blackDeathHits || 0,
       ad: updated.activeAd,
       hs: updated.harborSign,
+      bt: updated.bgTheme || DEFAULT_BG_THEME,
     });
     if (currentSig !== updatedSig) {
       setInspectedPlayer(updated);
@@ -10067,6 +10083,12 @@ export default function App() {
         tribeId: d.tribeId ?? base.tribeId ?? '',
         tribeName: d.tribeName ?? base.tribeName ?? '',
         harborSign: d.harborSign !== undefined ? d.harborSign : (base.harborSign || null),
+        bgTheme:
+          d.bgTheme && VALID_BG_THEMES.includes(d.bgTheme)
+            ? d.bgTheme
+            : (base.bgTheme && VALID_BG_THEMES.includes(base.bgTheme)
+                ? base.bgTheme
+                : DEFAULT_BG_THEME),
         updatedAt: d.updatedAt || new Date().toISOString(),
       };
 
@@ -10087,8 +10109,8 @@ export default function App() {
       setInspectedPlayer((prev: any) => {
         if (!prev || getTargetDefenderId(prev) !== inspectedTargetId) return prev;
         if (
-          JSON.stringify({ s: prev.ships, pd: prev.portDestroyed, bd: prev.blackDeathHits || 0, g: prev.gold, gm: prev.gems, ftl: prev.fishStorageLevel, stl: prev.shipTowerLevel, ad: prev.activeAd, hs: prev.harborSign }) ===
-          JSON.stringify({ s: merged.ships, pd: merged.portDestroyed, bd: merged.blackDeathHits || 0, g: merged.gold, gm: merged.gems, ftl: merged.fishStorageLevel, stl: merged.shipTowerLevel, ad: merged.activeAd, hs: merged.harborSign })
+          JSON.stringify({ s: prev.ships, pd: prev.portDestroyed, bd: prev.blackDeathHits || 0, g: prev.gold, gm: prev.gems, ftl: prev.fishStorageLevel, stl: prev.shipTowerLevel, ad: prev.activeAd, hs: prev.harborSign, bt: prev.bgTheme || DEFAULT_BG_THEME }) ===
+          JSON.stringify({ s: merged.ships, pd: merged.portDestroyed, bd: merged.blackDeathHits || 0, g: merged.gold, gm: merged.gems, ftl: merged.fishStorageLevel, stl: merged.shipTowerLevel, ad: merged.activeAd, hs: merged.harborSign, bt: merged.bgTheme || DEFAULT_BG_THEME })
         ) {
           return prev;
         }
@@ -16913,6 +16935,7 @@ export default function App() {
             const isAlreadyOwned = isHarborBackgroundOwned(bg, ownedBackgrounds);
 
             if (isAlreadyOwned) {
+              const prevBgTheme = bgTheme;
               setBgTheme(bg.id);
               bgThemeRef.current = bg.id;
               if (lastDbData.current) {
@@ -16928,6 +16951,9 @@ export default function App() {
                     { mustExist: true }
                   )
                 ).catch((err) => {
+                  if (lastDbData.current && lastDbData.current.bgTheme === bg.id) {
+                    lastDbData.current = { ...lastDbData.current, bgTheme: prevBgTheme };
+                  }
                   console.warn('[Supabase BgTheme Save Warning]:', err);
                 });
               }
@@ -17014,6 +17040,14 @@ export default function App() {
                 setOwnedBackgrounds(nextOwned);
                 setBgTheme(bg.id);
                 bgThemeRef.current = bg.id;
+                if (lastDbData.current) {
+                  lastDbData.current = {
+                    ...lastDbData.current,
+                    gold: Math.max(0, prevGold - priceGold),
+                    bgTheme: bg.id,
+                    settings: nextSettings,
+                  };
+                }
                 showToast(`🎉 تم شراء وتجهيز خلفية [${bg.title}] بنجاح!`, 'success');
               },
               onRollback: (res) => {
@@ -17021,6 +17055,14 @@ export default function App() {
                 setOwnedBackgrounds(prevOwned);
                 setBgTheme(prevBgTheme);
                 bgThemeRef.current = prevBgTheme;
+                if (lastDbData.current) {
+                  lastDbData.current = {
+                    ...lastDbData.current,
+                    gold: prevGold,
+                    bgTheme: prevBgTheme,
+                    settings: { ...nextSettings, ownedBackgrounds: prevOwned },
+                  };
+                }
                 showToast(res?.error || `⚠️ تعذر شراء خلفية [${bg.title}].`, 'error');
               },
             });
@@ -21943,6 +21985,7 @@ export default function App() {
                                 return;
                               }
                               if (isOwned) {
+                                const prevBgTheme = bgTheme;
                                 setBgTheme(bg.id);
                                 bgThemeRef.current = bg.id;
                                 if (lastDbData.current) {
@@ -21958,6 +22001,9 @@ export default function App() {
                                       { mustExist: true }
                                     )
                                   ).catch((err) => {
+                                    if (lastDbData.current && lastDbData.current.bgTheme === bg.id) {
+                                      lastDbData.current = { ...lastDbData.current, bgTheme: prevBgTheme };
+                                    }
                                     console.warn('[Supabase BgTheme Save Warning]:', err);
                                   });
                                 }
@@ -21993,6 +22039,14 @@ export default function App() {
                                     setOwnedBackgrounds(nextOwned);
                                     setBgTheme(bg.id);
                                     bgThemeRef.current = bg.id;
+                                    if (lastDbData.current) {
+                                      lastDbData.current = {
+                                        ...lastDbData.current,
+                                        gems: Math.max(0, prevGems - priceGems),
+                                        bgTheme: bg.id,
+                                        settings: nextSettings,
+                                      };
+                                    }
                                     showToast(`🎉 تم شراء وتجهيز خلفية [${bg.title}] مقابل ${priceGems.toLocaleString()} جوهرة!`, 'success');
                                     setSelectedVisitedShip(null);
                                     setActiveInteractionType(null);
@@ -22002,10 +22056,69 @@ export default function App() {
                                     setOwnedBackgrounds(prevOwned);
                                     setBgTheme(prevBgTheme);
                                     bgThemeRef.current = prevBgTheme;
+                                    if (lastDbData.current) {
+                                      lastDbData.current = {
+                                        ...lastDbData.current,
+                                        gems: prevGems,
+                                        bgTheme: prevBgTheme,
+                                        settings: { ...nextSettings, ownedBackgrounds: prevOwned },
+                                      };
+                                    }
                                     showToast(res?.error || `⚠️ تعذر شراء خلفية [${bg.title}].`, 'error');
                                   },
                                 });
+                                return;
                               }
+                              if (gold < priceGold) {
+                                showToast(`⚠️ الذهب غير كافٍ! تحتاج إلى ${priceGold.toLocaleString()} 🪙 ذهب.`, 'error');
+                                return;
+                              }
+                              const prevBgTheme = bgTheme;
+                              const prevOwned = ownedBackgrounds;
+                              const prevGold = gold;
+                              const nextOwned = Array.from(new Set([...ownedBackgrounds, bg.id]));
+                              const nextSettings = {
+                                ...buildCurrentUserPayload().settings,
+                                ownedBackgrounds: nextOwned,
+                              };
+                              dispatchOptimisticFinancialTransaction({
+                                goldDelta: -priceGold,
+                                bgTheme: bg.id,
+                                settings: nextSettings,
+                                reason: `شراء وتجهيز خلفية ${bg.title}`,
+                                onOptimisticApply: () => {
+                                  setGold((prev) => Math.max(0, prev - priceGold));
+                                  setOwnedBackgrounds(nextOwned);
+                                  setBgTheme(bg.id);
+                                  bgThemeRef.current = bg.id;
+                                  if (lastDbData.current) {
+                                    lastDbData.current = {
+                                      ...lastDbData.current,
+                                      gold: Math.max(0, prevGold - priceGold),
+                                      bgTheme: bg.id,
+                                      settings: nextSettings,
+                                    };
+                                  }
+                                  showToast(`🎉 تم شراء وتجهيز خلفية [${bg.title}] بنجاح!`, 'success');
+                                  setSelectedVisitedShip(null);
+                                  setActiveInteractionType(null);
+                                },
+                                onRollback: (res) => {
+                                  setGold(prevGold);
+                                  setOwnedBackgrounds(prevOwned);
+                                  setBgTheme(prevBgTheme);
+                                  bgThemeRef.current = prevBgTheme;
+                                  if (lastDbData.current) {
+                                    lastDbData.current = {
+                                      ...lastDbData.current,
+                                      gold: prevGold,
+                                      bgTheme: prevBgTheme,
+                                      settings: { ...nextSettings, ownedBackgrounds: prevOwned },
+                                    };
+                                  }
+                                  showToast(res?.error || `⚠️ تعذر شراء خلفية [${bg.title}].`, 'error');
+                                },
+                              });
                             }}
                             style={{
                               width: '100%',
@@ -24905,6 +25018,12 @@ export default function App() {
                       ...freshVisited,
                       id: prev.id || visitedUid,
                       userId: prev.userId || visitedUid,
+                      bgTheme:
+                        freshVisited.bgTheme && VALID_BG_THEMES.includes(freshVisited.bgTheme)
+                          ? freshVisited.bgTheme
+                          : (prev.bgTheme && VALID_BG_THEMES.includes(prev.bgTheme)
+                              ? prev.bgTheme
+                              : DEFAULT_BG_THEME),
                     };
                   });
                 })
