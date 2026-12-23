@@ -2229,41 +2229,36 @@ export default function App() {
   };
 
   /**
-   * التحقق من شروط الهجوم والسرقة:
-   * 1. السماح بعمليات الهجوم والسرقة (التفجير) فقط إذا كانت سفن اللاعب بمستوى 6 وما فوق.
-   * 2. التحقق برمجياً من أن مستوى السفينة/السفن يبلغ 6 أو أعلى قبل تنفيذ أي هجوم أو سرقة.
-   * 3. إذا حاول اللاعب الهجوم وسفنه أقل من مستوى 6، يتم إظهار رسالة تنبيه تمنعه من ذلك.
+   * التحقق من شروط الهجوم:
+   * 1. يجب أن يمتلك اللاعب 3 سفن نشطة في أسطوله.
+   * 2. يجب أن تكون جميع سفن الأسطول الثلاث بمستوى 6 وما فوق.
+   * 3. إذا كانت أي سفينة أقل من مستوى 6، يُمنع اللاعب من مهاجمة موانئ اللاعبين الآخرين.
    */
   const validateAttackOrSteal = (specificShipId?: string): { allowed: boolean; message: string } => {
-    const activeShips = ships.filter(s => s.exists);
-    if (activeShips.length === 0) {
+    const activeShips = (shipsRef.current || ships).filter(s => s && s.exists !== false);
+    if (activeShips.length < 3) {
       return {
         allowed: false,
-        message: 'يجب أن تمتلك سفينة نشطة واحدة على الأقل لتتمكن من الهجوم أو السرقة!'
+        message: '⚠️ لا يمكنك الهجوم على موانئ اللاعبين إلا إذا كانت لديك 3 سفن نشطة وجميعها من مستوى 6 وما فوق!'
       };
     }
 
-    // إذا تم تحديد سفينة معينة لتنفيذ الهجوم/السرقة (مثل اختيار سفينة في شاشة السرقة)
     if (specificShipId) {
       const chosenShip = activeShips.find(s => s.id === specificShipId);
-      if (chosenShip) {
-        const lvl = getShipEffectiveLevel(chosenShip);
-        if (lvl < 6) {
-          return {
-            allowed: false,
-            message: 'يجب أن تكون سفنك بمستوى 6 وما فوق لتتمكن من الهجوم أو السرقة'
-          };
-        }
-        return { allowed: true, message: '' };
+      if (chosenShip && getShipEffectiveLevel(chosenShip) < 6) {
+        return {
+          allowed: false,
+          message: '⚠️ لا يمكنك الهجوم على موانئ اللاعبين إلا إذا كانت سفنك الثلاث جميعها من مستوى 6 وما فوق!'
+        };
       }
     }
 
-    // التحقق من أن مستوى سفن اللاعب يبلغ 6 وما فوق
-    const maxLevel = Math.max(...activeShips.map(s => getShipEffectiveLevel(s)), 0);
-    if (maxLevel < 6) {
+    // التحقق من أن جميع سفن اللاعب الثلاث بمستوى 6 وما فوق
+    const allLevelSixOrHigher = activeShips.every(s => getShipEffectiveLevel(s) >= 6);
+    if (!allLevelSixOrHigher) {
       return {
         allowed: false,
-        message: 'يجب أن تكون سفنك بمستوى 6 وما فوق لتتمكن من الهجوم أو السرقة'
+        message: '⚠️ لا يمكنك الهجوم على موانئ اللاعبين إلا إذا كانت سفنك الثلاث جميعها من مستوى 6 وما فوق!'
       };
     }
 
@@ -4032,6 +4027,12 @@ export default function App() {
 
   const handleDisableDefense = async (type: 'rocket' | 'nuke' | 'ad') => {
     if (!inspectedPlayer) return;
+
+    const validation = validateAttackOrSteal();
+    if (!validation.allowed) {
+      showToast(validation.message, 'error');
+      return;
+    }
 
     const targetSnapshot = inspectedPlayer;
     const targetDocId = getTargetDefenderId(targetSnapshot);
@@ -21402,14 +21403,14 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          const fishingValidation = validateAllThreeShipsFishing(shipsRef.current);
-                          if (!fishingValidation.allowed) {
-                            showToast(fishingValidation.message, 'error');
-                            return;
-                          }
                           const validation = validateAttackOrSteal();
                           if (!validation.allowed) {
                             showToast(validation.message, 'error');
+                            return;
+                          }
+                          const fishingValidation = validateAllThreeShipsFishing(shipsRef.current);
+                          if (!fishingValidation.allowed) {
+                            showToast(fishingValidation.message, 'error');
                             return;
                           }
                           setShowWeaponSelector(true);
