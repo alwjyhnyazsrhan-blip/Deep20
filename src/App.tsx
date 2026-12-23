@@ -25537,36 +25537,41 @@ export default function App() {
           left: 0,
           width: '100%',
           height: '100%',
-          backgroundColor: 'rgba(0, 0, 0, 0.85)',
+          backgroundColor: 'rgba(0, 0, 0, 0.88)',
+          backdropFilter: 'blur(4px)',
           zIndex: 99999,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          padding: '20px',
           fontFamily: 'Cairo, sans-serif'
         }} dir="rtl">
           <div style={{
-            background: '#1c120c',
-            border: '3px solid #facc15',
-            borderRadius: '24px',
-            padding: '28px 20px',
-            maxWidth: '560px',
-            width: '95%',
-            boxShadow: '0 25px 60px rgba(0,0,0,0.9), 0 0 40px rgba(234, 179, 8, 0.2)',
+            background: 'linear-gradient(180deg, #24160e 0%, #120a05 100%)',
+            border: '4px solid #facc15',
+            borderRadius: '30px',
+            padding: '42px 34px',
+            maxWidth: '900px',
+            width: '94%',
+            maxHeight: '90dvh',
+            overflowY: 'auto',
+            boxShadow: '0 28px 70px rgba(0,0,0,0.95), 0 0 48px rgba(234, 179, 8, 0.28)',
             textAlign: 'center',
-            color: '#e2e8f0'
+            color: '#f8fafc'
           }}>
-            <h3 style={{ color: '#facc15', margin: '0 0 12px 0', fontSize: '24px', fontWeight: '900' }}>
+            <h3 style={{ color: '#facc15', margin: '0 0 16px 0', fontSize: '38px', fontWeight: '900', textShadow: '0 3px 10px rgba(0,0,0,0.85)', lineHeight: '1.35' }}>
               ⚓ ترقية أسطول السفن (أقصى حد: 3 سفن)
             </h3>
-            <p style={{ fontSize: '15px', color: '#cbd5e1', marginBottom: '22px', lineHeight: '1.7' }}>
-              لقد اخترت شراء/ترقية سفينة إلى <strong style={{ color: '#fde047', fontSize: '16px' }}>{upgradeTargetSpec.name} (ليفل {upgradeTargetSpec.level})</strong>.
+            <p style={{ fontSize: '23px', color: '#f1f5f9', margin: '0 0 30px 0', lineHeight: '1.75', fontWeight: 700 }}>
+              لقد اخترت شراء/ترقية سفينة إلى <strong style={{ color: '#fde047', fontSize: '25px', fontWeight: 900 }}>{upgradeTargetSpec.name} (ليفل {upgradeTargetSpec.level})</strong>.
               <br />
               الرجاء تحديد إحدى سفنك الثلاث لتنزيل أو ترقية سفينتك فيها:
             </p>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '24px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '32px' }}>
               {ships.slice(0, 3).map((ship) => {
                 const isAlreadyThisLevel = ship.exists && ship.level === upgradeTargetSpec.level;
+                const shipLvl = typeof ship.level === 'number' ? ship.level : 1;
                 return (
                   <button
                     key={ship.id}
@@ -25578,49 +25583,76 @@ export default function App() {
                       confirmUpgradeShip(ship.id, upgradeTargetSpec);
                     }}
                     style={{
-                      background: isAlreadyThisLevel 
-                        ? 'rgba(30, 41, 59, 0.7)'
-                        : ship.exists 
-                          ? 'linear-gradient(to bottom, #2d1808, #180d05)'
-                          : 'linear-gradient(to bottom, #1e1b4b, #0f172a)',
-                      border: isAlreadyThisLevel 
-                        ? '2px solid #475569'
-                        : ship.exists ? '2px solid #eab308' : '2px dashed #38bdf8',
-                      borderRadius: '16px',
-                      padding: '16px 14px',
+                      background: isAlreadyThisLevel
+                        ? 'linear-gradient(180deg, rgba(51, 65, 85, 0.88) 0%, rgba(30, 41, 59, 0.92) 100%)'
+                        : ship.exists
+                          ? 'linear-gradient(180deg, #3b200b 0%, #1c0f06 100%)'
+                          : 'linear-gradient(180deg, #1e295e 0%, #0f172a 100%)',
+                      border: isAlreadyThisLevel
+                        ? '3px solid #64748b'
+                        : ship.exists ? '3px solid #eab308' : '3px dashed #38bdf8',
+                      borderRadius: '20px',
+                      padding: '22px 24px',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      gap: '20px',
                       cursor: isAlreadyThisLevel ? 'not-allowed' : 'pointer',
-                      opacity: isAlreadyThisLevel ? 0.75 : 1,
+                      opacity: 1,
                       transition: 'all 0.2s',
                       textAlign: 'right',
                       width: '100%',
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.4)'
+                      boxShadow: isAlreadyThisLevel ? '0 4px 14px rgba(0,0,0,0.45)' : '0 8px 22px rgba(0,0,0,0.55)'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <span style={{ fontSize: '32px' }}>{ship.exists ? (ship.imgEmoji || '⛵') : '➕'}</span>
-                      <div>
-                        <div style={{ color: isAlreadyThisLevel ? '#94a3b8' : ship.exists ? '#fff' : '#38bdf8', fontWeight: '900', fontSize: '16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flex: 1, minWidth: 0 }}>
+                      <div style={{
+                        width: '108px',
+                        height: '78px',
+                        flexShrink: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: '14px',
+                        background: 'rgba(0,0,0,0.3)',
+                        border: isAlreadyThisLevel ? '1.5px solid rgba(148,163,184,0.35)' : '1.5px solid rgba(250,204,21,0.3)',
+                        overflow: 'hidden'
+                      }}>
+                        {ship.exists ? (
+                          <ShipImage level={shipLvl} width={104} plain={true} customImage={ship.customImage} />
+                        ) : (
+                          <span style={{ fontSize: '46px', lineHeight: 1 }}>➕</span>
+                        )}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ color: isAlreadyThisLevel ? '#e2e8f0' : ship.exists ? '#ffffff' : '#7dd3fc', fontWeight: '900', fontSize: '25px', lineHeight: '1.35' }}>
                           {ship.exists ? ship.name : 'مكان فارغ (رصيف متاح)'}
-                          {isAlreadyThisLevel && <span style={{ color: '#f59e0b', fontSize: '12px', marginRight: '6px' }}>(بهذا المستوى بالفعل ✔)</span>}
+                          {isAlreadyThisLevel && <span style={{ color: '#fbbf24', fontSize: '18px', fontWeight: 800, marginRight: '8px' }}>(بهذا المستوى بالفعل ✔)</span>}
                         </div>
-                        <div style={{ color: isAlreadyThisLevel ? '#eab308' : '#94a3b8', fontSize: '13px', fontWeight: 'bold', marginTop: '2px' }}>
-                          {isAlreadyThisLevel 
+                        <div style={{ color: isAlreadyThisLevel ? '#fde047' : '#cbd5e1', fontSize: '19px', fontWeight: '700', marginTop: '6px', lineHeight: '1.5' }}>
+                          {isAlreadyThisLevel
                             ? `هذه السفينة في المستوى ${ship.level} بالفعل - اختر سفينة أخرى لامتلاك أكثر من سفينة بنفس المستوى`
                             : ship.exists ? `المستوى الحالي: ${ship.level} ➔ سيصبح: ${upgradeTargetSpec.level}` : 'انقر لشراء وتنزيل السفينة هنا'}
                         </div>
                       </div>
                     </div>
                     <div style={{
-                      background: isAlreadyThisLevel ? '#334155' : ship.exists ? '#16a34a' : '#0284c7',
-                      color: isAlreadyThisLevel ? '#94a3b8' : '#fff',
-                      borderRadius: '10px',
-                      padding: '8px 16px',
-                      fontSize: '14px',
+                      background: isAlreadyThisLevel
+                        ? '#475569'
+                        : ship.exists
+                          ? 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)'
+                          : 'linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%)',
+                      border: isAlreadyThisLevel
+                        ? '2px solid #94a3b8'
+                        : ship.exists ? '2px solid #86efac' : '2px solid #7dd3fc',
+                      color: isAlreadyThisLevel ? '#f8fafc' : '#ffffff',
+                      borderRadius: '14px',
+                      padding: '15px 24px',
+                      fontSize: '20px',
                       fontWeight: '900',
-                      boxShadow: isAlreadyThisLevel ? 'none' : ship.exists ? '0 3px 6px rgba(22, 163, 74, 0.4)' : '0 3px 6px rgba(2, 132, 199, 0.4)'
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      boxShadow: isAlreadyThisLevel ? 'none' : ship.exists ? '0 6px 16px rgba(22, 163, 74, 0.45)' : '0 6px 16px rgba(2, 132, 199, 0.45)'
                     }}>
                       {isAlreadyThisLevel ? 'مملوك بالفعل ✔' : ship.exists ? 'ترقية هذه السفينة ⚡' : 'شراء وتنزيل هنا ➕'}
                     </div>
@@ -25632,16 +25664,16 @@ export default function App() {
             <button
               onClick={() => setUpgradeTargetSpec(null)}
               style={{
-                background: '#334155',
-                color: '#fff',
-                border: '1px solid #475569',
-                borderRadius: '12px',
-                padding: '12px 32px',
-                fontSize: '16px',
+                background: 'linear-gradient(180deg, #475569 0%, #334155 100%)',
+                color: '#ffffff',
+                border: '2px solid #94a3b8',
+                borderRadius: '16px',
+                padding: '16px 52px',
+                fontSize: '23px',
                 fontWeight: '900',
                 cursor: 'pointer',
                 transition: 'all 0.2s',
-                boxShadow: '0 4px 10px rgba(0,0,0,0.3)'
+                boxShadow: '0 6px 18px rgba(0,0,0,0.45)'
               }}
             >
               إلغاء العملية
@@ -25682,87 +25714,90 @@ export default function App() {
               position: 'fixed',
               inset: 0,
               zIndex: 100020,
-              background: 'rgba(0, 0, 0, 0.8)',
+              background: 'rgba(0, 0, 0, 0.86)',
+              backdropFilter: 'blur(4px)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: '16px',
+              padding: '20px',
               fontFamily: 'Cairo, sans-serif',
             }}
           >
             <div
               onClick={(e) => e.stopPropagation()}
               style={{
-                width: 'min(520px, 94vw)',
-                borderRadius: '24px',
-                background: 'linear-gradient(180deg, #1c1008 0%, #0d0704 100%)',
-                border: '3px solid #f59e0b',
-                boxShadow: '0 24px 60px rgba(0,0,0,0.95), 0 0 32px rgba(245, 158, 11, 0.35)',
-                padding: '26px 24px',
+                width: 'min(880px, 94vw)',
+                maxHeight: '90dvh',
+                overflowY: 'auto',
+                borderRadius: '30px',
+                background: 'linear-gradient(180deg, #241409 0%, #0e0703 100%)',
+                border: '4px solid #f59e0b',
+                boxShadow: '0 28px 72px rgba(0,0,0,0.96), 0 0 44px rgba(245, 158, 11, 0.38)',
+                padding: '42px 36px',
                 color: '#ffffff',
                 textAlign: 'center',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '18px',
+                gap: '26px',
               }}
             >
-              <div style={{ fontSize: '26px', fontWeight: 900, color: '#facc15' }}>
+              <div style={{ fontSize: '40px', fontWeight: 900, color: '#facc15', textShadow: '0 3px 10px rgba(0,0,0,0.85)', lineHeight: 1.3 }}>
                 🏴‍☠️ عملية السرقة قيد التنفيذ
               </div>
 
               <div
                 style={{
-                  background: 'rgba(0,0,0,0.48)',
-                  border: '1.5px solid rgba(250, 204, 21, 0.35)',
-                  borderRadius: '18px',
-                  padding: '16px',
+                  background: 'rgba(0,0,0,0.58)',
+                  border: '2.5px solid rgba(250, 204, 21, 0.5)',
+                  borderRadius: '22px',
+                  padding: '28px 26px',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '16px',
+                  gap: '26px',
                   textAlign: 'right',
                 }}
               >
-                <div style={{ flexShrink: 0 }}>
-                  <ShipImage level={controlLvl} width={110} plain={true} customImage={controlShip.customImage} />
+                <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <ShipImage level={controlLvl} width={190} plain={true} customImage={controlShip.customImage} />
                 </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: '22px', fontWeight: 900, color: '#fde047' }}>
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ fontSize: '34px', fontWeight: 900, color: '#fde047', lineHeight: 1.3 }}>
                     {controlShip.name}
                   </div>
-                  <div style={{ fontSize: '16px', color: '#cbd5e1', fontWeight: 700, marginTop: '4px' }}>
-                    الهدف: <span style={{ color: '#fbbf24' }}>@{controlShip.stealTargetName || 'قبطان'}</span>
+                  <div style={{ fontSize: '24px', color: '#f1f5f9', fontWeight: 800, lineHeight: 1.45 }}>
+                    الهدف: <span style={{ color: '#fbbf24', fontWeight: 900 }}>@{controlShip.stealTargetName || 'قبطان'}</span>
                   </div>
-                  <div style={{ fontSize: '16px', color: '#38bdf8', fontWeight: 900, marginTop: '4px' }}>
+                  <div style={{ fontSize: '26px', color: '#38bdf8', fontWeight: 900, lineHeight: 1.45 }}>
                     ⏱️ الوقت المتبقي: {formatFishingCountdown(controlRemMs)}
                   </div>
-                  <div style={{ fontSize: '16px', color: '#4ade80', fontWeight: 900, marginTop: '2px' }}>
+                  <div style={{ fontSize: '24px', color: '#4ade80', fontWeight: 900, lineHeight: 1.5 }}>
                     🐟 السمك المضاف لبيت السمك حتى الآن: +{computeStealEarnedSoFar(controlShip, timerNow).earnedSoFar.toLocaleString()} / {(controlShip.stealRewardAmount || 500).toLocaleString()}
                   </div>
-                  <div style={{ fontSize: '14px', color: '#fde68a', fontWeight: 700, marginTop: '2px' }}>
+                  <div style={{ fontSize: '22px', color: '#fde68a', fontWeight: 800, lineHeight: 1.45 }}>
                     النوع المسروق: {resolveShipStealFishMeta(controlShip).fishName}
                   </div>
                 </div>
               </div>
 
-              <div style={{ fontSize: '20px', fontWeight: 800, color: '#fef3c7' }}>
+              <div style={{ fontSize: '28px', fontWeight: 900, color: '#fef3c7', lineHeight: 1.4 }}>
                 هل تريد إيقاف السرقة الآن أم الاستمرار؟
               </div>
 
-              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '18px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => stopActiveStealMission(controlShip.id)}
                   style={{
-                    flex: '1 1 200px',
+                    flex: '1 1 260px',
                     background: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
-                    border: '2px solid #fca5a5',
+                    border: '3px solid #fca5a5',
                     color: '#ffffff',
-                    borderRadius: '16px',
-                    padding: '15px 18px',
-                    fontSize: '20px',
+                    borderRadius: '18px',
+                    padding: '22px 26px',
+                    fontSize: '27px',
                     fontWeight: 900,
                     cursor: 'pointer',
-                    boxShadow: '0 6px 18px rgba(239, 68, 68, 0.45)',
+                    boxShadow: '0 8px 22px rgba(239, 68, 68, 0.5)',
                   }}
                 >
                   🛑 إيقاف السرقة
@@ -25771,16 +25806,16 @@ export default function App() {
                   type="button"
                   onClick={() => setStealControlShipId(null)}
                   style={{
-                    flex: '1 1 200px',
+                    flex: '1 1 260px',
                     background: 'linear-gradient(180deg, #10b981 0%, #047857 100%)',
-                    border: '2px solid #6ee7b7',
+                    border: '3px solid #6ee7b7',
                     color: '#ffffff',
-                    borderRadius: '16px',
-                    padding: '15px 18px',
-                    fontSize: '20px',
+                    borderRadius: '18px',
+                    padding: '22px 26px',
+                    fontSize: '27px',
                     fontWeight: 900,
                     cursor: 'pointer',
-                    boxShadow: '0 6px 18px rgba(16, 185, 129, 0.45)',
+                    boxShadow: '0 8px 22px rgba(16, 185, 129, 0.5)',
                   }}
                 >
                   ▶️ الاستمرار
