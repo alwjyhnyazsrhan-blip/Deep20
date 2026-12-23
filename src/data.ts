@@ -189,23 +189,14 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
   },
   {
     id: 'statue_of_liberty_day',
-    title: 'تمثال الحرية الثلجي — النهار ☀️',
-    subtitle: 'إطلالة نهارية مشرقة على تمثال الحرية والشاطئ المكسو بالثلوج',
+    title: 'تمثال الحرية الثلجي 🗽',
+    subtitle: 'تعاقب تلقائي: خلفية النهار (6:00 ص – 6:00 م) وخلفية الليل (6:00 م – 6:00 ص)',
     image: '/assets/aistudio/IMG-20261222-WA0007_845c704d.webp?v=2',
+    nightImage: '/assets/aistudio/IMG-20261222-WA0006_8e7b653d.webp?v=2',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
-    rarity: 'نهارية • نادرة',
-  },
-  {
-    id: 'statue_of_liberty_night',
-    title: 'تمثال الحرية الثلجي — الليل 🌙',
-    subtitle: 'أجواء ليلية عاصفة ومضاءة بالبرق فوق تمثال الحرية والمياه الجليدية',
-    image: '/assets/aistudio/IMG-20261222-WA0006_8e7b653d.webp?v=2',
-    priceGold: 0,
-    priceGems: 1000,
-    isFree: false,
-    rarity: 'ليلية • نادرة',
+    rarity: 'نهار / ليل • نادرة',
   },
 ];
 
@@ -222,12 +213,34 @@ export const VALID_BG_THEMES = [
   'destroyed',
 ];
 
+export const resolveCanonicalHarborBgId = (bgTheme?: string): string => {
+  if (bgTheme === 'statue_of_liberty_night') return 'statue_of_liberty_day';
+  return bgTheme && HARBOR_BACKGROUNDS.some((bg) => bg.id === bgTheme)
+    ? bgTheme
+    : DEFAULT_BG_THEME;
+};
+
+export const isHarborBackgroundOwned = (
+  bg: HarborBackgroundOption,
+  ownedBackgrounds: string[]
+): boolean => {
+  const priceGems = Math.max(0, Number(bg.priceGems) || 0);
+  const priceGold = Math.max(0, Number(bg.priceGold) || 0);
+  if (bg.isFree || (priceGems === 0 && priceGold === 0)) return true;
+  if (ownedBackgrounds.includes(bg.id)) return true;
+  if (bg.id === 'statue_of_liberty_day' && ownedBackgrounds.includes('statue_of_liberty_night')) {
+    return true;
+  }
+  return false;
+};
+
 export const getHarborBackgroundUrl = (
   bgTheme?: string,
   nightOverride?: boolean
 ): string => {
   const isNight = typeof nightOverride === 'boolean' ? nightOverride : isHarborNightTime();
-  const found = HARBOR_BACKGROUNDS.find((bg) => bg.id === bgTheme);
+  const canonicalId = bgTheme === 'statue_of_liberty_night' ? 'statue_of_liberty_day' : bgTheme;
+  const found = HARBOR_BACKGROUNDS.find((bg) => bg.id === canonicalId);
   if (found) {
     return isNight && found.nightImage ? found.nightImage : found.image;
   }

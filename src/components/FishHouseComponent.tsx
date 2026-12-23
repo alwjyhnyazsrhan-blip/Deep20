@@ -582,7 +582,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
             </button>
           </div>
 
-          {/* 1.6 FISH FRESHNESS & FREEZE CONTROL BAR (-2% EVERY 5 MIN WHEN UNFROZEN) */}
+          {/* 1.6 FISH FRESHNESS & FREEZE CONTROL BAR (-1% EVERY 1 HOUR WHEN UNFROZEN) */}
           <div
             className={`w-full mb-3 px-4 sm:px-5 py-3 rounded-2xl border-2 flex flex-wrap items-center justify-between gap-3 shadow-lg ${
               isFrozen
@@ -626,12 +626,12 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                       '❄️ مجمد — الصلاحية ثابتة لا تنقص'
                     )
                   ) : totalFishCount <= 0 ? (
-                    'ينقص 2% كل 5 دقائق عند وجود أسماك'
+                    'ينقص 1% كل ساعة عند وجود أسماك'
                   ) : freshnessMetrics.freshnessPct <= 0 ? (
                     '⚠️ انتهت الصلاحية (0%) — استخدم بطاقة التجميد'
                   ) : (
                     <span className="flex items-center gap-1.5">
-                      <span>⏳ ينقص 2% خلال:</span>
+                      <span>⏳ ينقص 1% خلال:</span>
                       <span className="font-mono font-black text-amber-300 tabular-nums" dir="ltr">
                         {formatFishingCountdown(freshnessMetrics.nextDecayInMs)}
                       </span>
@@ -1307,7 +1307,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                         )
                       ) : totalFishCount > 0 && freshnessMetrics.freshnessPct > 0 ? (
                         <span className="text-sm sm:text-base text-slate-700" dir="ltr">
-                          (-2% / {formatFishingCountdown(freshnessMetrics.nextDecayInMs)})
+                          (-1% / {formatFishingCountdown(freshnessMetrics.nextDecayInMs)})
                         </span>
                       ) : null}
                     </span>

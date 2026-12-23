@@ -59,27 +59,48 @@ function attemptSilentCacheReload(): boolean {
   }
 }
 
-function importWithRecovery<T>(importer: () => Promise<T>): Promise<T> {
-  return importer().catch((err) => {
-    if (!isModuleImportError(err)) {
-      throw err;
-    }
-    return new Promise<T>((resolve, reject) => {
-      window.setTimeout(() => {
-        importer()
-          .then((mod) => {
-            hasAttemptedReloadInMemory = false;
-            resolve(mod);
-          })
-          .catch((retryErr) => {
-            if (isModuleImportError(retryErr) && attemptSilentCacheReload()) {
-              return;
-            }
-            reject(retryErr);
+function importWithRecovery<T>(
+  importer: () => Promise<T>,
+  devFallbackPath?: string
+): Promise<T> {
+  const retryDelaysMs = [500, 1200];
+
+  const attempt = (attemptIdx: number): Promise<T> => {
+    const runImport = (): Promise<T> => {
+      if (attemptIdx > 0 && import.meta.env.DEV && devFallbackPath) {
+        const sep = devFallbackPath.includes('?') ? '&' : '?';
+        const bustedUrl = `${devFallbackPath}${sep}_retry=${Date.now()}`;
+        return import(/* @vite-ignore */ bustedUrl) as Promise<T>;
+      }
+      return importer();
+    };
+
+    return runImport()
+      .then((mod) => {
+        hasAttemptedReloadInMemory = false;
+        return mod;
+      })
+      .catch((err) => {
+        if (!isModuleImportError(err)) {
+          throw err;
+        }
+        if (attemptIdx < retryDelaysMs.length) {
+          return new Promise<T>((resolve, reject) => {
+            window.setTimeout(() => {
+              attempt(attemptIdx + 1).then(resolve, reject);
+            }, retryDelaysMs[attemptIdx]);
           });
-      }, 300);
-    });
-  });
+        }
+        if (attemptSilentCacheReload()) {
+          return new Promise<T>(() => {
+            // Keep suspended while silent reload executes
+          });
+        }
+        throw err;
+      });
+  };
+
+  return attempt(0);
 }
 
 if (typeof window !== 'undefined') {
@@ -89,8 +110,36 @@ if (typeof window !== 'undefined') {
   });
 }
 
-const loadAppModule = () => importWithRecovery(() => import('./App.tsx'));
-const loadDownloadPageModule = () => importWithRecovery(() => import('./components/DownloadPage.tsx'));
+type LazyComponentModule = { default: React.ComponentType<any> };
+
+let appModulePromise: Promise<LazyComponentModule> | null = null;
+let downloadPageModulePromise: Promise<LazyComponentModule> | null = null;
+
+const loadAppModule = (): Promise<LazyComponentModule> => {
+  if (!appModulePromise) {
+    appModulePromise = importWithRecovery<LazyComponentModule>(
+      () => import('./App.tsx'),
+      '/src/App.tsx'
+    ).catch((err) => {
+      appModulePromise = null;
+      throw err;
+    });
+  }
+  return appModulePromise;
+};
+
+const loadDownloadPageModule = (): Promise<LazyComponentModule> => {
+  if (!downloadPageModulePromise) {
+    downloadPageModulePromise = importWithRecovery<LazyComponentModule>(
+      () => import('./components/DownloadPage.tsx'),
+      '/src/components/DownloadPage.tsx'
+    ).catch((err) => {
+      downloadPageModulePromise = null;
+      throw err;
+    });
+  }
+  return downloadPageModulePromise;
+};
 
 if (typeof window !== 'undefined') {
   if (isInstalledAppContext()) {

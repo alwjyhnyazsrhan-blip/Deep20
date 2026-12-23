@@ -1784,7 +1784,7 @@ export default function InventoryComponent({
                       بطاقة التجميد (24 ساعة)
                     </div>
                     <div style={{ fontSize: '15px', color: '#cbd5e1', marginBottom: '12px', lineHeight: '1.5' }}>
-                      توقف نقصان صلاحية الأسماك (2% كل 5 دقائق) لمدة 24 ساعة كاملة.
+                      توقف نقصان صلاحية الأسماك (1% كل ساعة) لمدة 24 ساعة كاملة.
                     </div>
                     {isFreezeActiveNow && (
                       <div

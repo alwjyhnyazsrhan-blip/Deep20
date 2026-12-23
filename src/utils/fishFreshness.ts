@@ -1,7 +1,7 @@
 import { FishFreshnessState } from '../types';
 
-export const FISH_FRESHNESS_DECAY_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
-export const FISH_FRESHNESS_DECAY_STEP_PCT = 2; // -2% every 5 minutes
+export const FISH_FRESHNESS_DECAY_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+export const FISH_FRESHNESS_DECAY_STEP_PCT = 1; // -1% every 1 hour
 export const FISH_FREEZE_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export const createDefaultFishFreshnessState = (nowMs: number = Date.now()): FishFreshnessState => ({

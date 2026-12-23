@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { GOLD_COIN_ICON, GEM_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption, DEFAULT_BG_THEME, isHarborNightTime, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_ICON, FISH_FREEZE_CARD_GOLD_PRICE, FISH_FREEZE_CARD_GEMS_PRICE } from '../data';
+import { GOLD_COIN_ICON, GEM_ICON, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_LARGE_MISSILE_ICON, WEAPON_MEDIA_BOMB_ICON, WEAPON_ATOMIC_BOMB_ICON, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, HarborBackgroundOption, DEFAULT_BG_THEME, isHarborNightTime, resolveCanonicalHarborBgId, isHarborBackgroundOwned, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_ICON, FISH_FREEZE_CARD_GOLD_PRICE, FISH_FREEZE_CARD_GEMS_PRICE } from '../data';
 import { RECHARGE_CATALOG, CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH, RechargePackageSpec } from '../data/rechargeCatalog';
 import { supabase } from '../supabase';
 import { getLocalSessionId, getOrCreateDeviceId } from '../services/sessionManager';
@@ -837,14 +837,14 @@ export default function PirateShop({
       onPurchaseBackground(bg);
       return;
     }
-    const activeBgId = HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) ? bgTheme : DEFAULT_BG_THEME;
+    const activeBgId = resolveCanonicalHarborBgId(bgTheme);
     if (activeBgId === bg.id) {
       emitToast(`ℹ️ خلفية [${bg.title}] مجهزة حالياً بالفعل.`, 'info');
       return;
     }
     const priceGems = Math.max(0, Number(bg.priceGems) || 0);
     const priceGold = Math.max(0, Number(bg.priceGold) || 0);
-    const isOwned = bg.isFree || (priceGems === 0 && priceGold === 0) || ownedBackgrounds.includes(bg.id);
+    const isOwned = isHarborBackgroundOwned(bg, ownedBackgrounds);
     if (isOwned) {
       setBgTheme(bg.id);
       emitToast(`✨ تم تبديل خلفية الميناء إلى [${bg.title}] بنجاح!`, 'success');
@@ -3032,7 +3032,7 @@ export default function PirateShop({
                       textShadow: '0 2px 6px rgba(0, 0, 0, 0.85)',
                     }}
                   >
-                    تحفظ صلاحية جميع الأسماك في مخزن السمك وتوقف نقصانها (2% كل 5 دقائق) لمدة 24 ساعة كاملة.
+                    تحفظ صلاحية جميع الأسماك في مخزن السمك وتوقف نقصانها (1% كل ساعة) لمدة 24 ساعة كاملة.
                   </div>
 
                   {/* Enlarged & High-Contrast Active Freeze Timer Bar */}
@@ -3186,14 +3186,10 @@ export default function PirateShop({
               }}
             >
               {HARBOR_BACKGROUNDS.map((bg) => {
-                const isEquipped =
-                  bgTheme === bg.id || (!HARBOR_BACKGROUNDS.some((item) => item.id === bgTheme) && bg.id === DEFAULT_BG_THEME);
+                const isEquipped = resolveCanonicalHarborBgId(bgTheme) === bg.id;
                 const priceGems = Math.max(0, Number(bg.priceGems) || 0);
                 const priceGold = Math.max(0, Number(bg.priceGold) || 0);
-                const isOwned =
-                  bg.isFree ||
-                  (priceGems === 0 && priceGold === 0) ||
-                  ownedBackgrounds.includes(bg.id);
+                const isOwned = isHarborBackgroundOwned(bg, ownedBackgrounds);
                 return (
                   <div
                     key={bg.id}
@@ -3232,7 +3228,7 @@ export default function PirateShop({
                       }}
                     >
                       <img
-                        src={bg.image}
+                        src={isHarborNightTime() && bg.nightImage ? bg.nightImage : bg.image}
                         alt={bg.title}
                         loading="lazy"
                         style={{
