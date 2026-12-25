@@ -175,8 +175,19 @@ export default function ShipWarehouse({
       return;
     }
 
+    const liveExistingShips = shipsRef.current.filter((s) => s && s.exists !== false);
+    if (liveExistingShips.length <= 1) {
+      emitToast('⚠️ لا يمكنك تفكيك أو بيع هذه السفينة! يجب أن تبقى في مينائك سفينة واحدة على الأقل في الأسطول.', 'warning');
+      return;
+    }
+
     const ship = shipsRef.current.find((s) => s.id === shipId);
     if (!ship) return;
+
+    if (ship.status === 'fishing') {
+      emitToast('⚠️ لا يمكن بيع أو تفكيك السفينة وهي تصيد حالياً في البحر! يجب أن تكون واقفة في المرساة.', 'warning');
+      return;
+    }
 
     if ((ship.level ?? 1) <= 1) {
       emitToast(`⚠️ لا يمكن تفكيك هذا القارب لأنه في المستوى الأدنى بالفعل (المستوى 1)!`, 'warning');

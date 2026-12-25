@@ -125,7 +125,7 @@ import {
 import ShipImage, { getAllShipImageUrls, getShipImageUrl } from './components/ShipImage';
 import { normalizeLocalImageUrl, preloadImage, preloadImageBatch } from './utils/imagePreloader';
 import ShipCrewMember, { CREW_VISUAL_MAP, sanitizeShipCrew } from './components/ShipCrewMember';
-import { SettingsView } from './components/SettingsView';
+import { SettingsView, GraphicsQuality } from './components/SettingsView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { ChatView } from './components/ChatView';
 import TribeView from './components/TribeView';
@@ -175,6 +175,26 @@ function arePlayerListsEquivalent(prev: any[], next: any[]): boolean {
       (a.ships?.length || 0) !== (b.ships?.length || 0)
     ) {
       return false;
+    }
+    const aShips = Array.isArray(a.ships) ? a.ships : [];
+    const bShips = Array.isArray(b.ships) ? b.ships : [];
+    for (let j = 0; j < aShips.length; j++) {
+      const sa = aShips[j];
+      const sb = bShips[j];
+      if (!sa || !sb) {
+        if (sa !== sb) return false;
+        continue;
+      }
+      if (
+        Boolean(sa.isStealing) !== Boolean(sb.isStealing) ||
+        (sa.stealEndTime || 0) !== (sb.stealEndTime || 0) ||
+        (sa.stealTargetUid || '') !== (sb.stealTargetUid || '') ||
+        (sa.stealRaidId || '') !== (sb.stealRaidId || '') ||
+        (sa.stealTargetShipId || '') !== (sb.stealTargetShipId || '') ||
+        (sa.stealCreditedAmount || 0) !== (sb.stealCreditedAmount || 0)
+      ) {
+        return false;
+      }
     }
   }
   return true;
@@ -1391,6 +1411,9 @@ export default function App() {
   const STEAL_COOLDOWN_MS = 5 * 60 * 1000;
   const [stealCooldownsMap, setStealCooldownsMap] = useState<Record<string, number>>({});
   const [stealControlShipId, setStealControlShipId] = useState<string | null>(null);
+  const [caughtStealKeys, setCaughtStealKeys] = useState<Record<string, number>>({});
+  const catchingStealKeysRef = useRef<Set<string>>(new Set());
+  const seenIncomingStealKeysRef = useRef<Set<string>>(new Set());
   const getShipStealCooldownReadyAt = (shipId: string): number =>
     Math.max(
       Number(stealCooldownsMap[shipId]) || 0,
@@ -2190,6 +2213,9 @@ export default function App() {
         const amt = payload?.amount ? ` 🪙 ${payload.amount.toLocaleString()}` : '';
         eventMsg = `أرسل القبطان @${actorName} دعماً ومؤناً بحرية${amt} للقبطان @${targetName}!`;
         eventIcon = '🎁';
+      } else if (type === 'STEAL_CAUGHT') {
+        // Direct real-time enforcement event for the thief; skip generic global broadcast spam
+        return true;
       }
 
       triggerGlobalNotification({
@@ -5073,6 +5099,10 @@ export default function App() {
 
   // --- Graphics & Visual Settings ---
   const [lowGraphics, setLowGraphics] = useState(false);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>('high');
+  useEffect(() => {
+    setLowGraphics(graphicsQuality === 'low' || graphicsQuality === 'medium');
+  }, [graphicsQuality]);
 
   // --- Customized Settings Menu States ---
   const [language, setLanguageState] = useState<'ar' | 'en'>('ar');
@@ -6039,6 +6069,7 @@ export default function App() {
         isMusicMuted,
         isSfxMuted,
         lowGraphics,
+        graphicsQuality,
         ownedBackgrounds,
       },
     };
@@ -6405,6 +6436,9 @@ export default function App() {
       if (typeof s.isMusicMuted === 'boolean') setIsMusicMuted(s.isMusicMuted);
       if (typeof s.isSfxMuted === 'boolean') setIsSfxMuted(s.isSfxMuted);
       if (typeof s.lowGraphics === 'boolean') setLowGraphics(s.lowGraphics);
+      if (s.graphicsQuality === 'high' || s.graphicsQuality === 'medium' || s.graphicsQuality === 'low') {
+        setGraphicsQuality(s.graphicsQuality);
+      }
       if (Array.isArray(s.ownedBackgrounds)) {
         setOwnedBackgrounds(
           Array.from(
@@ -8377,8 +8411,10 @@ export default function App() {
       let workingCrewInventory: Record<string, number> = { ...(crewInventoryRef.current || {}) };
       let workingCrewServices: Record<string, any> = { ...(crewServicesRef.current || {}) };
       let workingFishInventory: Record<string, number> = { ...(fishInventoryRef.current || {}) };
+      let workingStealCooldowns: Record<string, number> = { ...(stealCooldownsRef.current || {}) };
 
       let shipsChanged = false;
+      let stealCooldownsChanged = false;
       let reportsChanged = false;
       let attackLogsChanged = false;
       let goldChanged = false;
@@ -8967,6 +9003,118 @@ export default function App() {
               createdAt: new Date().toISOString()
             });
             showToast(`🏴‍☠️ تسلل ولصوص! سرق القبطان @${attackerName} عدد 🐟 ${reportedStolen.toLocaleString()} سمكة (${stolenFishName}) من مينائك!`, 'error');
+          } else if (ev.type === 'STEAL_CAUGHT') {
+            const caughtShipId = String(ev.payload?.shipId || '');
+            const caughtRaidId = String(ev.payload?.raidId || '');
+            const caughtShipNameFromPayload = String(ev.payload?.shipName || 'سفينتك');
+            const catcherName = resolveRealUsername(ev.attackerName, ev.payload?.defenderName, realPlayersRef.current.find(p => p.id === ev.attackerId || p.userId === ev.attackerId)?.username) || 'قبطان';
+            const recoveredFishRequested = Math.max(0, Math.round(Number(ev.payload?.recoveredFish) || 0));
+            const caughtFishName = String(ev.payload?.fishName || '');
+
+            let matchedShipName = caughtShipNameFromPayload;
+            let matchedShipIds: string[] = [];
+            let matchedCreditedAmount = 0;
+
+            workingShips = workingShips.map((s: any) => {
+              const matchesRaid = Boolean(caughtRaidId && s?.stealRaidId && String(s.stealRaidId) === caughtRaidId);
+              const matchesShip = Boolean(caughtShipId && String(s?.id) === caughtShipId && hasShipPendingSteal(s));
+              if (!matchesRaid && !matchesShip) return s;
+
+              matchedShipName = s.name || matchedShipName;
+              matchedShipIds.push(String(s.id));
+              matchedCreditedAmount += Math.max(0, Math.round(Number(s.stealCreditedAmount) || 0));
+              shipsChanged = true;
+
+              const {
+                isStealing: _is,
+                stealStartTime: _sst,
+                stealEndTime: _set,
+                stealDurationMs: _sdm,
+                stealTargetUid: _stu,
+                stealTargetName: _stn,
+                stealRewardAmount: _sra,
+                stealCreditedAmount: _sca,
+                stealFishName: _sfn,
+                stealFishShipLevel: _sfsl,
+                stealTargetShipId: _stsi,
+                stealTargetPos: _stp,
+                stealRaidId: _sri,
+                ...cleanShip
+              } = s;
+              return cleanShip;
+            });
+
+            if (matchedShipIds.length > 0) {
+              const cooldownUntil = Date.now() + STEAL_COOLDOWN_MS;
+              matchedShipIds.forEach((sid) => {
+                workingStealCooldowns[sid] = cooldownUntil;
+                completingStealShipsRef.current.delete(sid);
+              });
+              stealCooldownsChanged = true;
+
+              if (stealControlShipIdRef.current && matchedShipIds.includes(stealControlShipIdRef.current)) {
+                setStealControlShipId(null);
+              }
+            }
+
+            if (caughtRaidId) {
+              setEnteredStealRaidIds((prev) => {
+                if (!prev[caughtRaidId]) return prev;
+                const next = { ...prev };
+                delete next[caughtRaidId];
+                return next;
+              });
+            }
+
+            // Deduct any incremental stolen fish that the thief had already grabbed during this raid
+            const fishToReturn = Math.min(matchedCreditedAmount, recoveredFishRequested > 0 ? recoveredFishRequested : matchedCreditedAmount);
+            if (fishToReturn > 0) {
+              let leftToDeduct = fishToReturn;
+              if (caughtFishName && (Number(workingFishInventory[caughtFishName]) || 0) > 0) {
+                const avail = Math.max(0, Math.floor(Number(workingFishInventory[caughtFishName]) || 0));
+                const take = Math.min(avail, leftToDeduct);
+                if (take > 0) {
+                  const remain = avail - take;
+                  if (remain > 0) workingFishInventory[caughtFishName] = remain;
+                  else delete workingFishInventory[caughtFishName];
+                  leftToDeduct -= take;
+                  fishInventoryChanged = true;
+                }
+              }
+              if (leftToDeduct > 0) {
+                const sortedKeys = Object.keys(workingFishInventory).sort(
+                  (a, b) => (Number(workingFishInventory[b]) || 0) - (Number(workingFishInventory[a]) || 0)
+                );
+                for (const k of sortedKeys) {
+                  if (leftToDeduct <= 0) break;
+                  const avail = Math.max(0, Math.floor(Number(workingFishInventory[k]) || 0));
+                  if (avail <= 0) continue;
+                  const take = Math.min(avail, leftToDeduct);
+                  const remain = avail - take;
+                  if (remain > 0) workingFishInventory[k] = remain;
+                  else delete workingFishInventory[k];
+                  leftToDeduct -= take;
+                  fishInventoryChanged = true;
+                }
+              }
+            }
+
+            queueNotification({
+              id: 'caught_' + evId,
+              type: 'ATTACK',
+              title: '🚔 تم القبض على سفينتك!',
+              message: `قبض القبطان @${catcherName} على سفينتك [${matchedShipName}] أثناء السرقة وأوقف العملية${fishToReturn > 0 ? ` مع استرداد 🐟 ${fishToReturn.toLocaleString()} سمكة` : ''}!`,
+              icon: '🚔',
+              authorId: ev.attackerId || '',
+              senderId: ev.attackerId || '',
+              authorName: catcherName,
+              senderName: catcherName,
+              createdAt: new Date().toISOString(),
+            });
+            showToast(
+              `🚨 تم القبض على سفينتك [${matchedShipName}] أثناء سرقة ميناء @${catcherName}! تم إيقاف السرقة وإرجاعها للميناء${fishToReturn > 0 ? ` واسترداد 🐟 ${fishToReturn.toLocaleString()} سمكة` : ''}.`,
+              'error'
+            );
           } else if (ev.type === 'REPAIR') {
             const healAmount = ev.payload?.healAmount || 500;
             const healPercent = typeof ev.payload?.healPercent === 'number' ? ev.payload.healPercent : null;
@@ -9303,8 +9451,14 @@ export default function App() {
       };
 
       if (shipsChanged) {
+        shipsRef.current = workingShips;
         setShips(workingShips);
         dbPatch.ships = workingShips;
+      }
+      if (stealCooldownsChanged) {
+        stealCooldownsRef.current = workingStealCooldowns;
+        setStealCooldownsMap({ ...workingStealCooldowns });
+        dbPatch.stealCooldowns = workingStealCooldowns;
       }
       if (portChanged) {
         setPortDestroyed(workingPortDestroyed);
@@ -11434,6 +11588,215 @@ export default function App() {
     return () => clearInterval(interval);
   }, [hasAnyStealingShip, showToast]);
 
+  // --- Incoming Thief Ships (Real-time visibility & catching on Own Harbor) ---
+  useEffect(() => {
+    const uid = currentUser?.uid || '';
+    if (!uid) {
+      setCaughtStealKeys({});
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`harbor_caught_steals_${uid}`);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const now = Date.now();
+        const cleaned: Record<string, number> = {};
+        Object.entries(parsed).forEach(([k, exp]) => {
+          if (typeof exp === 'number' && exp > now) {
+            cleaned[k] = exp;
+          }
+        });
+        setCaughtStealKeys(cleaned);
+      }
+    } catch {}
+  }, [currentUser?.uid]);
+
+  const incomingStealingRaids = useMemo(() => {
+    const myUid = currentUser?.uid || '';
+    if (!myUid) return [];
+    const selfIdSet = new Set([myUid, ...myAliasUids].map((id) => String(id || '').trim()).filter(Boolean));
+    const myNameLower = (username || '').trim().toLowerCase();
+    const now = timerNow;
+    const raids: Array<{
+      catchKey: string;
+      raidKey: string;
+      attackerUid: string;
+      attackerName: string;
+      attackerAvatar: string;
+      attackerLevel: number;
+      ship: ShipState;
+      endTime: number;
+      startTime: number;
+      fishName: string;
+    }> = [];
+
+    for (const player of realPlayers) {
+      if (!player) continue;
+      const pId = String(player.id || player.userId || '').trim();
+      const pUserId = String(player.userId || player.id || '').trim();
+      if (!pId || selfIdSet.has(pId) || (pUserId && selfIdSet.has(pUserId))) continue;
+      const pShips = Array.isArray(player.ships) ? player.ships : [];
+      if (pShips.length === 0) continue;
+
+      const attackerName = resolveRealUsername(player.username, player.displayName, extractEmailUsername(player.email)) || 'قبطان';
+      const attackerAvatar = player.avatar || '🥷';
+      const attackerLevel = typeof player.shipTowerLevel === 'number' ? player.shipTowerLevel : 1;
+
+      for (const rawShip of pShips) {
+        if (!rawShip || rawShip.exists === false) continue;
+        const endTime = Number(rawShip.stealEndTime) || 0;
+        if (!rawShip.isStealing && endTime <= 0) continue;
+        if (endTime <= now) continue;
+
+        const targetUid = String(rawShip.stealTargetUid || '').trim();
+        const targetNameLower = String(rawShip.stealTargetName || '').trim().toLowerCase();
+        const matchesMe =
+          (targetUid && selfIdSet.has(targetUid)) ||
+          (!targetUid && myNameLower && targetNameLower && targetNameLower === myNameLower);
+        if (!matchesMe) continue;
+
+        const raidKey = String(rawShip.stealRaidId || `${rawShip.id}_${rawShip.stealStartTime || endTime}`);
+        const catchKey = `${pId}:${String(rawShip.id || '')}:${raidKey}`;
+        if (caughtStealKeys[catchKey] && caughtStealKeys[catchKey] > now) continue;
+
+        const fishName =
+          (typeof rawShip.stealFishName === 'string' && rawShip.stealFishName.trim()) || 'الأسماك';
+
+        raids.push({
+          catchKey,
+          raidKey,
+          attackerUid: pId,
+          attackerName,
+          attackerAvatar,
+          attackerLevel,
+          ship: rawShip as ShipState,
+          endTime,
+          startTime: Number(rawShip.stealStartTime) || (endTime - STEAL_MISSION_DURATION_MS),
+          fishName,
+        });
+      }
+    }
+
+    return raids.sort((a, b) => a.startTime - b.startTime).slice(0, 6);
+  }, [realPlayers, currentUser?.uid, myAliasUids, username, timerNow, caughtStealKeys]);
+
+  // Keep countdown ticking smoothly while any enemy ship is stealing from our harbor
+  const hasIncomingSteals = incomingStealingRaids.length > 0;
+  useEffect(() => {
+    if (!hasIncomingSteals) return;
+    syncTimerNow(Date.now());
+    const interval = setInterval(() => {
+      syncTimerNow(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [hasIncomingSteals, syncTimerNow]);
+
+  // Alert victim immediately when a new thief ship starts stealing from their harbor
+  useEffect(() => {
+    if (incomingStealingRaids.length === 0) return;
+    const newlyArrived = incomingStealingRaids.filter((r) => !seenIncomingStealKeysRef.current.has(r.catchKey));
+    if (newlyArrived.length === 0) return;
+    newlyArrived.forEach((r) => seenIncomingStealKeysRef.current.add(r.catchKey));
+    const names = Array.from(new Set(newlyArrived.map((r) => `@${r.attackerName}`))).join('، ');
+    try {
+      playNotificationSound('ATTACK');
+    } catch {}
+    showToast(
+      `🚨 تحذير! القبطان ${names} يسرق من مينائك الآن! اضغط على سفينته للقبض عليه فوراً!`,
+      'error'
+    );
+  }, [incomingStealingRaids, showToast]);
+
+  const handleCatchThiefShip = async (raid: (typeof incomingStealingRaids)[number]) => {
+    if (!raid || catchingStealKeysRef.current.has(raid.catchKey)) return;
+    if (!isNetworkOnline()) {
+      notifyOfflineBlocked('القبض على السفينة السارقة');
+      return;
+    }
+
+    const activeUid = auth.currentUser?.uid || currentUser?.uid || '';
+    if (!activeUid) return;
+
+    catchingStealKeysRef.current.add(raid.catchKey);
+    const now = Date.now();
+    const expiry = Math.max(raid.endTime + 60_000, now + 5 * 60_000);
+
+    // Hide caught ship immediately and persist locally so refreshes don't resurrect it while attacker syncs
+    setCaughtStealKeys((prev) => {
+      const next: Record<string, number> = {};
+      Object.entries(prev).forEach(([k, exp]) => {
+        if (typeof exp === 'number' && exp > now) next[k] = exp;
+      });
+      next[raid.catchKey] = expiry;
+      try {
+        localStorage.setItem(`harbor_caught_steals_${activeUid}`, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    const { earnedSoFar } = computeStealEarnedSoFar(raid.ship, now);
+    const dockPos = ownHarborLayout.docks[raid.ship.stealTargetShipId || 's1'] || { l: '45%', t: '44%' };
+    window.dispatchEvent(new CustomEvent('spawn-pirate-particles', {
+      detail: { x: parseFloat(dockPos.l) || 45, y: parseFloat(dockPos.t) || 44, type: 'gold-gain', count: 18 }
+    }));
+    try {
+      playNotificationSound('SUPPORT');
+    } catch {}
+
+    const catchLog: AttackLogItem = {
+      id: `catch_${raid.catchKey}`,
+      attackerId: raid.attackerUid,
+      attackerName: raid.attackerName,
+      attackerAvatar: raid.attackerAvatar,
+      attackerLevel: raid.attackerLevel,
+      time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      title: 'القبض على سفينة سارقة 🚔',
+      description: `تم القبض على سفينة [${raid.ship.name || 'السفينة السارقة'}] التابعة للقبطان @${raid.attackerName} وإفشال سرقتها للأسماك (${raid.fishName})!`,
+      goldLooted: 0,
+      shipsDamaged: 0,
+      isAvenged: true,
+      date: new Date().toISOString(),
+    };
+    setAttackLogs((prev) => {
+      const nextLogs = [catchLog, ...prev.filter((a) => a.id !== catchLog.id).slice(0, 29)];
+      if (lastDbData.current) {
+        lastDbData.current = { ...lastDbData.current, attackLogs: nextLogs };
+      }
+      if (!isDeletingAccount.current && !isSessionTerminated.current) {
+        void runSerializedUserDocOp(activeUid, () =>
+          upsertUserDoc(
+            activeUid,
+            { attackLogs: nextLogs, updatedAt: new Date().toISOString() },
+            { mustExist: true }
+          )
+        ).catch(() => {});
+      }
+      return nextLogs;
+    });
+
+    showToast(
+      `🚔 أحسنت! تم القبض على سفينة [${raid.ship.name || 'اللص'}] التابعة للقبطان @${raid.attackerName} وإفشال السرقة بنجاح!`,
+      'success'
+    );
+
+    try {
+      if (!raid.attackerUid.startsWith('rival_') && raid.attackerUid !== activeUid) {
+        await createHarborEvent(raid.attackerUid, 'STEAL_CAUGHT', {
+          shipId: raid.ship.id,
+          shipName: raid.ship.name || 'سفينة',
+          raidId: raid.ship.stealRaidId || '',
+          fishName: raid.fishName,
+          recoveredFish: earnedSoFar,
+          defenderName: username || 'قبطان',
+          catcherHasCop: hasActiveThiefCrew(ships),
+        });
+      }
+    } finally {
+      catchingStealKeysRef.current.delete(raid.catchKey);
+    }
+  };
+
   // Live 1-second ticker for per-ship 5-minute steal cooldowns
   const hasAnyActiveStealCooldown = Object.values(stealCooldownsMap).some(
     (readyAt) => typeof readyAt === 'number' && readyAt > Date.now()
@@ -12025,9 +12388,22 @@ export default function App() {
     }
 
     const liveShips = shipsRef.current;
+    const activeExistingShips = liveShips.filter(s => s && s.exists !== false);
+    if (activeExistingShips.length <= 1) {
+      showToast('⚠️ لا يمكنك بيع هذه السفينة! يجب أن يبقى في مينائك سفينة واحدة على الأقل في الأسطول.', 'error');
+      setConfirmModal(false);
+      return;
+    }
+
+    const targetShip = liveShips.find(s => s.id === currentShipId);
+    if (targetShip && targetShip.status === 'fishing') {
+      showToast('⚠️ لا يمكن بيع السفينة وهي تصيد حالياً في البحر! يجب أن تكون واقفتها في المرساة وغير صائدة.', 'error');
+      setConfirmModal(false);
+      return;
+    }
+
     const liveServices = crewServicesRef.current;
     const liveGold = goldRef.current;
-    const targetShip = liveShips.find(s => s.id === currentShipId);
 
     const updatedShips = liveShips.map(s => {
       if (s.id === currentShipId) {
@@ -12187,6 +12563,7 @@ export default function App() {
           moving: false,
           crewPower: 0,
           assignedCrew: [],
+          crewExpirations: {},
           autoFishingPaused: false,
           hasNetUpgrade: false,
           hasEngineUpgrade: false
@@ -12204,6 +12581,7 @@ export default function App() {
           exists: true,
           crewPower: 0,
           assignedCrew: [],
+          crewExpirations: {},
           autoFishingPaused: false,
           hasNetUpgrade: false,
           hasEngineUpgrade: false
@@ -16502,6 +16880,302 @@ export default function App() {
                 );
               })}
 
+              {/* ----------------- INCOMING THIEF SHIPS STEALING FROM MY HARBOR ----------------- */}
+              {incomingStealingRaids.length > 0 && (() => {
+                const activeOwnShips = ships.filter((s) => s.exists);
+                const usedOwnIndices = new Set<number>();
+                const pairedOwnByRaid = incomingStealingRaids.map((raid) => {
+                  const targetId = String(raid.ship.stealTargetShipId || '');
+                  if (targetId) {
+                    const exactIdx = activeOwnShips.findIndex(
+                      (os, idx) => String(os.id) === targetId && !usedOwnIndices.has(idx)
+                    );
+                    if (exactIdx >= 0) {
+                      usedOwnIndices.add(exactIdx);
+                      return { ownShip: activeOwnShips[exactIdx], ownIdx: exactIdx };
+                    }
+                  }
+                  const nextFreeIdx = activeOwnShips.findIndex((_, idx) => !usedOwnIndices.has(idx));
+                  if (nextFreeIdx >= 0) {
+                    usedOwnIndices.add(nextFreeIdx);
+                    return { ownShip: activeOwnShips[nextFreeIdx], ownIdx: nextFreeIdx };
+                  }
+                  return null;
+                });
+
+                const BOW_TO_BOW_OFFSET_PX = 184;
+                const uniqueThiefNames = Array.from(new Set(incomingStealingRaids.map((r) => `@${r.attackerName}`))).join('، ');
+
+                return (
+                  <>
+                    {/* Top pulsing alert banner in own harbor when thieves are active */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '76px',
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        zIndex: 65,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '8px 16px',
+                        borderRadius: '999px',
+                        background: 'linear-gradient(90deg, rgba(153, 27, 27, 0.96), rgba(220, 38, 38, 0.96), rgba(153, 27, 27, 0.96))',
+                        border: '2px solid #fecaca',
+                        boxShadow: '0 0 24px rgba(239, 68, 68, 0.85), 0 6px 18px rgba(0,0,0,0.65)',
+                        color: '#ffffff',
+                        fontWeight: 900,
+                        fontSize: '13px',
+                        whiteSpace: 'nowrap',
+                        pointerEvents: 'auto',
+                      }}
+                      className="animate-pulse"
+                    >
+                      <span style={{ fontSize: '16px' }}>🚨</span>
+                      <span>
+                        يتم سرقة مينائك الآن من {uniqueThiefNames} ({incomingStealingRaids.length} {incomingStealingRaids.length > 1 ? 'سفن' : 'سفينة'}) — اضغط على سفينة اللص للقبض عليه!
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleCatchThiefShip(incomingStealingRaids[0]);
+                        }}
+                        style={{
+                          background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                          border: '1.5px solid #bfdbfe',
+                          borderRadius: '999px',
+                          padding: '3px 12px',
+                          color: '#ffffff',
+                          fontSize: '12px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                          boxShadow: '0 2px 10px rgba(37, 99, 235, 0.8)',
+                        }}
+                      >
+                        🚔 اقبض عليه
+                      </button>
+                    </div>
+
+                    {incomingStealingRaids.map((raid, raidIdx) => {
+                      const assignedPair = pairedOwnByRaid[raidIdx];
+                      const fallbackOwn = activeOwnShips[Math.max(0, activeOwnShips.length - 1)];
+                      const targetOwn = assignedPair?.ownShip || fallbackOwn;
+
+                      const dockPos = targetOwn
+                        ? (ownHarborLayout.docks[targetOwn.id] || { l: targetOwn.left || '27%', t: targetOwn.top || '41%' })
+                        : { l: raid.ship.stealTargetPos?.l || '27%', t: raid.ship.stealTargetPos?.t || '41%' };
+                      const fishPos = targetOwn
+                        ? (ownHarborLayout.fishSpots[targetOwn.id] || dockPos)
+                        : dockPos;
+
+                      const baseLeft = targetOwn?.status === 'fishing' ? fishPos.l : dockPos.l;
+                      const baseTop = targetOwn?.status === 'fishing' ? fishPos.t : dockPos.t;
+                      const targetFacesRight = targetOwn ? targetOwn.scaleX >= 0 : true;
+
+                      const extraSlotsBelow = assignedPair
+                        ? 0
+                        : Math.max(1, raidIdx - Math.max(0, activeOwnShips.length - 1));
+                      const baseTopNum = parseFloat(String(baseTop)) || 41;
+                      const destTop = `${Math.max(20, Math.min(82, baseTopNum + extraSlotsBelow * 14))}%`;
+
+                      const attackerScaleX = targetFacesRight ? -1 : 1;
+                      const signedBowOffsetPx = targetFacesRight ? BOW_TO_BOW_OFFSET_PX : -BOW_TO_BOW_OFFSET_PX;
+                      const destLeft = `calc(${baseLeft} + ${signedBowOffsetPx}px)`;
+
+                      const remainingMs = Math.max(0, raid.endTime - timerNow);
+                      const thiefDxPx = targetFacesRight ? -BOW_TO_BOW_OFFSET_PX : BOW_TO_BOW_OFFSET_PX;
+                      const thiefDyPx = -extraSlotsBelow * 105;
+                      const thiefShipLevel = typeof raid.ship.level === 'number' ? raid.ship.level : 1;
+
+                      return (
+                        <React.Fragment key={`incoming-thief-${raid.catchKey}`}>
+                          <div
+                            className="ship"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleCatchThiefShip(raid);
+                            }}
+                            title={`سفينة لص تابعة للقبطان @${raid.attackerName} — اضغط للقبض عليه!`}
+                            style={{
+                              position: 'absolute',
+                              left: destLeft,
+                              top: destTop,
+                              transform: `scaleX(${attackerScaleX}) translateZ(0)`,
+                              zIndex: 28 + raidIdx,
+                              pointerEvents: 'auto',
+                              cursor: 'pointer',
+                              filter: 'drop-shadow(0 0 16px rgba(239, 68, 68, 0.96)) drop-shadow(0 10px 14px rgba(0,0,0,0.8))',
+                              transition: 'left 0.8s ease-out, top 0.8s ease-out, transform 0.3s ease',
+                              willChange: 'left, top, transform',
+                            }}
+                          >
+                            {/* Crimson water glow under enemy thief ship */}
+                            <div
+                              style={{
+                                position: 'absolute',
+                                bottom: '-6px',
+                                left: '50%',
+                                transform: 'translateX(-50%)',
+                                width: '140px',
+                                height: '30px',
+                                background:
+                                  'radial-gradient(ellipse at center, rgba(239, 68, 68, 0.65) 0%, rgba(185, 28, 28, 0.25) 55%, rgba(0,0,0,0) 75%)',
+                                borderRadius: '50%',
+                                zIndex: -1,
+                              }}
+                            />
+
+                            <div
+                              className="relative ship-inner"
+                              style={{
+                                width: 'var(--ship-render-width)',
+                                height: 'calc(var(--ship-render-width) * 0.95)',
+                                margin: '0 auto',
+                              }}
+                            >
+                              {/* Floating Thief Info & Catch Button */}
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  bottom: 'calc(100% - 76px)',
+                                  left: '50%',
+                                  transform: `translateX(-50%) scaleX(${attackerScaleX < 0 ? -1 : 1})`,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  zIndex: 55,
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    background: 'linear-gradient(135deg, rgba(127, 29, 29, 0.97), rgba(69, 10, 10, 0.97))',
+                                    border: '1.5px solid #fca5a5',
+                                    borderRadius: '999px',
+                                    padding: '2px 10px',
+                                    fontSize: '11px',
+                                    fontWeight: 900,
+                                    color: '#fee2e2',
+                                    boxShadow: '0 4px 12px rgba(0,0,0,0.7)',
+                                  }}
+                                >
+                                  🚨 سفينة لص • @{raid.attackerName} ({raid.ship.name || 'سفينة'})
+                                </div>
+                                <div
+                                  style={{
+                                    background: 'linear-gradient(90deg, #b91c1c, #ea580c)',
+                                    border: '1.5px solid #fef08a',
+                                    borderRadius: '999px',
+                                    padding: '2px 10px',
+                                    fontSize: '11px',
+                                    fontWeight: 900,
+                                    color: '#ffffff',
+                                    boxShadow: '0 0 12px rgba(239, 68, 68, 0.85)',
+                                  }}
+                                >
+                                  🥷 يسرق ({raid.fishName}) • {formatFishingCountdown(remainingMs)}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleCatchThiefShip(raid);
+                                  }}
+                                  className="animate-pulse hover:scale-105 active:scale-95 transition-transform"
+                                  style={{
+                                    background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                                    border: '2px solid #93c5fd',
+                                    borderRadius: '999px',
+                                    padding: '4px 14px',
+                                    fontSize: '12px',
+                                    fontWeight: 900,
+                                    color: '#ffffff',
+                                    cursor: 'pointer',
+                                    boxShadow: '0 0 16px rgba(59, 130, 246, 0.9), 0 4px 10px rgba(0,0,0,0.65)',
+                                  }}
+                                >
+                                  🚔 اقبض عليه!
+                                </button>
+                              </div>
+
+                              <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+                                <ShipImage
+                                  level={thiefShipLevel}
+                                  width={280}
+                                  plain={true}
+                                  fill={true}
+                                  customImage={raid.ship.customImage}
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Animated Thief Sprite shuttling stolen fish from our ship to the thief ship */}
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: `calc(${destLeft} + 114px)`,
+                              top: `calc(${destTop} + 92px)`,
+                              width: '62px',
+                              height: '62px',
+                              zIndex: 42 + raidIdx,
+                              pointerEvents: 'none',
+                              ['--thief-dx' as any]: `${thiefDxPx}px`,
+                              ['--thief-dy' as any]: `${thiefDyPx}px`,
+                              animation: 'thief-steal-shuttle-left 2.2s ease-in-out infinite',
+                              animationDelay: `${raidIdx * 0.25}s`,
+                              willChange: 'transform',
+                            }}
+                          >
+                            <div
+                              style={{
+                                position: 'relative',
+                                width: '100%',
+                                height: '100%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                animation: `${targetFacesRight ? 'thief-sprite-face-left' : 'thief-sprite-face-right'} 2.2s linear infinite`,
+                                animationDelay: `${raidIdx * 0.25}s`,
+                              }}
+                            >
+                              <img
+                                src={SHIP_THIEF_ICON}
+                                alt="اللص"
+                                style={{
+                                  width: '58px',
+                                  height: '58px',
+                                  objectFit: 'contain',
+                                  filter: 'drop-shadow(0 0 10px rgba(239, 68, 68, 0.95)) drop-shadow(0 4px 8px rgba(0,0,0,0.85))',
+                                }}
+                              />
+                            </div>
+                            <div
+                              style={{
+                                position: 'absolute',
+                                top: '-14px',
+                                left: '50%',
+                                transform: 'translateX(-50%)',
+                                fontSize: '18px',
+                                whiteSpace: 'nowrap',
+                                filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.9))',
+                                animation: 'thief-loot-carry 2.2s ease-in-out infinite',
+                                animationDelay: `${raidIdx * 0.25}s`,
+                              }}
+                            >
+                              🐟🐠
+                            </div>
+                          </div>
+                        </React.Fragment>
+                      );
+                    })}
+                  </>
+                );
+              })()}
+
             </>
           )}
         </div>
@@ -16886,6 +17560,8 @@ export default function App() {
           userEmail={auth.currentUser?.email || ''}
           language={language}
           setLanguage={setLanguage}
+          graphicsQuality={graphicsQuality}
+          setGraphicsQuality={setGraphicsQuality}
           disableAnimatedBackground={disableAnimatedBackground}
           setDisableAnimatedBackground={setDisableAnimatedBackground}
           powerSaver={powerSaver}
