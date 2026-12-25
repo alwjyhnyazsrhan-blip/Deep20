@@ -128,65 +128,30 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
     isFree: true,
     rarity: 'نهار / ليل',
   },
-  {
-    id: 'pirate_bay_night',
-    title: 'خليج القراصنة — المساء والليل 🌙',
-    subtitle: 'خلفية المساء والليل تحت ضوء القمر وبرج إيفل المضيء (دائمة ليلاً ونهاراً)',
-    image: PIRATE_BAY_NIGHT_BG,
-    priceGold: 0,
-    isFree: true,
-    rarity: 'ليلية',
-  },
+
   {
     id: 'london_day',
-    title: 'لندن التاريخية — النهار ☀️',
-    subtitle: 'إطلالة ساحرة على ساعة بيغ بن وجسر البرج تحت سماء النهار',
+    title: 'لندن التاريخية 🇬🇧',
+    subtitle: 'تعاقب تلقائي: خلفية النهار (6:00 ص – 6:00 م) وخلفية الليل (6:00 م – 6:00 ص)',
     image: '/assets/aistudio/IMG-20261221-WA0037_3ff34379.webp',
+    nightImage: '/assets/aistudio/IMG-20261221-WA0038_7f332416.webp',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
-    rarity: 'نهارية • نادرة',
-  },
-  {
-    id: 'london_night',
-    title: 'لندن التاريخية — الليل 🌙',
-    subtitle: 'أضواء بيغ بن وجسر البرج المنعكسة على المياه تحت ضوء القمر',
-    image: '/assets/aistudio/IMG-20261221-WA0038_7f332416.webp',
-    priceGold: 0,
-    priceGems: 1000,
-    isFree: false,
-    rarity: 'ليلية • نادرة',
+    rarity: 'نهار / ليل • نادرة',
   },
   {
     id: 'green_coast_day',
-    title: 'الساحل الجبلي الأخضر — النهار ☀️',
-    subtitle: 'مدرجات جبلية خضراء وشاطئ فيروزي صافٍ بضوء النهار',
+    title: 'الساحل الجبلي الأخضر ⛰️',
+    subtitle: 'تعاقب تلقائي: خلفية النهار (6:00 ص – 6:00 م) وخلفية الليل (6:00 م – 6:00 ص)',
     image: '/assets/aistudio/IMG-20261221-WA0035_eaa8a107.webp',
+    nightImage: '/assets/aistudio/IMG-20261221-WA0034_65f55afc.webp',
     priceGold: 0,
     priceGems: 1000,
     isFree: false,
-    rarity: 'نهارية • نادرة',
+    rarity: 'نهار / ليل • نادرة',
   },
-  {
-    id: 'green_coast_night',
-    title: 'الساحل الجبلي الأخضر — الليل 🌙',
-    subtitle: 'أضواء القرى الجبلية وضباب المساء الساحر فوق الخليج الهادئ',
-    image: '/assets/aistudio/IMG-20261221-WA0034_65f55afc.webp',
-    priceGold: 0,
-    priceGems: 1000,
-    isFree: false,
-    rarity: 'ليلية • نادرة',
-  },
-  {
-    id: 'moonlit_bay',
-    title: 'الخليج الجبلي القمري — الليل 🌙',
-    subtitle: 'خليج ساحلي هادئ مضاء بنور القمر وأنوار الطرق الجبلية والرصيف الخشبي',
-    image: '/assets/aistudio/IMG-20261222-WA0002_4e6daa0c.webp',
-    priceGold: 0,
-    priceGems: 1000,
-    isFree: false,
-    rarity: 'ليلية • نادرة',
-  },
+
   {
     id: 'statue_of_liberty_day',
     title: 'تمثال الحرية الثلجي 🗽',
@@ -202,18 +167,18 @@ export const HARBOR_BACKGROUNDS: HarborBackgroundOption[] = [
 
 export const VALID_BG_THEMES = [
   'pirate_bay',
-  'pirate_bay_night',
   'london_day',
   'london_night',
   'green_coast_day',
   'green_coast_night',
-  'moonlit_bay',
   'statue_of_liberty_day',
   'statue_of_liberty_night',
   'destroyed',
 ];
 
 export const resolveCanonicalHarborBgId = (bgTheme?: string): string => {
+  if (bgTheme === 'statue_of_liberty_night' || bgTheme === 'london_night' || bgTheme === 'green_coast_night') return 'green_coast_day';
+  if (bgTheme === 'london_night') return 'london_day';
   if (bgTheme === 'statue_of_liberty_night') return 'statue_of_liberty_day';
   return bgTheme && HARBOR_BACKGROUNDS.some((bg) => bg.id === bgTheme)
     ? bgTheme
@@ -228,7 +193,11 @@ export const isHarborBackgroundOwned = (
   const priceGold = Math.max(0, Number(bg.priceGold) || 0);
   if (bg.isFree || (priceGems === 0 && priceGold === 0)) return true;
   if (ownedBackgrounds.includes(bg.id)) return true;
-  if (bg.id === 'statue_of_liberty_day' && ownedBackgrounds.includes('statue_of_liberty_night')) {
+  if (
+    (bg.id === 'statue_of_liberty_day' && (ownedBackgrounds.includes('statue_of_liberty_night') || ownedBackgrounds.includes('statue_of_liberty_day'))) ||
+    (bg.id === 'london_day' && (ownedBackgrounds.includes('london_night') || ownedBackgrounds.includes('london_day'))) ||
+    (bg.id === 'green_coast_day' && (ownedBackgrounds.includes('green_coast_night') || ownedBackgrounds.includes('green_coast_day')))
+  ) {
     return true;
   }
   return false;
@@ -239,7 +208,14 @@ export const getHarborBackgroundUrl = (
   nightOverride?: boolean
 ): string => {
   const isNight = typeof nightOverride === 'boolean' ? nightOverride : isHarborNightTime();
-  const canonicalId = bgTheme === 'statue_of_liberty_night' ? 'statue_of_liberty_day' : bgTheme;
+  const canonicalId =
+    bgTheme === 'statue_of_liberty_night'
+      ? 'statue_of_liberty_day'
+      : bgTheme === 'london_night'
+      ? 'london_day'
+      : bgTheme === 'green_coast_night'
+      ? 'green_coast_day'
+      : bgTheme;
   const found = HARBOR_BACKGROUNDS.find((bg) => bg.id === canonicalId);
   if (found) {
     return isNight && found.nightImage ? found.nightImage : found.image;
@@ -370,15 +346,13 @@ export const getHarborThemeLayout = (
   bgTheme?: string,
   _portDestroyed?: boolean
 ): HarborThemeLayout => {
-  if (bgTheme === 'london_day' || bgTheme === 'london_night') {
+  if (bgTheme === 'london_day' || bgTheme === 'london_night' || bgTheme === 'london_day') {
     return LONDON_HARBOR_LAYOUT;
   }
   if (bgTheme === 'green_coast_day' || bgTheme === 'green_coast_night') {
     return GREEN_COAST_HARBOR_LAYOUT;
   }
-  if (bgTheme === 'moonlit_bay') {
-    return MOONLIT_BAY_HARBOR_LAYOUT;
-  }
+
   if (bgTheme === 'statue_of_liberty_day' || bgTheme === 'statue_of_liberty_night') {
     return STATUE_OF_LIBERTY_HARBOR_LAYOUT;
   }

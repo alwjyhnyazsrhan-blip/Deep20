@@ -16428,7 +16428,7 @@ export default function App() {
 
                         </div>
 
-                        {/* Fishing Net positioned directly below the front bow of the ship */}
+                        {/* Fishing Net positioned directly below the front bow of the ship, cropped by 50% from bottom */}
                         {!isShipDestroyed && ship.status === 'fishing' && (
                           <div
                             className="fishing-net-animation"
@@ -16439,6 +16439,8 @@ export default function App() {
                               width: 'calc(var(--ship-render-width) * 0.42)',
                               zIndex: 3,
                               pointerEvents: 'none',
+                              clipPath: 'polygon(0 0, 100% 0, 100% 50%, 0 50%)',
+                              WebkitClipPath: 'polygon(0 0, 100% 0, 100% 50%, 0 50%)',
                             }}
                           >
                             <img
