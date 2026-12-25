@@ -1,6 +1,17 @@
 import React, { useState } from 'react';
 import { normalizeLocalImageUrl } from '../utils/imagePreloader';
 
+interface TopBarHudShip {
+  id: string;
+  name?: string;
+  exists?: boolean;
+  status?: string;
+  isStealing?: boolean;
+  stealEndTime?: number;
+  stealTargetUid?: string;
+  stealTargetName?: string;
+}
+
 interface TopBarHudProps {
   gold: number;
   gems: number;
@@ -8,12 +19,8 @@ interface TopBarHudProps {
   level: number;
   avatar?: string;
   useCustomAvatarFrame?: boolean;
-  ships: Array<{
-    id: string;
-    name?: string;
-    exists?: boolean;
-    status?: string;
-  }>;
+  ships: TopBarHudShip[];
+  timerNow?: number;
   portDestroyed: boolean;
   unavengedAlertsCount: number;
   isOnline: boolean;
@@ -22,6 +29,7 @@ interface TopBarHudProps {
   onOpenFishStorage?: () => void;
   onOpenWarLog: () => void;
   onClickShipSlot: (shipId?: string) => void;
+  onClickStealIndicator?: (ship: TopBarHudShip) => void;
   onClickOfflineBanner: () => void;
   onRefreshPage?: () => void | Promise<void>;
   language?: string;
@@ -35,6 +43,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
   avatar,
   useCustomAvatarFrame = false,
   ships,
+  timerNow,
   portDestroyed,
   unavengedAlertsCount,
   isOnline,
@@ -43,6 +52,7 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
   onOpenFishStorage,
   onOpenWarLog,
   onClickShipSlot,
+  onClickStealIndicator,
   onClickOfflineBanner,
   onRefreshPage,
   language = 'ar',
@@ -436,6 +446,92 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
                 zIndex: 4,
               }}
             />
+          );
+        })}
+
+        {/* 3 Stealing Status Gem Orbs (1 per ship: left of each ship slot, red idle / glowing yellow stealing) */}
+        {[
+          { cx: '25.69%', cy: '34.1%', idx: 0 },
+          { cx: '43.47%', cy: '34.1%', idx: 1 },
+          { cx: '60.97%', cy: '34.3%', idx: 2 },
+        ].map(({ cx, cy, idx }) => {
+          const ship = ships[idx];
+          const nowMs = timerNow ?? Date.now();
+          const hasStealState = Boolean(
+            ship?.exists &&
+            (ship.isStealing || (typeof ship.stealEndTime === 'number' && ship.stealEndTime > 0))
+          );
+          const isActivelyStealing = Boolean(
+            hasStealState &&
+            typeof ship?.stealEndTime === 'number' &&
+            ship.stealEndTime > nowMs
+          );
+          const targetLabel = ship?.stealTargetName ? `@${ship.stealTargetName}` : (isEn ? 'harbor' : 'الميناء');
+          const shipLabel = ship?.name || (isEn ? `Ship ${idx + 1}` : `السفينة ${idx + 1}`);
+          const orbTitle = isActivelyStealing
+            ? (isEn
+                ? `${shipLabel} is stealing from ${targetLabel} — Tap to visit harbor`
+                : `${shipLabel} تسرق من ${targetLabel} — اضغط للانتقال للميناء`)
+            : ship?.exists
+              ? (isEn ? `${shipLabel} is not stealing` : `${shipLabel} لا تسرق حالياً`)
+              : (isEn ? `Ship slot ${idx + 1} (empty)` : `خانة السفينة ${idx + 1} (فارغة)`);
+
+          return (
+            <button
+              key={`steal-orb-${idx}`}
+              type="button"
+              onClick={() => {
+                if (isActivelyStealing && ship && onClickStealIndicator) {
+                  onClickStealIndicator(ship);
+                }
+              }}
+              disabled={!isActivelyStealing}
+              title={orbTitle}
+              aria-label={orbTitle}
+              style={{
+                position: 'absolute',
+                left: cx,
+                top: cy,
+                width: '4.1%',
+                height: '15.2%',
+                transform: 'translate(-50%, -50%)',
+                borderRadius: '50%',
+                padding: 0,
+                border: isActivelyStealing
+                  ? '1.5px solid #fef08a'
+                  : '1.5px solid #4a2a22',
+                background: isActivelyStealing
+                  ? 'radial-gradient(circle at 35% 30%, #fef9c3 0%, #facc15 36%, #eab308 68%, #a16207 100%)'
+                  : 'radial-gradient(circle at 35% 30%, #fca5a5 0%, #dc2626 30%, #991b1b 68%, #450a0a 100%)',
+                boxShadow: isActivelyStealing
+                  ? undefined
+                  : '0 0 5px rgba(153, 27, 27, 0.7), inset 0 -2px 5px rgba(0, 0, 0, 0.65), inset 0 2px 3px rgba(255, 210, 210, 0.55)',
+                animation: isActivelyStealing ? 'steal-orb-pulse 1.35s ease-in-out infinite' : 'none',
+                cursor: isActivelyStealing ? 'pointer' : 'default',
+                pointerEvents: isActivelyStealing ? 'auto' : 'none',
+                transition: 'background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease',
+                zIndex: 5,
+                overflow: 'hidden',
+              }}
+            >
+              {/* Glossy top-left gem highlight */}
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  top: '14%',
+                  left: '20%',
+                  width: '34%',
+                  height: '24%',
+                  borderRadius: '50%',
+                  background: isActivelyStealing
+                    ? 'rgba(255, 255, 255, 0.85)'
+                    : 'rgba(255, 225, 225, 0.5)',
+                  transform: 'rotate(-24deg)',
+                  pointerEvents: 'none',
+                }}
+              />
+            </button>
           );
         })}
 

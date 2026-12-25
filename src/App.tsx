@@ -2297,11 +2297,27 @@ export default function App() {
     return { allowed: true, message: '' };
   };
 
+  const doesShipHaveThiefCrew = (ship: ShipState | null | undefined): boolean =>
+    Boolean(
+      ship &&
+      ship.exists &&
+      Array.isArray(ship.assignedCrew) &&
+      ship.assignedCrew.includes('thief')
+    );
+
+  const doesShipHaveGuardCrew = (ship: ShipState | null | undefined): boolean =>
+    Boolean(
+      ship &&
+      ship.exists &&
+      Array.isArray(ship.assignedCrew) &&
+      ship.assignedCrew.some((c) => c === 'cop' || c === 'police')
+    );
+
   const hasActiveThiefCrew = (candidateShips: ShipState[] = ships): boolean =>
     Boolean(
       crewServicesRef.current?.thief ||
       crewServices.thief ||
-      candidateShips.some((s) => s.exists && (s.assignedCrew || []).includes('thief'))
+      candidateShips.some((s) => doesShipHaveThiefCrew(s))
     );
 
   const doesTargetHaveCopGuard = (targetPlayer: any): boolean =>
@@ -11785,16 +11801,16 @@ export default function App() {
     if (newlyArrived.length === 0) return;
     newlyArrived.forEach((r) => seenIncomingStealKeysRef.current.add(r.catchKey));
     const names = Array.from(new Set(newlyArrived.map((r) => `@${r.attackerName}`))).join('، ');
-    try {
-      playNotificationSound('ATTACK');
-    } catch {}
     showToast(
       `🚨 تحذير! القبطان ${names} يسرق من مينائك الآن! اضغط على سفينته للقبض عليه فوراً!`,
       'error'
     );
   }, [incomingStealingRaids, showToast]);
 
-  const handleCatchThiefShip = async (raid: (typeof incomingStealingRaids)[number]) => {
+  const handleCatchThiefShip = async (
+    raid: (typeof incomingStealingRaids)[number],
+    targetOwnShip?: ShipState | null
+  ) => {
     if (!raid || catchingStealKeysRef.current.has(raid.catchKey)) return;
     if (!isNetworkOnline()) {
       notifyOfflineBlocked('القبض على السفينة السارقة');
@@ -11803,6 +11819,24 @@ export default function App() {
 
     const activeUid = auth.currentUser?.uid || currentUser?.uid || '';
     if (!activeUid) return;
+
+    const targetShipForGuard =
+      targetOwnShip ||
+      shipsRef.current.find(
+        (os) =>
+          os.exists &&
+          raid.ship.stealTargetShipId &&
+          String(os.id) === String(raid.ship.stealTargetShipId)
+      ) ||
+      null;
+    if (!doesShipHaveGuardCrew(targetShipForGuard)) {
+      const targetShipLabel = targetShipForGuard?.name ? ` [${targetShipForGuard.name}]` : '';
+      showToast(
+        `🛡️ لا يمكنك القبض على السارق! يجب تعيين حارس السفن على السفينة${targetShipLabel} أولاً.`,
+        'warning'
+      );
+      return;
+    }
 
     catchingStealKeysRef.current.add(raid.catchKey);
     const now = Date.now();
@@ -11875,7 +11909,7 @@ export default function App() {
           fishName: raid.fishName,
           recoveredFish: earnedSoFar,
           defenderName: username || 'قبطان',
-          catcherHasCop: hasActiveThiefCrew(ships),
+          catcherHasCop: true,
         });
       }
     } finally {
@@ -17020,27 +17054,33 @@ export default function App() {
                     >
                       <span style={{ fontSize: '16px' }}>🚨</span>
                       <span>
-                        يتم سرقة مينائك الآن من {uniqueThiefNames} ({incomingStealingRaids.length} {incomingStealingRaids.length > 1 ? 'سفن' : 'سفينة'}) — اضغط على سفينة اللص للقبض عليه!
+                        يتم سرقة مينائك الآن من {uniqueThiefNames} ({incomingStealingRaids.length} {incomingStealingRaids.length > 1 ? 'سفن' : 'سفينة'}) — {doesShipHaveGuardCrew(pairedOwnByRaid[0]?.ownShip) ? 'اضغط على سفينة اللص للقبض عليه!' : 'عيّن حارس السفن على السفينة للقبض عليه!'}
                       </span>
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void handleCatchThiefShip(incomingStealingRaids[0]);
+                          void handleCatchThiefShip(incomingStealingRaids[0], pairedOwnByRaid[0]?.ownShip);
                         }}
                         style={{
-                          background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
-                          border: '1.5px solid #bfdbfe',
+                          background: doesShipHaveGuardCrew(pairedOwnByRaid[0]?.ownShip)
+                            ? 'linear-gradient(135deg, #2563eb, #1d4ed8)'
+                            : 'linear-gradient(135deg, #475569, #334155)',
+                          border: doesShipHaveGuardCrew(pairedOwnByRaid[0]?.ownShip)
+                            ? '1.5px solid #bfdbfe'
+                            : '1.5px solid #94a3b8',
                           borderRadius: '999px',
                           padding: '3px 12px',
-                          color: '#ffffff',
+                          color: doesShipHaveGuardCrew(pairedOwnByRaid[0]?.ownShip) ? '#ffffff' : '#fde68a',
                           fontSize: '12px',
                           fontWeight: 900,
                           cursor: 'pointer',
-                          boxShadow: '0 2px 10px rgba(37, 99, 235, 0.8)',
+                          boxShadow: doesShipHaveGuardCrew(pairedOwnByRaid[0]?.ownShip)
+                            ? '0 2px 10px rgba(37, 99, 235, 0.8)'
+                            : 'none',
                         }}
                       >
-                        🚔 اقبض عليه
+                        {doesShipHaveGuardCrew(pairedOwnByRaid[0]?.ownShip) ? '🚔 اقبض عليه' : '🛡️ يحتاج حارس السفن'}
                       </button>
                     </div>
 
@@ -17074,6 +17114,7 @@ export default function App() {
                       const thiefDxPx = targetFacesRight ? -BOW_TO_BOW_OFFSET_PX : BOW_TO_BOW_OFFSET_PX;
                       const thiefDyPx = -extraSlotsBelow * 105;
                       const thiefShipLevel = typeof raid.ship.level === 'number' ? raid.ship.level : 1;
+                      const canCatchThisRaid = doesShipHaveGuardCrew(targetOwn);
 
                       return (
                         <React.Fragment key={`incoming-thief-${raid.catchKey}`}>
@@ -17081,9 +17122,13 @@ export default function App() {
                             className="ship"
                             onClick={(e) => {
                               e.stopPropagation();
-                              void handleCatchThiefShip(raid);
+                              void handleCatchThiefShip(raid, targetOwn);
                             }}
-                            title={`سفينة لص تابعة للقبطان @${raid.attackerName} — اضغط للقبض عليه!`}
+                            title={
+                              canCatchThisRaid
+                                ? `سفينة لص تابعة للقبطان @${raid.attackerName} — اضغط للقبض عليه!`
+                                : `سفينة لص تابعة للقبطان @${raid.attackerName} — يجب تعيين حارس السفن على [${targetOwn?.name || 'السفينة'}] للقبض عليه!`
+                            }
                             style={{
                               position: 'absolute',
                               left: destLeft,
@@ -17168,22 +17213,26 @@ export default function App() {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    void handleCatchThiefShip(raid);
+                                    void handleCatchThiefShip(raid, targetOwn);
                                   }}
-                                  className="animate-pulse hover:scale-105 active:scale-95 transition-transform"
+                                  className={canCatchThisRaid ? 'animate-pulse hover:scale-105 active:scale-95 transition-transform' : 'transition-transform'}
                                   style={{
-                                    background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
-                                    border: '2px solid #93c5fd',
+                                    background: canCatchThisRaid
+                                      ? 'linear-gradient(135deg, #2563eb, #1d4ed8)'
+                                      : 'linear-gradient(135deg, #475569, #334155)',
+                                    border: canCatchThisRaid ? '2px solid #93c5fd' : '2px solid #94a3b8',
                                     borderRadius: '999px',
                                     padding: '4px 14px',
                                     fontSize: '12px',
                                     fontWeight: 900,
-                                    color: '#ffffff',
+                                    color: canCatchThisRaid ? '#ffffff' : '#fde68a',
                                     cursor: 'pointer',
-                                    boxShadow: '0 0 16px rgba(59, 130, 246, 0.9), 0 4px 10px rgba(0,0,0,0.65)',
+                                    boxShadow: canCatchThisRaid
+                                      ? '0 0 16px rgba(59, 130, 246, 0.9), 0 4px 10px rgba(0,0,0,0.65)'
+                                      : '0 4px 10px rgba(0,0,0,0.5)',
                                   }}
                                 >
-                                  🚔 اقبض عليه!
+                                  {canCatchThisRaid ? '🚔 اقبض عليه!' : '🛡️ عيّن حارس السفن للقبض عليه'}
                                 </button>
                               </div>
 
@@ -22283,7 +22332,9 @@ export default function App() {
                     .filter((s) => selectedOwnShipIds.includes(s.id) && availableSet.has(s.id))
                     .slice(0, 1);
                   const selectedShip = chosenShips[0] || null;
-                  const thiefActive = hasActiveThiefCrew(activeFleet);
+                  const selectedShipHasThief = doesShipHaveThiefCrew(selectedShip);
+                  const availableThiefQty = getCrewInventoryQty(crewInventory, 'thief');
+                  const thiefActive = selectedShip ? selectedShipHasThief : hasActiveThiefCrew(activeFleet);
                   const raidMetrics = computeStealRaidMetrics(chosenShips, inspectedPlayer, thiefActive, selectedVisitedShip);
 
                   const selectShipForRaid = (shipObj: ShipState) => {
@@ -22339,6 +22390,14 @@ export default function App() {
                     if (liveShipCooldownRem > 0) {
                       showToast(
                         `⏳ السفينة [${liveShip.name}] في فترة التهدئة! انتظر ${formatFishingCountdown(liveShipCooldownRem)} للسرقة بها مجدداً.`,
+                        'warning'
+                      );
+                      return;
+                    }
+
+                    if (!doesShipHaveThiefCrew(liveShip)) {
+                      showToast(
+                        `🥷 يجب تعيين حرامي السفن على السفينة [${liveShip.name}] أولاً قبل إرسالها للسرقة!`,
                         'warning'
                       );
                       return;
@@ -22540,8 +22599,15 @@ export default function App() {
                                       }}>
                                         {s.name}
                                       </div>
-                                      <div style={{ fontSize: '23px', color: '#cbd5e1', marginTop: '4px' }}>
-                                        مستوى {lvl} • ⚔️ {shipPower.toLocaleString()} • 📦 {shipCargo.toLocaleString()}
+                                      <div style={{ fontSize: '23px', color: '#cbd5e1', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                        <span>مستوى {lvl} • ⚔️ {shipPower.toLocaleString()} • 📦 {shipCargo.toLocaleString()}</span>
+                                        <span style={{
+                                          fontSize: '19px',
+                                          fontWeight: 900,
+                                          color: doesShipHaveThiefCrew(s) ? '#4ade80' : '#fca5a5',
+                                        }}>
+                                          {doesShipHaveThiefCrew(s) ? '• 🥷 حرامي السفن معيّن' : '• ⚠️ بدون حرامي السفن'}
+                                        </span>
                                       </div>
                                     </div>
                                   </div>
@@ -22635,8 +22701,14 @@ export default function App() {
                               style={{ width: '74px', height: '74px', objectFit: 'contain', borderRadius: '14px', background: 'rgba(255,255,255,0.06)', padding: '6px' }}
                             />
                             <div>
-                              <div style={{ fontSize: '28px', fontWeight: '900', color: thiefActive ? '#4ade80' : '#f8fafc' }}>
-                                {thiefActive ? '✅ السارق نشط (+40% غنائم إضافية)' : '🥷 السارق غير مفعل حالياً'}
+                              <div style={{ fontSize: '28px', fontWeight: '900', color: selectedShipHasThief ? '#4ade80' : '#fca5a5' }}>
+                                {selectedShip
+                                  ? (selectedShipHasThief
+                                      ? `✅ حرامي السفن معيّن على [${selectedShip.name}] (+40% غنائم إضافية)`
+                                      : `⚠️ يجب تعيين حرامي السفن على [${selectedShip.name}] قبل إرسالها للسرقة`)
+                                  : (thiefActive
+                                      ? '✅ لديك حرامي سفن — اختر السفينة المعيّن عليها'
+                                      : '🥷 حرامي السفن غير معيّن حالياً')}
                               </div>
                               <div style={{ fontSize: '22px', color: raidMetrics.targetHasCop ? '#fca5a5' : '#94a3b8', marginTop: '4px' }}>
                                 {raidMetrics.targetHasCop
@@ -22646,33 +22718,55 @@ export default function App() {
                             </div>
                           </div>
 
-                          {!thiefActive && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void handlePurchase({
-                                  category: 'crew',
-                                  itemId: 'thief',
-                                  itemName: 'السارق (حرامي السفن)',
-                                  costType: 'gems',
-                                  price: 30,
-                                  targetShipId: chosenShips[0]?.id || activeFleet[0]?.id || 's1',
-                                });
-                              }}
-                              style={{
-                                background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
-                                border: '2px solid #93c5fd',
-                                color: '#ffffff',
-                                borderRadius: '14px',
-                                padding: '12px 20px',
-                                fontSize: '25px',
-                                fontWeight: '900',
-                                cursor: 'pointer',
-                                whiteSpace: 'nowrap'
-                              }}
-                            >
-                              توظيف السارق 💎 30
-                            </button>
+                          {selectedShip && !selectedShipHasThief && (
+                            availableThiefQty > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  assignCrewToShip('thief', selectedShip.id);
+                                }}
+                                style={{
+                                  background: 'linear-gradient(135deg, #16a34a, #15803d)',
+                                  border: '2px solid #86efac',
+                                  color: '#ffffff',
+                                  borderRadius: '14px',
+                                  padding: '12px 20px',
+                                  fontSize: '24px',
+                                  fontWeight: '900',
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                تعيين السارق ({availableThiefQty})
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handlePurchase({
+                                    category: 'crew',
+                                    itemId: 'thief',
+                                    itemName: 'السارق (حرامي السفن)',
+                                    costType: 'gems',
+                                    price: 30,
+                                    targetShipId: selectedShip.id,
+                                  });
+                                }}
+                                style={{
+                                  background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                                  border: '2px solid #93c5fd',
+                                  color: '#ffffff',
+                                  borderRadius: '14px',
+                                  padding: '12px 20px',
+                                  fontSize: '25px',
+                                  fontWeight: '900',
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                توظيف السارق 💎 30
+                              </button>
+                            )
                           )}
                         </div>
                       </div>
@@ -22682,22 +22776,24 @@ export default function App() {
                         type="button"
                         onClick={launchSingleShipSteal}
                         style={{
-                          background: selectedShip && selectedShipCooldownRemMs <= 0
+                          background: selectedShip && selectedShipCooldownRemMs <= 0 && selectedShipHasThief
                             ? 'linear-gradient(to bottom, #f59e0b, #b45309)'
                             : 'linear-gradient(to bottom, #475569, #334155)',
-                          border: selectedShip && selectedShipCooldownRemMs <= 0 ? '2.5px solid #fde68a' : '2px solid #64748b',
-                          color: selectedShip && selectedShipCooldownRemMs <= 0 ? '#111827' : '#fde68a',
+                          border: selectedShip && selectedShipCooldownRemMs <= 0 && selectedShipHasThief ? '2.5px solid #fde68a' : '2px solid #64748b',
+                          color: selectedShip && selectedShipCooldownRemMs <= 0 && selectedShipHasThief ? '#111827' : '#fde68a',
                           borderRadius: '20px',
                           padding: '22px 26px',
                           fontWeight: '900',
                           fontSize: '34px',
-                          cursor: selectedShip && selectedShipCooldownRemMs <= 0 ? 'pointer' : 'not-allowed',
-                          boxShadow: selectedShip && selectedShipCooldownRemMs <= 0 ? '0 8px 22px rgba(245, 158, 11, 0.45)' : 'none',
+                          cursor: selectedShip && selectedShipCooldownRemMs <= 0 && selectedShipHasThief ? 'pointer' : 'not-allowed',
+                          boxShadow: selectedShip && selectedShipCooldownRemMs <= 0 && selectedShipHasThief ? '0 8px 22px rgba(245, 158, 11, 0.45)' : 'none',
                           marginTop: '4px'
                         }}
                       >
                         {selectedShip
-                          ? '🏴‍☠️ إطلاق عملية السرقة والتسلل (5 دقائق)'
+                          ? (selectedShipHasThief
+                              ? '🏴‍☠️ إطلاق عملية السرقة والتسلل (5 دقائق)'
+                              : '🥷 عيّن حرامي السفن على هذه السفينة أولاً')
                           : selectedShipCooldownRemMs > 0
                             ? `⏳ انتظر ${formatFishingCountdown(selectedShipCooldownRemMs)} للسرقة مجدداً`
                             : '⚠️ لا توجد سفينة متاحة حالياً — اختر أو أوقف سفينة'}
@@ -25705,6 +25801,7 @@ export default function App() {
         avatar={avatar}
         useCustomAvatarFrame={useCustomAvatarFrame}
         ships={ships}
+        timerNow={timerNow}
         portDestroyed={portDestroyed}
         unavengedAlertsCount={attackLogs.filter(a => !a.isAvenged).length + supportGifts.filter(g => !g.claimed).length}
         isOnline={isOnline}
@@ -25717,6 +25814,50 @@ export default function App() {
             setShipDetailsModalShipId(shipId);
           } else {
             setActiveTab('warehouse');
+          }
+        }}
+        onClickStealIndicator={async (ship) => {
+          const targetUidRaw = String(ship.stealTargetUid || '').trim();
+          const targetUid = targetUidRaw ? resolveCanonicalUid(targetUidRaw) : '';
+          const targetNameNorm = String(ship.stealTargetName || '').trim().toLowerCase();
+
+          let targetPlayer = realPlayers.find((p) => {
+            const pCanonical = getTargetDefenderId(p);
+            if (targetUid && (p.id === targetUid || p.userId === targetUid || p.id === targetUidRaw || p.userId === targetUidRaw || pCanonical === targetUid)) {
+              return true;
+            }
+            if (targetNameNorm && String(p.username || '').trim().toLowerCase() === targetNameNorm) {
+              return true;
+            }
+            return false;
+          });
+
+          if (!targetPlayer && targetUid) {
+            try {
+              const fetched = await getUserDoc(targetUid);
+              if (fetched) {
+                targetPlayer = {
+                  ...fetched,
+                  id: fetched.id || targetUid,
+                  userId: fetched.userId || fetched.id || targetUid,
+                };
+              }
+            } catch {
+              // ignore fetch error and fall through to warning toast
+            }
+          }
+
+          if (targetPlayer) {
+            setShipDetailsModalShipId(null);
+            setActiveTab('harbor');
+            await handleOpenProfile(targetPlayer, true);
+          } else {
+            showToast(
+              language === 'en'
+                ? '⚠️ Could not find the harbor currently being raided.'
+                : '⚠️ تعذر العثور على الميناء الذي تسرق منه هذه السفينة حالياً.',
+              'warning'
+            );
           }
         }}
         onClickOfflineBanner={() =>
