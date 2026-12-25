@@ -1,6 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
-import { getAuth } from 'firebase/auth';
+import {
+  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import firebaseAppletConfig from '../firebase-applet-config.json';
 
 export const firebaseConfig = {
@@ -25,5 +33,40 @@ if (typeof window !== 'undefined') {
     });
 }
 
-// Initialize Firebase Auth strictly once
-export const auth = getAuth(app);
+// Initialize Firebase Auth strictly once with durable persistent storage
+// (IndexedDB first, falling back to localStorage, then sessionStorage)
+let initializedAuth: Auth;
+try {
+  initializedAuth = initializeAuth(app, {
+    persistence: [
+      indexedDBLocalPersistence,
+      browserLocalPersistence,
+      browserSessionPersistence,
+    ],
+  });
+} catch {
+  // Already initialized (e.g., hot reload) — reuse existing instance
+  initializedAuth = getAuth(app);
+}
+export const auth: Auth = initializedAuth;
+
+/**
+ * Ensures Firebase Auth persistence matches the user's "Remember Me" choice.
+ * When rememberMe is true (default), prefers IndexedDB with localStorage fallback
+ * so the login session survives closing/reopening the browser, PWA, or WebView.
+ */
+export async function ensureAuthPersistence(rememberMe: boolean = true): Promise<void> {
+  if (!rememberMe) {
+    try {
+      await setPersistence(auth, browserSessionPersistence);
+    } catch {}
+    return;
+  }
+  try {
+    await setPersistence(auth, indexedDBLocalPersistence);
+  } catch {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {}
+  }
+}

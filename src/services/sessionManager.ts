@@ -24,6 +24,9 @@ export interface DeviceDetails {
   formatted: string;
 }
 
+const DEVICE_ID_STORAGE_KEY = 'kotd_device_id';
+const SESSION_ID_STORAGE_KEY = 'kotd_session_id';
+
 let inMemorySessionId: string | null = null;
 let inMemoryDeviceId: string | null = null;
 let inMemoryLoginInProgress = false;
@@ -58,6 +61,15 @@ function hashFingerprint(input: string): string {
 
 export function getOrCreateDeviceId(): string {
   if (inMemoryDeviceId) return inMemoryDeviceId;
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage?.getItem(DEVICE_ID_STORAGE_KEY);
+      if (saved && saved.trim()) {
+        inMemoryDeviceId = saved.trim();
+        return inMemoryDeviceId;
+      }
+    } catch {}
+  }
   if (typeof navigator === 'undefined') {
     inMemoryDeviceId = 'dev_ssr';
     return inMemoryDeviceId;
@@ -66,6 +78,11 @@ export function getOrCreateDeviceId(): string {
   const scr = typeof screen !== 'undefined' ? `${screen.width}x${screen.height}x${screen.colorDepth}` : '';
   const raw = `${navigator.userAgent || ''}|${navigator.platform || ''}|${navigator.language || ''}|${scr}|${tz}`;
   inMemoryDeviceId = `dev_${hashFingerprint(raw)}`;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage?.setItem(DEVICE_ID_STORAGE_KEY, inMemoryDeviceId);
+    } catch {}
+  }
   return inMemoryDeviceId;
 }
 
@@ -117,22 +134,42 @@ export function generateSessionId(): string {
 }
 
 export function getLocalSessionId(): string | null {
-  return inMemorySessionId;
+  if (inMemorySessionId) return inMemorySessionId;
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage?.getItem(SESSION_ID_STORAGE_KEY);
+      if (saved && saved.trim()) {
+        inMemorySessionId = saved.trim();
+        return inMemorySessionId;
+      }
+    } catch {}
+  }
+  return null;
 }
 
 export function setLocalSessionId(sessionId: string): void {
   inMemorySessionId = sessionId;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage?.setItem(SESSION_ID_STORAGE_KEY, sessionId);
+    } catch {}
+  }
 }
 
 export function clearLocalSessionId(): void {
   inMemorySessionId = null;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage?.removeItem(SESSION_ID_STORAGE_KEY);
+    } catch {}
+  }
 }
 
 /**
  * Completely wipes in-memory user/session state and accessible cookies when a user account is deleted.
  */
 export function clearAllUserLocalData(_uid?: string | null): void {
-  inMemorySessionId = null;
+  clearLocalSessionId();
   inMemoryDeviceId = null;
   inMemoryLoginInProgress = false;
 

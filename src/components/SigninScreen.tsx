@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { auth } from '../firebase';
+import { auth, ensureAuthPersistence } from '../firebase';
 import {
   signInWithEmailAndPassword,
   GoogleAuthProvider,
@@ -71,6 +71,7 @@ export default function SigninScreen({
         setError('');
         setLoginInProgress(true);
         try {
+          await ensureAuthPersistence(true);
           const { GoogleAuthProvider: GProvider, signInWithCredential } = await import('firebase/auth');
           const credential = GProvider.credential(idToken);
           const result = await signInWithCredential(auth, credential);
@@ -137,6 +138,7 @@ export default function SigninScreen({
     const displayName = googleEmailFallback.split('@')[0];
 
     try {
+      await ensureAuthPersistence(true);
       const result = await signInWithEmailAndPassword(auth, googleEmailFallback.trim(), shadowPassword);
       if (result.user && result.user.email) {
         const name = resolveRealUsername(
@@ -252,6 +254,7 @@ export default function SigninScreen({
         }
       }
 
+      await ensureAuthPersistence(rememberMe);
       const result = await signInWithEmailAndPassword(auth, targetEmail, password);
       if (result.user && result.user.email) {
         let firestoreUsername = '';
@@ -309,6 +312,7 @@ export default function SigninScreen({
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
 
+      await ensureAuthPersistence(true);
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
 

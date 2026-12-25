@@ -561,7 +561,10 @@ function setAuthSessionFlag(): void {
     } catch {}
   }
   if (typeof document !== 'undefined') {
-    document.cookie = 'kotd_auth=1; path=/; max-age=31536000; SameSite=Lax';
+    const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+    document.cookie = isHttps
+      ? 'kotd_auth=1; path=/; max-age=31536000; SameSite=None; Secure'
+      : 'kotd_auth=1; path=/; max-age=31536000; SameSite=Lax';
   }
 }
 
@@ -572,7 +575,10 @@ function clearAuthSessionFlag(): void {
     } catch {}
   }
   if (typeof document !== 'undefined') {
-    document.cookie = 'kotd_auth=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
+    const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+    document.cookie = isHttps
+      ? 'kotd_auth=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=None; Secure'
+      : 'kotd_auth=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
   }
 }
 
@@ -6714,6 +6720,44 @@ export default function App() {
         setUserDocReadyUid(user.uid);
       } else if (!isDeletingAccount.current) {
         if (!isActivelyLoggingIn) {
+          // Retry once after a short delay in case of a transient empty read/cold connection
+          await new Promise((res) => setTimeout(res, 600));
+          const retriedDoc = await getUserDoc(user.uid).catch(() => null);
+          if (retriedDoc) {
+            applyFirestoreUserData(retriedDoc, { isInitialLoad: true });
+            activeAuthUidRef.current = user.uid;
+            isLoadedFromFirebase.current = true;
+            setUserDocReadyUid(user.uid);
+            attachUserRealtimeListener();
+            setIsLoggedIn(true);
+            setLoadingFirebase(false);
+            return;
+          }
+          // Check if the user's progress exists under a legacy UID with the same email before forcing sign-out
+          const legacyFallback = cleanEmail ? await findBestLegacyAccountByEmail(cleanEmail, user.uid).catch(() => null) : null;
+          if (legacyFallback) {
+            const migratedData = {
+              ...legacyFallback.data,
+              userId: user.uid,
+              googleUid: user.uid,
+              authProvider: user.providerData?.[0]?.providerId || legacyFallback.data.authProvider || 'firebase',
+              email: cleanEmail,
+              migratedFromUid: legacyFallback.id,
+              updatedAt: new Date().toISOString(),
+            };
+            await upsertUserDoc(user.uid, migratedData, { allowCreate: true }).catch((err) => {
+              console.error('[Supabase Migrate Existing User Error]:', err);
+            });
+            await registerNewUserSession(user.uid);
+            applyFirestoreUserData(migratedData, { isInitialLoad: true });
+            activeAuthUidRef.current = user.uid;
+            isLoadedFromFirebase.current = true;
+            setUserDocReadyUid(user.uid);
+            attachUserRealtimeListener();
+            setIsLoggedIn(true);
+            setLoadingFirebase(false);
+            return;
+          }
           console.warn('[Supabase DB Check] User row does not exist in public.users on load/refresh (deleted). Forcing immediate sign out...');
           await handleImmediateSignOutOnDeletion('⚠️ لم يتم العثور على بيانات هذا الحساب في قاعدة البيانات (تم حذفه). تم تسجيل الخروج تلقائياً.');
           return;
@@ -6909,52 +6953,94 @@ export default function App() {
 
   // --- Firebase Auth State & Direct Supabase Sync ---
   useEffect(() => {
+    let isCancelled = false;
+
     // Quick IndexedDB check to sync session flag if a session already exists
     if (!hasStoredAuthSession()) {
       checkHasStoredFirebaseUser().then((hasStored) => {
-        if (hasStored) {
+        if (!isCancelled && hasStored) {
           setAuthSessionFlag();
           setIsLoggedIn(true);
         }
       });
     }
 
-    // Safety fallback: only if Firebase Auth takes more than 5000ms (e.g. extreme network stall)
+    // Safety fallback: only if Firebase Auth takes more than 8000ms (e.g. extreme network stall)
     const fallbackTimer = setTimeout(() => {
+      if (isCancelled) return;
       setAuthResolved(true);
       setLoadingFirebase(false);
-    }, 5000);
+    }, 8000);
+
+    const hydrateSignedInUser = async (user: any) => {
+      if (isCancelled) return;
+      setAuthSessionFlag();
+      setCurrentUser(user);
+      setIsLoggedIn(true);
+      try {
+        await loadAndSubscribeUserDocRef.current?.(user);
+      } catch (err) {
+        console.error('[Supabase Bootstrap Error]:', err);
+      } finally {
+        if (!isCancelled) setLoadingFirebase(false);
+      }
+    };
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      if (isCancelled) return;
+      if (user) {
+        clearTimeout(fallbackTimer);
+        setAuthResolved(true);
+        await hydrateSignedInUser(user);
+        return;
+      }
+
+      // Wait for Firebase Auth persistence (IndexedDB / localStorage) to fully settle
+      // before concluding the user is genuinely signed out.
+      if (typeof (auth as any).authStateReady === 'function') {
+        try {
+          await (auth as any).authStateReady();
+        } catch {}
+      }
+      if (isCancelled) return;
+      if (auth.currentUser) {
+        clearTimeout(fallbackTimer);
+        setAuthResolved(true);
+        await hydrateSignedInUser(auth.currentUser);
+        return;
+      }
+
+      // If IndexedDB still contains a Firebase Auth user record, give restoration one extra beat
+      const stillHasStored = await checkHasStoredFirebaseUser();
+      if (isCancelled) return;
+      if (stillHasStored) {
+        await new Promise((res) => setTimeout(res, 700));
+        if (isCancelled) return;
+        if (auth.currentUser) {
+          clearTimeout(fallbackTimer);
+          setAuthResolved(true);
+          await hydrateSignedInUser(auth.currentUser);
+          return;
+        }
+      }
+
       clearTimeout(fallbackTimer);
       setAuthResolved(true);
-      if (user) {
-        setAuthSessionFlag();
-        setCurrentUser(user);
-        setIsLoggedIn(true);
-        try {
-          await loadAndSubscribeUserDocRef.current?.(user);
-        } catch (err) {
-          console.error('[Supabase Bootstrap Error]:', err);
-        } finally {
-          setLoadingFirebase(false);
-        }
-      } else {
-        clearAuthSessionFlag();
-        setCurrentUser(null);
-        setIsLoggedIn(false);
-        isLoadedFromFirebase.current = false;
-        activeAuthUidRef.current = null;
-        setUserDocReadyUid(null);
-        setLoadingFirebase(false);
-        if (unsubUserSnapshot.current) {
-          unsubUserSnapshot.current();
-          unsubUserSnapshot.current = null;
-        }
+      clearAuthSessionFlag();
+      setCurrentUser(null);
+      setIsLoggedIn(false);
+      isLoadedFromFirebase.current = false;
+      activeAuthUidRef.current = null;
+      setUserDocReadyUid(null);
+      setLoadingFirebase(false);
+      if (unsubUserSnapshot.current) {
+        unsubUserSnapshot.current();
+        unsubUserSnapshot.current = null;
       }
     });
 
     return () => {
+      isCancelled = true;
       clearTimeout(fallbackTimer);
       unsubscribeAuth();
       if (unsubUserSnapshot.current) {
@@ -7005,7 +7091,7 @@ export default function App() {
     language, showDeathBanners, showAttackNotifications, showChestNotifications,
     showPopupAlerts, disableAnimatedBackground, powerSaver, showSoundTones,
     customizeIconFunctions, showRelatedAlerts, disableQuickChat, powerSaverLogin,
-    stopRogueAlliances, heatingEnergyIndex, isMusicMuted, isSfxMuted, lowGraphics, ownedBackgrounds
+    stopRogueAlliances, heatingEnergyIndex, isMusicMuted, isSfxMuted, lowGraphics, graphicsQuality, ownedBackgrounds
   ]);
 
   // --- Active Session Validation (Focus + Realtime User Listener) ---
