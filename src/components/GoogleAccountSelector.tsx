@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { auth } from '../firebase';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithPopup, browserPopupRedirectResolver } from 'firebase/auth';
 import { registerNewUserSession } from '../services/sessionManager';
 import { extractEmailUsername, resolveRealUsername } from '../utils/playerIdentity';
 import { findUsersByEmail } from '../services/supabaseDb';
@@ -27,7 +27,7 @@ export default function GoogleAccountSelector({ onSelectAccount }: GoogleAccount
         prompt: 'select_account'
       });
 
-      const result = await signInWithPopup(auth, provider);
+      const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       const user = result.user;
 
       if (user && user.email) {

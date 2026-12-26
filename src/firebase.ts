@@ -6,6 +6,7 @@ import {
   indexedDBLocalPersistence,
   browserLocalPersistence,
   browserSessionPersistence,
+  browserPopupRedirectResolver,
   setPersistence,
   type Auth,
 } from 'firebase/auth';
@@ -35,6 +36,7 @@ if (typeof window !== 'undefined') {
 
 // Initialize Firebase Auth strictly once with durable persistent storage
 // (IndexedDB first, falling back to localStorage, then sessionStorage)
+// AND browserPopupRedirectResolver so Google signInWithPopup works reliably.
 let initializedAuth: Auth;
 try {
   initializedAuth = initializeAuth(app, {
@@ -43,6 +45,7 @@ try {
       browserLocalPersistence,
       browserSessionPersistence,
     ],
+    popupRedirectResolver: browserPopupRedirectResolver,
   });
 } catch {
   // Already initialized (e.g., hot reload) — reuse existing instance

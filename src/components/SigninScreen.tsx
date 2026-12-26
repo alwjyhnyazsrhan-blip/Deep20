@@ -4,6 +4,7 @@ import {
   signInWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
+  browserPopupRedirectResolver,
   sendPasswordResetEmail,
 } from 'firebase/auth';
 import { findUsersByEmail, findUsersByUsername, getUserDoc } from '../services/supabaseDb';
@@ -313,7 +314,7 @@ export default function SigninScreen({
       provider.setCustomParameters({ prompt: 'select_account' });
 
       await ensureAuthPersistence(true);
-      const result = await signInWithPopup(auth, provider);
+      const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       const user = result.user;
 
       if (user && user.email) {
@@ -337,30 +338,46 @@ export default function SigninScreen({
         await registerNewUserSession(user.uid);
         setLoginInProgress(false);
         onSuccess(name, user.email);
+      } else {
+        throw new Error('تعذر استرجاع البريد الإلكتروني لحساب Google.');
       }
     } catch (err: any) {
       setLoginInProgress(false);
+      console.error('Google signin error:', err);
+      const errCode = String(err?.code || '');
       let userFriendlyMessage = 'حدث خطأ غير متوقع أثناء تسجيل الدخول عبر Google.';
 
-      if (err.code === 'auth/popup-blocked') {
+      if (errCode === 'auth/popup-blocked') {
         userFriendlyMessage = 'تم حظر النافذة المنبثقة من قبل المتصفح. يمكنك استخدام الدخول السريع أدناه.';
+        setCurrentHostname(window.location.hostname);
         setShowDomainModal(true);
       } else if (
-        err.code === 'auth/cancelled-popup-request' ||
-        err.code === 'auth/popup-closed-by-user'
+        errCode === 'auth/cancelled-popup-request' ||
+        errCode === 'auth/popup-closed-by-user'
       ) {
         userFriendlyMessage = 'تم إغلاق نافذة تسجيل الدخول عبر Google.';
-      } else if (err.code === 'auth/network-request-failed') {
-        userFriendlyMessage = 'تعذر فتح نافذة Google المنبثقة. تم فتح بوابة الدخول السريع ببريد Google.';
+      } else if (errCode === 'auth/network-request-failed') {
+        userFriendlyMessage = 'تعذر الاتصال بخدمة Google. تحقق من اتصال الإنترنت أو استخدم الدخول السريع.';
         setCurrentHostname(window.location.hostname);
         setShowDomainModal(true);
       } else if (
-        err.code === 'auth/unauthorized-domain' ||
-        (err.message && err.message.includes('unauthorized-domain'))
+        errCode === 'auth/unauthorized-domain' ||
+        (err?.message && err.message.includes('unauthorized-domain'))
       ) {
-        userFriendlyMessage = 'هذا النطاق غير مصرّح به لتسجيل الدخول عبر Google في مشروع Firebase.';
+        userFriendlyMessage = 'هذا النطاق غير مصرّح به لتسجيل الدخول عبر Google في مشروع Firebase. يمكنك استخدام الدخول السريع.';
         setCurrentHostname(window.location.hostname);
         setShowDomainModal(true);
+      } else if (
+        errCode === 'auth/operation-not-supported-in-this-environment' ||
+        errCode === 'auth/web-storage-unsupported'
+      ) {
+        userFriendlyMessage = 'المتصفح الحالي لا يدعم نافذة Google المنبثقة. يمكنك استخدام بوابة الدخول السريع.';
+        setCurrentHostname(window.location.hostname);
+        setShowDomainModal(true);
+      } else if (errCode === 'auth/account-exists-with-different-credential') {
+        userFriendlyMessage = 'يوجد حساب مسجل بهذا البريد بطريقة دخول أخرى. يرجى تسجيل الدخول بالبريد وكلمة المرور.';
+      } else if (errCode === 'auth/operation-not-allowed') {
+        userFriendlyMessage = 'تسجيل الدخول عبر Google غير مفعّل في إعدادات المصادقة.';
       }
       setError(userFriendlyMessage);
     } finally {

@@ -400,11 +400,11 @@ function GoogleLoginTunnelHelper() {
     const runTunnel = async () => {
       setStatus('loading');
       try {
-        const { GoogleAuthProvider, signInWithPopup } = await import('firebase/auth');
+        const { GoogleAuthProvider, signInWithPopup, browserPopupRedirectResolver } = await import('firebase/auth');
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
         
-        const result = await signInWithPopup(auth, provider);
+        const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
         const user = result.user;
         
         if (user && user.email) {
