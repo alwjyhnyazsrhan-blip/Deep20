@@ -1,7 +1,14 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import tribeMonsterIconImg from '../assets/images/tribe_monster_icon_1796481600139.webp';
+import barqShipTransparentImg from '../assets/images/ship_barq_transparent.webp';
+import eisarShipTransparentImg from '../assets/images/ship_eisar_transparent.webp';
+import borkanShipTransparentImg from '../assets/images/ship_borkan_transparent.webp';
+import sardineFishTransparentImg from '../assets/images/fish_sardine_transparent.webp';
+import mackerelFishTransparentImg from '../assets/images/fish_mackerel_transparent.webp';
+import sunfishFishTransparentImg from '../assets/images/fish_sunfish_transparent.webp';
+import tunaFishTransparentImg from '../assets/images/fish_tuna_transparent.webp';
 import { auth } from '../firebase';
-import { supabase } from '../supabase';
+import { isTransientNetworkError, supabase } from '../supabase';
 import {
   tribeNameExists,
   createTribeDoc,
@@ -19,7 +26,7 @@ import {
   recordTribeMonsterContributionInDb,
   formatSupabaseError,
 } from '../services/supabaseDb';
-import { runSerializedUserDocOp } from '../services/financialTransaction';
+import { executeFinancialTransaction, runSerializedUserDocOp } from '../services/financialTransaction';
 import {
   FIXER_LARGE_ICON,
   FIXER_LEGENDARY_ICON,
@@ -52,6 +59,12 @@ import {
   MonsterAttackWeaponKey,
   applyMonsterAttackToState,
   sumTribeMonsterMemberPoints,
+  ALLIANCE_SHIP_NAME,
+  ALLIANCE_SHIP_ROSTER,
+  AllianceShipId,
+  AllianceShipRosterItem,
+  AllianceShipState,
+  normalizeAllianceShip,
 } from '../utils/tribeProgression';
 
 export {
@@ -902,6 +915,9 @@ interface TribeViewProps {
   onDeclineTribeInvite?: (inv: TribeInvitation) => Promise<void> | void;
   onSendTribeInvite?: (player: any, tribe: any) => Promise<void> | void;
   ships?: any[];
+  reservedShips?: any[];
+  onSwapAllianceShipWithActive?: (allianceShipId: AllianceShipId, targetActiveShipId: string) => void;
+  onSwapActiveWithReservedShip?: (activeShipId: string, reservedKey: string) => void;
   weapons?: Record<string, number>;
   setWeapons?: React.Dispatch<React.SetStateAction<Record<string, number>>>;
   crewInventory?: Record<string, number>;
@@ -939,7 +955,7 @@ interface TribeViewProps {
 }
 
 type TribeScreenMode = 'menu' | 'create' | 'invitations' | 'manage' | 'donations' | 'levels';
-type TribeManageTab = 'info' | 'monster' | 'members' | 'requests' | 'message';
+type TribeManageTab = 'info' | 'monster' | 'alliance_ship' | 'members' | 'requests' | 'message';
 
 export default function TribeView({
   onClose,
@@ -951,6 +967,8 @@ export default function TribeView({
   setTribes,
   gold,
   setGold,
+  gems,
+  setGems,
   currentUser,
   username,
   showToast,
@@ -968,6 +986,9 @@ export default function TribeView({
   onDeclineTribeInvite,
   onSendTribeInvite,
   ships = [],
+  reservedShips = [],
+  onSwapAllianceShipWithActive,
+  onSwapActiveWithReservedShip,
   weapons = {},
   setWeapons,
   crewInventory = {},
@@ -987,6 +1008,17 @@ export default function TribeView({
   onVisitMember,
 }: TribeViewProps) {
   const tribeMonsterPortraitUrl = useMonsterCutoutUrl('/assets/aistudio/IMG-20261205-WA0016_a3267eb3.webp');
+  const getAllianceShipCutout = (shipId: AllianceShipId): string => {
+    if (shipId === 'eisar_al_aamaq') return eisarShipTransparentImg;
+    if (shipId === 'borkan_al_aamaq') return borkanShipTransparentImg;
+    return barqShipTransparentImg;
+  };
+  const getAllianceFishCutout = (fishName: string): string => {
+    if (fishName === 'ماكريل') return mackerelFishTransparentImg;
+    if (fishName === 'سمك شمس المحيط') return sunfishFishTransparentImg;
+    if (fishName === 'التونه الوثابه') return tunaFishTransparentImg;
+    return sardineFishTransparentImg;
+  };
   const hasJoinedTribe = Boolean(tribeId && tribeId.trim().length > 0);
   const [screenMode, setScreenMode] = useState<TribeScreenMode>(() => (hasJoinedTribe ? 'manage' : 'menu'));
   const [manageTab, setManageTab] = useState<TribeManageTab>(() => initialManageTab);
@@ -1028,6 +1060,12 @@ export default function TribeView({
   } | null>(null);
   const [pendingMemberConfirm, setPendingMemberConfirm] = useState<'promote' | 'kick' | null>(null);
   const [isMemberActionSubmitting, setIsMemberActionSubmitting] = useState<boolean>(false);
+  const [buyingAllianceShipKey, setBuyingAllianceShipKey] = useState<string | null>(null);
+  const [swapModalTarget, setSwapModalTarget] = useState<
+    | { mode: 'deploy'; allianceShipId: AllianceShipId }
+    | { mode: 'recall'; activeShipId: string; allianceShipId: AllianceShipId }
+    | null
+  >(null);
   const monsterRetaliationHitsRef = useRef<number>(0);
 
   useEffect(() => {
@@ -1069,8 +1107,21 @@ export default function TribeView({
 
     const tribeChannel = `tribe_${tribeId}`;
     let isMounted = true;
+    let tribeChatRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleTribeChatRetry = () => {
+      if (!isMounted || tribeChatRetryTimer) return;
+      tribeChatRetryTimer = setTimeout(() => {
+        tribeChatRetryTimer = null;
+        if (isMounted) void loadTribeChats();
+      }, 4000);
+    };
 
     const loadTribeChats = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        scheduleTribeChatRetry();
+        return;
+      }
       try {
         const { data, error } = await supabase
           .from('chats')
@@ -1080,6 +1131,11 @@ export default function TribeView({
           .limit(50);
 
         if (error) {
+          if (isTransientNetworkError(error)) {
+            console.warn('[Supabase Tribe Chat Fetch Network Warning]:', error);
+            scheduleTribeChatRetry();
+            return;
+          }
           console.error('[Supabase Tribe Chat Fetch Error]:', error);
           return;
         }
@@ -1094,6 +1150,11 @@ export default function TribeView({
         }));
         setTribeAnnouncements(mapped);
       } catch (err) {
+        if (isTransientNetworkError(err)) {
+          console.warn('[Supabase Tribe Chat Fetch Network Warning]:', err);
+          scheduleTribeChatRetry();
+          return;
+        }
         console.error('[Supabase Tribe Chat Exception]:', err);
       }
     };
@@ -1142,6 +1203,10 @@ export default function TribeView({
 
     return () => {
       isMounted = false;
+      if (tribeChatRetryTimer) {
+        clearTimeout(tribeChatRetryTimer);
+        tribeChatRetryTimer = null;
+      }
       unsubscribe();
     };
   }, [tribeId]);
@@ -1158,9 +1223,9 @@ export default function TribeView({
   }, [hasJoinedTribe, screenMode]);
 
   useEffect(() => {
-    if (hasJoinedTribe && initialManageTab === 'monster') {
+    if (hasJoinedTribe && (initialManageTab === 'monster' || initialManageTab === 'alliance_ship')) {
       setScreenMode('manage');
-      setManageTab('monster');
+      setManageTab(initialManageTab);
     }
   }, [hasJoinedTribe, initialManageTab]);
 
@@ -1185,6 +1250,7 @@ export default function TribeView({
       maxMembers: getTribeMaxMembers(1),
       members: currentUser?.uid ? [currentUser.uid] : [],
       monster: createTribeMonster(1, 0),
+      allianceShip: normalizeAllianceShip(undefined),
       lastUpdated: new Date().toISOString(),
     };
   }, [hasJoinedTribe, tribeId, tribes, tribeName, currentUser?.uid, username]);
@@ -1236,6 +1302,10 @@ export default function TribeView({
   const currentTribeMonster: TribeMonsterState = useMemo(
     () => normalizeTribeMonster(currentTribe?.monster),
     [currentTribe?.monster]
+  );
+  const currentAllianceShip: AllianceShipState = useMemo(
+    () => normalizeAllianceShip(currentTribe?.allianceShip),
+    [currentTribe?.allianceShip]
   );
   const myStoredTribeDonations = useMemo(() => {
     if (!hasJoinedTribe || !currentTribe?.id || !currentUser?.uid) return 0;
@@ -1780,6 +1850,135 @@ export default function TribeView({
         `🎉 تم التبرع بـ 50 ذهب 🪙 وإضافة +50 نقطة لتبرعات القبيلة!`,
         'success'
       );
+    }
+  };
+
+  const handleBuyAllianceShip = async (shipItem: AllianceShipRosterItem, currency: 'gold' | 'gems') => {
+    if (buyingAllianceShipKey) return;
+    const activeUid = String(auth.currentUser?.uid || currentUser?.uid || '').trim();
+    if (!activeUid) {
+      if (showToast) showToast('⚠️ يرجى تسجيل الدخول أولاً لشراء سفينة التحالف!', 'error');
+      return;
+    }
+    if (!currentTribe?.id) {
+      if (showToast) showToast('⚠️ يجب الانضمام إلى قبيلة أولاً لشراء سفينة التحالف!', 'error');
+      return;
+    }
+    if (currentAllianceShip.purchasedShips?.[shipItem.id]) {
+      if (showToast) showToast(`✓ سفينة ${shipItem.name} مملوكة للتحالف بالفعل!`, 'info');
+      return;
+    }
+
+    const cost = currency === 'gold' ? shipItem.goldPrice : shipItem.gemsPrice;
+    if (currency === 'gold' && gold < cost) {
+      if (showToast) {
+        showToast(`⚠️ الذهب غير كافٍ! تحتاج إلى ${shipItem.goldPriceLabel} (200,000,000 🪙) لشراء سفينة ${shipItem.name}.`, 'error');
+      }
+      return;
+    }
+    if (currency === 'gems' && gems < cost) {
+      if (showToast) {
+        showToast(`⚠️ الجواهر غير كافية! تحتاج إلى ${shipItem.gemsPriceLabel} (15,000 💎) لشراء سفينة ${shipItem.name}.`, 'error');
+      }
+      return;
+    }
+
+    const txKey = `${shipItem.id}:${currency}`;
+    setBuyingAllianceShipKey(txKey);
+
+    try {
+      const txResult = await executeFinancialTransaction({
+        goldDelta: currency === 'gold' ? -cost : 0,
+        gemsDelta: currency === 'gems' ? -cost : 0,
+        reason: `شراء سفينة التحالف (${shipItem.name})`,
+        onLocalApply: ({ newGold, newGems }) => {
+          setGold(newGold);
+          setGems(newGems);
+        },
+      });
+
+      if (!txResult.success) {
+        if (showToast) showToast(txResult.error || '⚠️ تعذر إتمام عملية الشراء، يرجى المحاولة لاحقاً.', 'error');
+        return;
+      }
+
+      const myProfile = realPlayers.find((p) => String(p.userId || p.id || '').trim() === activeUid);
+      const myName = resolveRealUsername(
+        username,
+        myProfile?.username || currentUser?.displayName,
+        extractEmailUsername(currentUser?.email)
+      );
+      const nowIso = new Date().toISOString();
+
+      const nextAllianceShip: AllianceShipState = {
+        ...currentAllianceShip,
+        purchasedShips: {
+          barq_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.barq_al_aamaq),
+          eisar_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.eisar_al_aamaq),
+          borkan_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.borkan_al_aamaq),
+          [shipItem.id]: true,
+        },
+        purchasedMeta: {
+          ...(currentAllianceShip.purchasedMeta || {}),
+          [shipItem.id]: {
+            buyerId: activeUid,
+            buyerName: myName,
+            currency,
+            amountPaid: cost,
+            purchasedAt: nowIso,
+          },
+        },
+        lastUpdatedAt: nowIso,
+      };
+
+      try {
+        await updateTribeDoc(currentTribe.id, {
+          allianceShip: nextAllianceShip,
+          lastUpdated: nowIso,
+        });
+      } catch (tribeSaveErr) {
+        await executeFinancialTransaction({
+          goldDelta: currency === 'gold' ? cost : 0,
+          gemsDelta: currency === 'gems' ? cost : 0,
+          reason: `استرداد فشل حفظ شراء سفينة التحالف (${shipItem.name})`,
+          onLocalApply: ({ newGold, newGems }) => {
+            setGold(newGold);
+            setGems(newGems);
+          },
+        });
+        throw tribeSaveErr;
+      }
+
+      if (setTribes) {
+        setTribes((prev) =>
+          prev.map((t) =>
+            t.id === currentTribe.id
+              ? {
+                  ...t,
+                  allianceShip: nextAllianceShip,
+                  lastUpdated: nowIso,
+                }
+              : t
+          )
+        );
+      }
+
+      if (showToast) {
+        showToast(
+          `🚢🎉 تم شراء سفينة ${shipItem.name} بنجاح مقابل ${currency === 'gold' ? shipItem.goldPriceLabel : shipItem.gemsPriceLabel}! اختر السفينة النشطة لاستبدالها بها.`,
+          'success'
+        );
+      }
+      if (onSwapAllianceShipWithActive) {
+        setSwapModalTarget({ mode: 'deploy', allianceShipId: shipItem.id });
+      }
+    } catch (err) {
+      console.error('[Supabase TribeView BuyAllianceShip Error]:', err);
+      if (showToast) {
+        showToast(`⚠️ حدث خطأ أثناء شراء سفينة التحالف: ${formatSupabaseError(err)}`, 'error');
+      }
+    } finally {
+      setBuyingAllianceShipKey(null);
     }
   };
 
@@ -3279,6 +3478,8 @@ export default function TribeView({
                   ? 'تحالف الاعضاء'
                   : manageTab === 'monster'
                   ? 'وحش القبيلة'
+                  : manageTab === 'alliance_ship'
+                  ? 'سفينة التحالف'
                   : manageTab === 'requests'
                   ? 'قبول الأعضاء'
                   : manageTab === 'message'
@@ -3308,8 +3509,8 @@ export default function TribeView({
                 style={{
                   width: '100%',
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-                  gap: '7px',
+                  gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                  gap: '6px',
                   boxSizing: 'border-box',
                   flexShrink: 0,
                 }}
@@ -3318,6 +3519,7 @@ export default function TribeView({
                   [
                     { id: 'info', label: 'بيانات القبيلة' },
                     { id: 'monster', label: 'وحش القبيلة' },
+                    { id: 'alliance_ship', label: 'سفينة التحالف' },
                     { id: 'members', label: 'الأعضاء' },
                     { id: 'requests', label: 'قبول الأعضاء', count: currentTribeJoinRequests.length },
                     { id: 'message', label: 'شات القبيلة' },
@@ -3341,13 +3543,15 @@ export default function TribeView({
                           ? 'linear-gradient(180deg, #986b22 0%, #634210 55%, #3d2607 100%)'
                           : tab.id === 'monster'
                           ? 'linear-gradient(180deg, #4c1d95 0%, #2e1065 55%, #1e0a45 100%)'
+                          : tab.id === 'alliance_ship'
+                          ? 'linear-gradient(180deg, #0f4c81 0%, #092c4c 55%, #05182d 100%)'
                           : 'linear-gradient(180deg, #163766 0%, #0b1e3b 55%, #061226 100%)',
                         boxShadow: isActive
                           ? '0 0 16px rgba(245, 158, 11, 0.5), inset 0 2px 0 rgba(254, 240, 138, 0.45)'
                           : '0 4px 10px rgba(0, 0, 0, 0.7), inset 0 1.5px 0 rgba(147, 197, 253, 0.25)',
                         color: isActive ? '#fef08a' : '#f3ebd8',
                         fontFamily: 'inherit',
-                        fontSize: '22px',
+                        fontSize: '18.5px',
                         fontWeight: '900',
                         cursor: 'pointer',
                         whiteSpace: 'nowrap',
@@ -3356,18 +3560,18 @@ export default function TribeView({
                       }}
                     >
                       {tab.id === 'monster' ? (
-                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', maxWidth: '100%' }}>
                           <img
                             src={tribeMonsterIconImg}
                             alt="وحش القبيلة"
-                            width={35}
-                            height={35}
+                            width={30}
+                            height={30}
                             loading="eager"
                             decoding="async"
                             referrerPolicy="no-referrer"
                             style={{
-                              width: '35px',
-                              height: '35px',
+                              width: '30px',
+                              height: '30px',
                               borderRadius: '50%',
                               border: '1.5px solid #facc15',
                               objectFit: 'cover',
@@ -3375,7 +3579,28 @@ export default function TribeView({
                               flexShrink: 0,
                             }}
                           />
-                          <span>{tab.label}</span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{tab.label}</span>
+                        </div>
+                      ) : tab.id === 'alliance_ship' ? (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', maxWidth: '100%' }}>
+                          <img
+                            src={barqShipTransparentImg}
+                            alt={ALLIANCE_SHIP_NAME}
+                            width={34}
+                            height={24}
+                            loading="eager"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            style={{
+                              width: '34px',
+                              height: '24px',
+                              objectFit: 'contain',
+                              display: 'block',
+                              flexShrink: 0,
+                              filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.85))',
+                            }}
+                          />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{tab.label}</span>
                         </div>
                       ) : (
                         tab.label
@@ -4896,6 +5121,633 @@ export default function TribeView({
                     ))
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* Sub-Tab: سفينة التحالف */}
+            {manageTab === 'alliance_ship' && (
+              <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {ALLIANCE_SHIP_ROSTER.map((shipItem) => {
+                  const shipCutout = getAllianceShipCutout(shipItem.id);
+                  const isOwned = Boolean(currentAllianceShip.purchasedShips?.[shipItem.id]);
+                  const hasEnoughGold = gold >= shipItem.goldPrice;
+                  const hasEnoughGems = gems >= shipItem.gemsPrice;
+                  const isBuyingThisGold = buyingAllianceShipKey === `${shipItem.id}:gold`;
+                  const isBuyingThisGems = buyingAllianceShipKey === `${shipItem.id}:gems`;
+                  const isBusy = buyingAllianceShipKey !== null;
+                  const activeAllianceInstance = ships.find(
+                    (s) => s && s.exists !== false && s.isAllianceShip && s.allianceShipId === shipItem.id
+                  );
+                  const isActiveInHarbor = Boolean(activeAllianceInstance);
+                  return (
+                    <div
+                      key={shipItem.id}
+                      style={{
+                        position: 'relative',
+                        width: '100%',
+                        padding: '18px 20px',
+                        borderRadius: '14px',
+                        background: `radial-gradient(ellipse at 78% 35%, ${shipItem.accentGlow} 0%, rgba(10, 45, 94, 0.94) 68%, rgba(5, 21, 46, 0.98) 100%)`,
+                        border: isOwned ? '2px solid #4ade80' : `2px solid ${shipItem.accentBorder}`,
+                        boxShadow: '0 8px 22px rgba(0, 0, 0, 0.72)',
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+                        gap: '18px',
+                        alignItems: 'center',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      {/* Ship Cutout + Ship Name + Fishing Duration + Buy Options */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '10px',
+                          padding: '12px',
+                          borderRadius: '12px',
+                          background: 'rgba(4, 15, 34, 0.78)',
+                          border: '1.5px solid rgba(250, 204, 21, 0.55)',
+                        }}
+                      >
+                        <img
+                          src={shipCutout}
+                          alt={shipItem.name}
+                          loading="eager"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          style={{
+                            width: '100%',
+                            maxHeight: '165px',
+                            objectFit: 'contain',
+                            display: 'block',
+                            filter: 'drop-shadow(0 10px 18px rgba(0, 0, 0, 0.85))',
+                          }}
+                        />
+                        <h3
+                          style={{
+                            margin: 0,
+                            fontSize: '26px',
+                            fontWeight: '900',
+                            color: '#fde047',
+                            textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+                            textAlign: 'center',
+                          }}
+                        >
+                          {shipItem.name}
+                        </h3>
+                        <div
+                          style={{
+                            width: '100%',
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                            gap: '8px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              padding: '6px 8px',
+                              borderRadius: '8px',
+                              background: 'rgba(15, 23, 42, 0.86)',
+                              border: '1px solid rgba(148, 163, 184, 0.35)',
+                              textAlign: 'center',
+                            }}
+                          >
+                            <div style={{ fontSize: '13px', fontWeight: '700', color: '#cbd5e1' }}>
+                              ⏱️ بدون البحار
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '16px',
+                                fontWeight: '900',
+                                color: '#f8fafc',
+                                fontVariantNumeric: 'tabular-nums',
+                              }}
+                            >
+                              {shipItem.fishingMinutesNormal} دقيقة
+                            </div>
+                          </div>
+                          <div
+                            style={{
+                              padding: '6px 8px',
+                              borderRadius: '8px',
+                              background: 'rgba(8, 47, 73, 0.78)',
+                              border: '1px solid rgba(56, 189, 248, 0.45)',
+                              textAlign: 'center',
+                            }}
+                          >
+                            <div style={{ fontSize: '13px', fontWeight: '700', color: '#7dd3fc' }}>
+                              ⚓ مع البحار
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '16px',
+                                fontWeight: '900',
+                                color: '#e0f2fe',
+                                fontVariantNumeric: 'tabular-nums',
+                              }}
+                            >
+                              {shipItem.fishingMinutesSailor} دقيقة
+                            </div>
+                          </div>
+                        </div>
+                        {isOwned ? (
+                          <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <div
+                              style={{
+                                padding: '7px 12px',
+                                borderRadius: '10px',
+                                background: isActiveInHarbor ? 'rgba(6, 78, 59, 0.92)' : 'rgba(20, 83, 45, 0.88)',
+                                border: isActiveInHarbor ? '2px solid #34d399' : '2px solid #4ade80',
+                                fontSize: '16px',
+                                fontWeight: '900',
+                                color: '#86efac',
+                                textAlign: 'center',
+                                width: '100%',
+                                boxSizing: 'border-box',
+                              }}
+                            >
+                              {isActiveInHarbor ? '⚓ نشطة في الميناء الآن' : '✓ مملوكة للتحالف'}
+                            </div>
+                            {isActiveInHarbor && onSwapActiveWithReservedShip ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSwapModalTarget({
+                                    mode: 'recall',
+                                    activeShipId: String(activeAllianceInstance.id),
+                                    allianceShipId: shipItem.id,
+                                  })
+                                }
+                                style={{
+                                  width: '100%',
+                                  padding: '9px 12px',
+                                  borderRadius: '10px',
+                                  background: 'linear-gradient(180deg, #b45309 0%, #78350f 100%)',
+                                  border: '2px solid #fde047',
+                                  color: '#fef08a',
+                                  fontFamily: 'inherit',
+                                  fontSize: '15.5px',
+                                  fontWeight: '900',
+                                  cursor: 'pointer',
+                                  boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
+                                }}
+                              >
+                                ↩️ استبدال بسفينة مخزنة ({reservedShips.length})
+                              </button>
+                            ) : onSwapAllianceShipWithActive ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSwapModalTarget({
+                                    mode: 'deploy',
+                                    allianceShipId: shipItem.id,
+                                  })
+                                }
+                                style={{
+                                  width: '100%',
+                                  padding: '9px 12px',
+                                  borderRadius: '10px',
+                                  background: 'linear-gradient(180deg, #0284c7 0%, #075985 100%)',
+                                  border: '2px solid #7dd3fc',
+                                  color: '#ffffff',
+                                  fontFamily: 'inherit',
+                                  fontSize: '15.5px',
+                                  fontWeight: '900',
+                                  cursor: 'pointer',
+                                  boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
+                                }}
+                              >
+                                🔄 استبدال بسفينة نشطة
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '8px',
+                              flexWrap: 'wrap',
+                              width: '100%',
+                            }}
+                          >
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleBuyAllianceShip(shipItem, 'gold')}
+                              style={{
+                                flex: '1 1 130px',
+                                padding: '8px 10px',
+                                borderRadius: '9px',
+                                background: hasEnoughGold
+                                  ? 'linear-gradient(180deg, #b45309 0%, #78350f 100%)'
+                                  : 'rgba(15, 23, 42, 0.9)',
+                                border: hasEnoughGold ? '2px solid #fde047' : '1.5px solid rgba(250, 204, 21, 0.45)',
+                                fontFamily: 'inherit',
+                                fontSize: '15.5px',
+                                fontWeight: '900',
+                                color: hasEnoughGold ? '#fef08a' : '#fca5a5',
+                                fontVariantNumeric: 'tabular-nums',
+                                whiteSpace: 'nowrap',
+                                cursor: isBusy ? 'wait' : 'pointer',
+                                boxShadow: hasEnoughGold ? '0 4px 10px rgba(0,0,0,0.65)' : 'none',
+                              }}
+                            >
+                              {isBuyingThisGold ? 'جاري الشراء...' : `شراء 🪙 ${shipItem.goldPriceLabel}`}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleBuyAllianceShip(shipItem, 'gems')}
+                              style={{
+                                flex: '1 1 130px',
+                                padding: '8px 10px',
+                                borderRadius: '9px',
+                                background: hasEnoughGems
+                                  ? 'linear-gradient(180deg, #0369a1 0%, #0c4a6e 100%)'
+                                  : 'rgba(15, 23, 42, 0.9)',
+                                border: hasEnoughGems ? '2px solid #38bdf8' : '1.5px solid rgba(56, 189, 248, 0.45)',
+                                fontFamily: 'inherit',
+                                fontSize: '15.5px',
+                                fontWeight: '900',
+                                color: hasEnoughGems ? '#e0f2fe' : '#fca5a5',
+                                fontVariantNumeric: 'tabular-nums',
+                                whiteSpace: 'nowrap',
+                                cursor: isBusy ? 'wait' : 'pointer',
+                                boxShadow: hasEnoughGems ? '0 4px 10px rgba(0,0,0,0.65)' : 'none',
+                              }}
+                            >
+                              {isBuyingThisGems ? 'جاري الشراء...' : `شراء 💎 ${shipItem.gemsPriceLabel}`}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Caught Fish Cutouts (No Background) + Fish Names + Min/Max Prices */}
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                          gap: '12px',
+                          alignItems: 'stretch',
+                        }}
+                      >
+                        {shipItem.fishTypes.map((fish) => (
+                          <div
+                            key={fish.name}
+                            style={{
+                              padding: '12px 10px',
+                              borderRadius: '12px',
+                              background: 'rgba(4, 15, 34, 0.62)',
+                              border: `1.5px solid ${fish.accentBorder}`,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              textAlign: 'center',
+                            }}
+                          >
+                            <img
+                              src={getAllianceFishCutout(fish.name)}
+                              alt={fish.name}
+                              loading="eager"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              style={{
+                                width: '100%',
+                                height: '120px',
+                                objectFit: 'contain',
+                                display: 'block',
+                                filter: 'drop-shadow(0 8px 14px rgba(0, 0, 0, 0.85))',
+                              }}
+                            />
+                            <span
+                              style={{
+                                fontSize: '21px',
+                                fontWeight: '900',
+                                color: '#ffffff',
+                                textShadow: '0 2px 6px rgba(0, 0, 0, 0.9)',
+                              }}
+                            >
+                              {fish.name}
+                            </span>
+                            <div
+                              style={{
+                                width: '100%',
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                                gap: '6px',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  padding: '5px 6px',
+                                  borderRadius: '8px',
+                                  background: 'rgba(127, 29, 29, 0.55)',
+                                  border: '1px solid rgba(251, 113, 133, 0.5)',
+                                }}
+                              >
+                                <div style={{ fontSize: '12px', fontWeight: '700', color: '#fecdd3' }}>
+                                  أقل سعر
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: '16px',
+                                    fontWeight: '900',
+                                    color: '#ffffff',
+                                    fontVariantNumeric: 'tabular-nums',
+                                  }}
+                                >
+                                  {fish.minPrice} 🪙
+                                </div>
+                              </div>
+                              <div
+                                style={{
+                                  padding: '5px 6px',
+                                  borderRadius: '8px',
+                                  background: 'rgba(6, 78, 59, 0.6)',
+                                  border: '1px solid rgba(52, 211, 153, 0.55)',
+                                }}
+                              >
+                                <div style={{ fontSize: '12px', fontWeight: '700', color: '#a7f3d0' }}>
+                                  أعلى سعر
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: '16px',
+                                    fontWeight: '900',
+                                    color: '#fde047',
+                                    fontVariantNumeric: 'tabular-nums',
+                                  }}
+                                >
+                                  {fish.maxPrice} 🪙
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {swapModalTarget && (() => {
+                  const targetAllianceItem = ALLIANCE_SHIP_ROSTER.find((r) => r.id === swapModalTarget.allianceShipId);
+                  if (!targetAllianceItem) return null;
+                  const activeHarborShips = ships.filter((s) => s && s.exists !== false);
+                  const isDeploy = swapModalTarget.mode === 'deploy';
+                  return (
+                    <div
+                      dir="rtl"
+                      onClick={() => setSwapModalTarget(null)}
+                      style={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 100060,
+                        background: 'rgba(0, 0, 0, 0.86)',
+                        backdropFilter: 'blur(4px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '18px',
+                      }}
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          width: 'min(640px, 96vw)',
+                          maxHeight: '88vh',
+                          overflowY: 'auto',
+                          borderRadius: '20px',
+                          background: 'linear-gradient(180deg, #0b1c36 0%, #050d1e 100%)',
+                          border: '2.5px solid #facc15',
+                          boxShadow: '0 24px 60px rgba(0,0,0,0.95)',
+                          padding: '20px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '14px',
+                          color: '#ffffff',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', borderBottom: '1.5px solid rgba(250, 204, 21, 0.35)', paddingBottom: '12px' }}>
+                          <div>
+                            <h4 style={{ margin: 0, fontSize: '22px', fontWeight: '900', color: '#fde047' }}>
+                              {isDeploy
+                                ? `🔄 استبدال سفينة نشطة بـ ${targetAllianceItem.name}`
+                                : `↩️ استبدال ${targetAllianceItem.name} بسفينة مخزنة`}
+                            </h4>
+                            <div style={{ fontSize: '14px', color: '#cbd5e1', fontWeight: '700', marginTop: '4px' }}>
+                              {isDeploy
+                                ? 'السفينة التي تختارها تُحفظ في الاحتياط ويمكنك إرجاعها في أي وقت.'
+                                : 'السفينة التي تختارها ستعود للميناء وتُحفظ سفينة التحالف في الاحتياط.'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSwapModalTarget(null)}
+                            style={{
+                              width: '38px',
+                              height: '38px',
+                              borderRadius: '50%',
+                              background: '#1e293b',
+                              border: '1.5px solid #64748b',
+                              color: '#ffffff',
+                              fontSize: '18px',
+                              fontWeight: '900',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+
+                        {isDeploy ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {activeHarborShips.map((activeShip) => {
+                              const isSame = Boolean(
+                                activeShip.isAllianceShip && activeShip.allianceShipId === targetAllianceItem.id
+                              );
+                              const isBusyShip = activeShip.status === 'fishing' || Boolean(activeShip.isStealing);
+                              const disabled = isSame || isBusyShip;
+                              return (
+                                <button
+                                  key={activeShip.id}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => {
+                                    onSwapAllianceShipWithActive?.(targetAllianceItem.id, String(activeShip.id));
+                                    setSwapModalTarget(null);
+                                  }}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: '12px',
+                                    padding: '10px 14px',
+                                    borderRadius: '14px',
+                                    background: disabled ? 'rgba(30, 41, 59, 0.7)' : 'rgba(15, 23, 42, 0.92)',
+                                    border: disabled ? '1.5px solid rgba(148, 163, 184, 0.35)' : '1.5px solid rgba(56, 189, 248, 0.65)',
+                                    color: '#ffffff',
+                                    fontFamily: 'inherit',
+                                    cursor: disabled ? 'not-allowed' : 'pointer',
+                                    textAlign: 'right',
+                                    opacity: disabled ? 0.65 : 1,
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                                    <div style={{ width: '72px', height: '54px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                      <ShipImage
+                                        level={typeof activeShip.level === 'number' ? activeShip.level : 1}
+                                        width={70}
+                                        plain={true}
+                                        customImage={activeShip.customImage}
+                                        allianceShipId={activeShip.allianceShipId}
+                                      />
+                                    </div>
+                                    <div style={{ minWidth: 0 }}>
+                                      <div style={{ fontSize: '17px', fontWeight: '900', color: '#fde047' }}>
+                                        {activeShip.name}
+                                      </div>
+                                      <div style={{ fontSize: '13.5px', color: '#cbd5e1', fontWeight: '700' }}>
+                                        {activeShip.isAllianceShip
+                                          ? '⚓ سفينة التحالف'
+                                          : activeShip.isCargoShip
+                                          ? '🚢 سفينة الشحن'
+                                          : `المستوى ${activeShip.level || 1}`}
+                                        {isBusyShip ? ' • في رحلة حالياً' : ''}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span
+                                    style={{
+                                      padding: '6px 12px',
+                                      borderRadius: '8px',
+                                      background: disabled ? '#334155' : 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
+                                      fontSize: '14px',
+                                      fontWeight: '900',
+                                      whiteSpace: 'nowrap',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {isSame ? 'نشطة هنا' : isBusyShip ? 'مشغولة' : 'استبدال'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {reservedShips.length === 0 ? (
+                              <div
+                                style={{
+                                  padding: '20px',
+                                  borderRadius: '14px',
+                                  background: 'rgba(15, 23, 42, 0.78)',
+                                  border: '1.5px solid rgba(148, 163, 184, 0.35)',
+                                  textAlign: 'center',
+                                  color: '#cbd5e1',
+                                  fontSize: '15.5px',
+                                  fontWeight: '700',
+                                }}
+                              >
+                                لا توجد سفن مخزنة في الاحتياط حالياً.
+                              </div>
+                            ) : (
+                              reservedShips.map((resShip, rIdx) => {
+                                const resKey = String(resShip.reserveId || resShip.id || `idx:${rIdx}`);
+                                return (
+                                  <button
+                                    key={resKey}
+                                    type="button"
+                                    onClick={() => {
+                                      onSwapActiveWithReservedShip?.(swapModalTarget.activeShipId, resKey);
+                                      setSwapModalTarget(null);
+                                    }}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      gap: '12px',
+                                      padding: '10px 14px',
+                                      borderRadius: '14px',
+                                      background: 'rgba(15, 23, 42, 0.92)',
+                                      border: '1.5px solid rgba(250, 204, 21, 0.6)',
+                                      color: '#ffffff',
+                                      fontFamily: 'inherit',
+                                      cursor: 'pointer',
+                                      textAlign: 'right',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                                      <div style={{ width: '72px', height: '54px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                        <ShipImage
+                                          level={typeof resShip.level === 'number' ? resShip.level : 1}
+                                          width={70}
+                                          plain={true}
+                                          customImage={resShip.customImage}
+                                          allianceShipId={resShip.allianceShipId}
+                                        />
+                                      </div>
+                                      <div style={{ minWidth: 0 }}>
+                                        <div style={{ fontSize: '17px', fontWeight: '900', color: '#fde047' }}>
+                                          {resShip.name}
+                                        </div>
+                                        <div style={{ fontSize: '13.5px', color: '#cbd5e1', fontWeight: '700' }}>
+                                          {resShip.isAllianceShip
+                                            ? '⚓ سفينة التحالف'
+                                            : resShip.isCargoShip
+                                            ? '🚢 سفينة الشحن'
+                                            : `المستوى ${resShip.level || 1}`}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <span
+                                      style={{
+                                        padding: '6px 12px',
+                                        borderRadius: '8px',
+                                        background: 'linear-gradient(180deg, #b45309 0%, #78350f 100%)',
+                                        border: '1px solid #fde047',
+                                        fontSize: '14px',
+                                        fontWeight: '900',
+                                        whiteSpace: 'nowrap',
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      إرجاع للميناء
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setSwapModalTarget(null)}
+                          style={{
+                            padding: '10px 18px',
+                            borderRadius: '10px',
+                            background: '#334155',
+                            border: '1.5px solid #94a3b8',
+                            color: '#ffffff',
+                            fontFamily: 'inherit',
+                            fontSize: '15px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          إغلاق
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 

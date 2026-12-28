@@ -28,6 +28,8 @@ interface ShipWarehouseProps {
   buyShipLevel: (spec: any) => void;
   crewServices?: Record<string, any>;
   setCrewServices?: React.Dispatch<React.SetStateAction<Record<string, any>>>;
+  reservedShips?: ShipState[];
+  onSwapActiveWithReservedShip?: (activeShipId: string, reservedKey: string) => void;
   onClose?: () => void;
 }
 
@@ -56,6 +58,8 @@ export default function ShipWarehouse({
   buyShipLevel,
   crewServices,
   setCrewServices,
+  reservedShips = [],
+  onSwapActiveWithReservedShip,
   onClose,
 }: ShipWarehouseProps) {
   const activeShips = ships.filter((s) => s.exists);
@@ -63,6 +67,7 @@ export default function ShipWarehouse({
   const [showSubmarineUpgradeModal, setShowSubmarineUpgradeModal] = useState(false);
   const [upgradeSubmarineShipId, setUpgradeSubmarineShipId] = useState<string | undefined>(undefined);
   const [pendingSellConfirm, setPendingSellConfirm] = useState<{ shipId: string; name: string; refund: number } | null>(null);
+  const [selectedReserveSwap, setSelectedReserveSwap] = useState<{ reservedKey: string; name: string } | null>(null);
   const hasAnyFishingShip = activeShips.some((s) => s.status === 'fishing');
   const hasActiveTowerUpgrade = Boolean(shipTowerUpgrade);
 
@@ -678,20 +683,24 @@ export default function ShipWarehouse({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             {activeShips.map((ship) => {
-              const isCargo = Boolean(ship.isCargoShip) || (typeof ship.customImage === 'string' && ship.customImage.includes('/assets/aistudio/ship-'));
+              const isAlliance = Boolean(ship.isAllianceShip && ship.allianceShipId);
+              const isCargo = !isAlliance && (Boolean(ship.isCargoShip) || (typeof ship.customImage === 'string' && ship.customImage.includes('/assets/aistudio/ship-')));
+              const isSpecial = isCargo || isAlliance;
               const speedL = ship.speedLevel || 1;
               const capL = ship.capacityLevel || 1;
               const defL = ship.defenseLevel || 1;
               const spec = SHOP_SHIPS.find((s) => s.level === ship.level) || SHOP_SHIPS[0];
-              const shipData = isCargo ? null : getShipDataByLevel(ship.level || 1);
+              const shipData = isSpecial ? null : getShipDataByLevel(ship.level || 1);
 
-              const baseCargo = isCargo ? (typeof ship.cargo === 'number' && ship.cargo > 0 ? ship.cargo : 30000) : (shipData?.storageCapacity || spec.cargo);
-              const totalCargo = isCargo ? baseCargo : Math.round(baseCargo * (1 + (capL - 1) * 0.15));
+              const baseCargo = isSpecial ? (typeof ship.cargo === 'number' && ship.cargo > 0 ? ship.cargo : (isAlliance ? 50000 : 30000)) : (shipData?.storageCapacity || spec.cargo);
+              const totalCargo = isSpecial ? baseCargo : Math.round(baseCargo * (1 + (capL - 1) * 0.15));
               const luckyCargo = totalCargo * 2;
-              const displayDurabilityBase = isCargo ? (ship.maxHeart || baseCargo) : spec.heart;
-              const displayDurabilityTotal = isCargo ? displayDurabilityBase : (spec.heart + (defL - 1) * 100);
-              const displayPower = isCargo ? (ship.power || 1200) : (spec.power + (defL - 1) * 4);
-              const displayFishTypes = isCargo
+              const displayDurabilityBase = isSpecial ? (ship.maxHeart || baseCargo) : spec.heart;
+              const displayDurabilityTotal = isSpecial ? displayDurabilityBase : (spec.heart + (defL - 1) * 100);
+              const displayPower = isSpecial ? (ship.power || 1200) : (spec.power + (defL - 1) * 4);
+              const displayFishTypes = isAlliance
+                ? (ship.fishTypes && ship.fishTypes.length > 0 ? ship.fishTypes : ['السردين'])
+                : isCargo
                 ? (ship.fishTypes && ship.fishTypes.length > 0 ? ship.fishTypes : ['سمكة الوحش العملاق'])
                 : (spec.fishTypes || []);
 
@@ -700,10 +709,10 @@ export default function ShipWarehouse({
                   key={ship.id}
                   style={{
                     background: '#150d06',
-                    border: isCargo ? '2px solid #a855f7' : '2px solid #ca8a04',
+                    border: isAlliance ? '2px solid #38bdf8' : isCargo ? '2px solid #a855f7' : '2px solid #ca8a04',
                     borderRadius: '16px',
                     padding: '18px',
-                    boxShadow: isCargo ? '0 12px 28px rgba(0,0,0,0.85), 0 0 18px rgba(168,85,247,0.32)' : '0 12px 28px rgba(0,0,0,0.8)',
+                    boxShadow: isAlliance ? '0 12px 28px rgba(0,0,0,0.85), 0 0 18px rgba(56,189,248,0.28)' : isCargo ? '0 12px 28px rgba(0,0,0,0.85), 0 0 18px rgba(168,85,247,0.32)' : '0 12px 28px rgba(0,0,0,0.8)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '16px',
@@ -713,9 +722,13 @@ export default function ShipWarehouse({
                   {/* Card Title */}
                   <div style={{ borderBottom: '1px solid #3a200e', paddingBottom: '12px' }}>
                     <h4 style={{ color: '#facc15', fontSize: '24px', fontWeight: '900', margin: '0', textShadow: '0 2px 4px rgba(0,0,0,0.7)' }}>
-                      {isCargo ? '🚢' : '⚓'} {isCargo ? (ship.name || 'سفينة الشحن') : (shipData?.name || ship.name)}
+                      {isAlliance ? '⚓' : isCargo ? '🚢' : '⚓'} {isSpecial ? (ship.name || (isAlliance ? 'سفينة التحالف' : 'سفينة الشحن')) : (shipData?.name || ship.name)}
                     </h4>
-                    {isCargo ? (
+                    {isAlliance ? (
+                      <p style={{ color: '#bae6fd', fontSize: '16.5px', fontWeight: '700', lineHeight: '1.6', margin: '6px 0 0 0' }}>
+                        سفينة التحالف — مدة الصيد 46 دقيقة بدون البحار و23 دقيقة مع البحار.
+                      </p>
+                    ) : isCargo ? (
                       <p style={{ color: '#e9d5ff', fontSize: '16.5px', fontWeight: '700', lineHeight: '1.6', margin: '6px 0 0 0' }}>
                         سفينة شحن أسطورية تصطاد سمكة الوحش العملاق بسعة 30,000 سمكة (60,000 مع الحظ) وتجمع 720,000 سمكة في 24 ساعة.
                       </p>
@@ -745,7 +758,7 @@ export default function ShipWarehouse({
                     backgroundPosition: 'center',
                   }}>
                     <div style={{ position: 'relative', zIndex: 2, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <ShipImage level={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1} width={280} plain={true} fill={true} customImage={ship.customImage} />
+                      <ShipImage level={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1} width={280} plain={true} fill={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} />
                       {ship.assignedCrew && ship.assignedCrew.length > 0 && (
                         <ShipCrewMember assignedCrew={ship.assignedCrew} shipLevel={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1} />
                       )}
@@ -755,15 +768,15 @@ export default function ShipWarehouse({
                   {/* Current Level Badge, Fishing Timer & Assigned Crew below image */}
                   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <span style={{
-                      background: isCargo ? 'rgba(168, 85, 247, 0.25)' : 'rgba(202, 138, 4, 0.22)',
-                      border: isCargo ? '1.5px solid #c084fc' : '1.5px solid #ca8a04',
-                      color: isCargo ? '#f3e8ff' : '#facc15',
+                      background: isAlliance ? 'rgba(14, 165, 233, 0.25)' : isCargo ? 'rgba(168, 85, 247, 0.25)' : 'rgba(202, 138, 4, 0.22)',
+                      border: isAlliance ? '1.5px solid #38bdf8' : isCargo ? '1.5px solid #c084fc' : '1.5px solid #ca8a04',
+                      color: isAlliance ? '#e0f2fe' : isCargo ? '#f3e8ff' : '#facc15',
                       borderRadius: '10px',
                       padding: '6px 18px',
                       fontSize: '16.5px',
                       fontWeight: '900',
                     }}>
-                      {isCargo ? '🚢 سفينة شحن أسطورية' : `المستوى الحالي: ${ship.level}`}
+                      {isAlliance ? '⚓ سفينة التحالف' : isCargo ? '🚢 سفينة شحن أسطورية' : `المستوى الحالي: ${ship.level}`}
                     </span>
 
                     {(() => {
@@ -997,12 +1010,12 @@ export default function ShipWarehouse({
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px', width: '100%' }}>
                           {displayFishTypes.map((fishName: string, fIdx: number) => {
-                            const subFishInfo = isCargo ? null : getSubmarineFishInfo(spec.level);
+                            const subFishInfo = isSpecial ? null : getSubmarineFishInfo(spec.level);
                             const fPriceLabel = subFishInfo
                               ? subFishInfo.priceLabel
-                              : getFishUnitPrice(fishName, isCargo ? undefined : spec.level);
+                              : getFishUnitPrice(fishName, isSpecial ? undefined : spec.level);
                             const fEmoji = subFishInfo?.emoji || getFishEmoji(fishName);
-                            const fImg = subFishInfo?.image || getFishImageUrl(fishName, isCargo ? undefined : spec.level);
+                            const fImg = subFishInfo?.image || getFishImageUrl(fishName, isSpecial ? undefined : spec.level);
                             const isGiantMonsterFish = fishName.includes('الوحش العملاق');
                             return (
                               <div
@@ -1071,9 +1084,9 @@ export default function ShipWarehouse({
 
 
                    {/* Action / Sell Row */}
-                  {!isCargo && (ship.level ?? 1) > 1 && (
+                  {!isSpecial && (ship.level ?? 1) > 1 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', borderTop: '1px solid #3a200e', paddingTop: '10px' }}>
-                      {!isCargo && (ship.level ?? 0) >= 32 && (ship.level ?? 0) < 37 ? (
+                      {!isSpecial && (ship.level ?? 0) >= 32 && (ship.level ?? 0) < 37 ? (
                         <button
                           onClick={() => {
                             setUpgradeSubmarineShipId(ship.id);
@@ -1118,6 +1131,176 @@ export default function ShipWarehouse({
           </div>
         )}
       </div>
+
+      {/* ----------------- RESERVED SHIPS SECTION (السفن الاحتياطية) ----------------- */}
+      {reservedShips.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', borderTop: '2px solid rgba(56,189,248,0.45)', paddingTop: '20px', marginTop: '6px' }}>
+          <h3 style={{ color: '#7dd3fc', fontSize: '23px', fontWeight: '900', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>🔄</span> السفن الاحتياطية — جاهزة للاستبدال ({reservedShips.length})
+          </h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '14px' }}>
+            {reservedShips.map((resShip, rIdx) => {
+              const resKey = String(resShip.reserveId || resShip.id || `idx:${rIdx}`);
+              const resIsAlliance = Boolean(resShip.isAllianceShip && resShip.allianceShipId);
+              const resIsCargo = !resIsAlliance && Boolean(resShip.isCargoShip);
+              return (
+                <div
+                  key={resKey}
+                  style={{
+                    background: '#0d1a2e',
+                    border: resIsAlliance ? '1.5px solid #38bdf8' : '1.5px solid #ca8a04',
+                    borderRadius: '14px',
+                    padding: '14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '10px',
+                    boxShadow: '0 8px 20px rgba(0,0,0,0.6)',
+                  }}
+                >
+                  <div style={{ width: '100%', height: '120px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <ShipImage
+                      level={typeof resShip.level === 'number' && resShip.level > 0 ? resShip.level : 1}
+                      width={160}
+                      plain={true}
+                      customImage={resShip.customImage}
+                      allianceShipId={resShip.allianceShipId}
+                    />
+                  </div>
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ color: '#fde047', fontWeight: '900', fontSize: '18px' }}>{resShip.name}</div>
+                    <div style={{ color: '#cbd5e1', fontWeight: '700', fontSize: '14px', marginTop: '2px' }}>
+                      {resIsAlliance ? '⚓ سفينة التحالف' : resIsCargo ? '🚢 سفينة الشحن' : `المستوى ${resShip.level || 1}`}
+                    </div>
+                  </div>
+                  {onSwapActiveWithReservedShip && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReserveSwap({ reservedKey: resKey, name: resShip.name })}
+                      style={{
+                        width: '100%',
+                        padding: '9px 12px',
+                        borderRadius: '10px',
+                        background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
+                        border: '1.5px solid #7dd3fc',
+                        color: '#ffffff',
+                        fontSize: '15px',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🔄 استبدال بسفينة نشطة
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {selectedReserveSwap && (
+        <div
+          dir="rtl"
+          onClick={() => setSelectedReserveSwap(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100060,
+            background: 'rgba(0,0,0,0.85)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '18px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(560px, 95vw)',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              borderRadius: '18px',
+              background: 'linear-gradient(180deg, #0b1c36 0%, #050d1e 100%)',
+              border: '2px solid #facc15',
+              padding: '20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+              color: '#ffffff',
+            }}
+          >
+            <div style={{ fontSize: '20px', fontWeight: '900', color: '#fde047' }}>
+              🔄 اختر السفينة النشطة لاستبدالها بـ {selectedReserveSwap.name}
+            </div>
+            {activeShips.map((activeShip) => {
+              const isBusyShip = activeShip.status === 'fishing' || Boolean(activeShip.isStealing);
+              return (
+                <button
+                  key={activeShip.id}
+                  type="button"
+                  disabled={isBusyShip}
+                  onClick={() => {
+                    onSwapActiveWithReservedShip?.(activeShip.id, selectedReserveSwap.reservedKey);
+                    setSelectedReserveSwap(null);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    padding: '10px 14px',
+                    borderRadius: '12px',
+                    background: isBusyShip ? 'rgba(30,41,59,0.7)' : 'rgba(15,23,42,0.94)',
+                    border: '1.5px solid rgba(56,189,248,0.6)',
+                    color: '#ffffff',
+                    cursor: isBusyShip ? 'not-allowed' : 'pointer',
+                    opacity: isBusyShip ? 0.65 : 1,
+                    textAlign: 'right',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ width: '68px', height: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <ShipImage
+                        level={typeof activeShip.level === 'number' && activeShip.level > 0 ? activeShip.level : 1}
+                        width={64}
+                        plain={true}
+                        customImage={activeShip.customImage}
+                        allianceShipId={activeShip.allianceShipId}
+                      />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: '900', fontSize: '16px', color: '#fde047' }}>{activeShip.name}</div>
+                      <div style={{ fontWeight: '700', fontSize: '13px', color: '#cbd5e1' }}>
+                        {activeShip.isAllianceShip ? '⚓ سفينة التحالف' : activeShip.isCargoShip ? '🚢 سفينة الشحن' : `المستوى ${activeShip.level || 1}`}
+                        {isBusyShip ? ' • في رحلة حالياً' : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <span style={{ padding: '6px 12px', borderRadius: '8px', background: isBusyShip ? '#334155' : '#0284c7', fontWeight: '900', fontSize: '14px' }}>
+                    {isBusyShip ? 'مشغولة' : 'استبدال'}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setSelectedReserveSwap(null)}
+              style={{
+                padding: '10px',
+                borderRadius: '10px',
+                background: '#334155',
+                border: '1px solid #94a3b8',
+                color: '#fff',
+                fontWeight: '900',
+                cursor: 'pointer',
+              }}
+            >
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ----------------- IMPERIAL PURCHASE FLEET SECTION (أسطول الشراء) ----------------- */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '18px', borderTop: '2.5px solid #ca8a04', paddingTop: '24px', marginTop: '12px' }}>

@@ -758,3 +758,403 @@ export function useCleanBackdropUrl(src: string, topCropRatio = 0.175): string {
 
   return cleanUrl;
 }
+
+const darkWarmCutoutCache = new Map<string, Promise<string>>();
+
+/**
+ * Removes uniform dark warm brown studio backgrounds via edge-seeded flood fill
+ * while keeping dark neutral grays, shadows, and hull details intact, then trims
+ * to a tight padded bounding box.
+ */
+export function removeDarkWarmBackground(src: string): Promise<string> {
+  const existing = darkWarmCutoutCache.get(src);
+  if (existing) return existing;
+
+  const promise = new Promise<string>((resolve) => {
+    const run = () => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
+
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) {
+            resolve(src);
+            return;
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) {
+            resolve(src);
+            return;
+          }
+
+          ctx.drawImage(img, 0, 0, w, h);
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const data = imageData.data;
+          const total = w * h;
+          const bgMask = new Uint8Array(total);
+
+          const isWarmDarkBg = (idx4: number) => {
+            const r = data[idx4];
+            const g = data[idx4 + 1];
+            const b = data[idx4 + 2];
+            return r <= 78 && g <= 52 && b <= 32 && r - b >= 10 && r >= g;
+          };
+
+          const queue = new Int32Array(total);
+          let head = 0;
+          let tail = 0;
+
+          const trySeed = (x: number, y: number) => {
+            const p = y * w + x;
+            if (bgMask[p] === 0 && isWarmDarkBg(p * 4)) {
+              bgMask[p] = 1;
+              queue[tail++] = p;
+            }
+          };
+
+          for (let x = 0; x < w; x++) {
+            trySeed(x, 0);
+            trySeed(x, h - 1);
+          }
+          for (let y = 1; y < h - 1; y++) {
+            trySeed(0, y);
+            trySeed(w - 1, y);
+          }
+
+          while (head < tail) {
+            const p = queue[head++];
+            const x = p % w;
+            const y = (p - x) / w;
+            if (x > 0) {
+              const n = p - 1;
+              if (bgMask[n] === 0 && isWarmDarkBg(n * 4)) {
+                bgMask[n] = 1;
+                queue[tail++] = n;
+              }
+            }
+            if (x + 1 < w) {
+              const n = p + 1;
+              if (bgMask[n] === 0 && isWarmDarkBg(n * 4)) {
+                bgMask[n] = 1;
+                queue[tail++] = n;
+              }
+            }
+            if (y > 0) {
+              const n = p - w;
+              if (bgMask[n] === 0 && isWarmDarkBg(n * 4)) {
+                bgMask[n] = 1;
+                queue[tail++] = n;
+              }
+            }
+            if (y + 1 < h) {
+              const n = p + w;
+              if (bgMask[n] === 0 && isWarmDarkBg(n * 4)) {
+                bgMask[n] = 1;
+                queue[tail++] = n;
+              }
+            }
+          }
+
+          let minX = w;
+          let maxX = -1;
+          let minY = h;
+          let maxY = -1;
+
+          for (let p = 0; p < total; p++) {
+            const i4 = p * 4;
+            if (bgMask[p] === 1) {
+              data[i4 + 3] = 0;
+              continue;
+            }
+            const x = p % w;
+            const y = (p - x) / w;
+            const touchesBg =
+              (x > 0 && bgMask[p - 1] === 1) ||
+              (x + 1 < w && bgMask[p + 1] === 1) ||
+              (y > 0 && bgMask[p - w] === 1) ||
+              (y + 1 < h && bgMask[p + w] === 1);
+            if (touchesBg) {
+              const r = data[i4];
+              const g = data[i4 + 1];
+              const b = data[i4 + 2];
+              if (r <= 105 && r - b >= 8 && g <= 75) {
+                data[i4 + 3] = 110;
+              }
+            }
+            if (data[i4 + 3] > 20) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+
+          ctx.putImageData(imageData, 0, 0);
+          if (maxX <= minX || maxY <= minY) {
+            resolve(canvas.toDataURL('image/png'));
+            return;
+          }
+
+          const pad = 8;
+          const trimX = Math.max(0, minX - pad);
+          const trimY = Math.max(0, minY - pad);
+          const trimW = Math.min(w - trimX, maxX - minX + 1 + pad * 2);
+          const trimH = Math.min(h - trimY, maxY - minY + 1 + pad * 2);
+
+          const outCanvas = document.createElement('canvas');
+          outCanvas.width = trimW;
+          outCanvas.height = trimH;
+          const outCtx = outCanvas.getContext('2d');
+          if (!outCtx) {
+            resolve(canvas.toDataURL('image/png'));
+            return;
+          }
+          outCtx.drawImage(canvas, trimX, trimY, trimW, trimH, 0, 0, trimW, trimH);
+          resolve(outCanvas.toDataURL('image/png'));
+        } catch {
+          resolve(src);
+        }
+      };
+
+      img.onerror = () => resolve(src);
+      img.src = src;
+    };
+
+    if (typeof window !== 'undefined') {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(run, { timeout: 300 });
+      } else {
+        window.setTimeout(run, 0);
+      }
+    } else {
+      run();
+    }
+  });
+
+  darkWarmCutoutCache.set(src, promise);
+  return promise;
+}
+
+export function useDarkWarmCutoutUrl(src: string): string {
+  const [cutoutUrl, setCutoutUrl] = useState<string>(src);
+
+  useEffect(() => {
+    let active = true;
+    removeDarkWarmBackground(src).then((result) => {
+      if (active) setCutoutUrl(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  return cutoutUrl;
+}
+
+const outerWhiteCutoutCache = new Map<string, Promise<string>>();
+
+/**
+ * Removes only the outer white studio backdrop via edge-seeded flood fill
+ * without punching holes into enclosed white hull/cabin surfaces, then trims
+ * to a tight padded bounding box.
+ */
+export function removeOuterWhiteBackgroundAndCrop(src: string): Promise<string> {
+  const existing = outerWhiteCutoutCache.get(src);
+  if (existing) return existing;
+
+  const promise = new Promise<string>((resolve) => {
+    const run = () => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
+
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) {
+            resolve(src);
+            return;
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) {
+            resolve(src);
+            return;
+          }
+
+          ctx.drawImage(img, 0, 0, w, h);
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const data = imageData.data;
+          const total = w * h;
+          const bgMask = new Uint8Array(total);
+
+          const isOuterWhiteBg = (idx4: number) => {
+            const r = data[idx4];
+            const g = data[idx4 + 1];
+            const b = data[idx4 + 2];
+            const max = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            const min = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            return r >= 238 && g >= 238 && b >= 238 && (max - min) <= 20;
+          };
+
+          const queue = new Int32Array(total);
+          let head = 0;
+          let tail = 0;
+
+          const trySeed = (x: number, y: number) => {
+            const p = y * w + x;
+            if (bgMask[p] === 0 && isOuterWhiteBg(p * 4)) {
+              bgMask[p] = 1;
+              queue[tail++] = p;
+            }
+          };
+
+          for (let x = 0; x < w; x++) {
+            trySeed(x, 0);
+            trySeed(x, h - 1);
+          }
+          for (let y = 1; y < h - 1; y++) {
+            trySeed(0, y);
+            trySeed(w - 1, y);
+          }
+
+          while (head < tail) {
+            const p = queue[head++];
+            const x = p % w;
+            const y = (p - x) / w;
+            if (x > 0) {
+              const n = p - 1;
+              if (bgMask[n] === 0 && isOuterWhiteBg(n * 4)) {
+                bgMask[n] = 1;
+                queue[tail++] = n;
+              }
+            }
+            if (x + 1 < w) {
+              const n = p + 1;
+              if (bgMask[n] === 0 && isOuterWhiteBg(n * 4)) {
+                bgMask[n] = 1;
+                queue[tail++] = n;
+              }
+            }
+            if (y > 0) {
+              const n = p - w;
+              if (bgMask[n] === 0 && isOuterWhiteBg(n * 4)) {
+                bgMask[n] = 1;
+                queue[tail++] = n;
+              }
+            }
+            if (y + 1 < h) {
+              const n = p + w;
+              if (bgMask[n] === 0 && isOuterWhiteBg(n * 4)) {
+                bgMask[n] = 1;
+                queue[tail++] = n;
+              }
+            }
+          }
+
+          let minX = w;
+          let maxX = -1;
+          let minY = h;
+          let maxY = -1;
+
+          for (let p = 0; p < total; p++) {
+            const i4 = p * 4;
+            if (bgMask[p] === 1) {
+              data[i4 + 3] = 0;
+              continue;
+            }
+            const x = p % w;
+            const y = (p - x) / w;
+            const touchesBg =
+              (x > 0 && bgMask[p - 1] === 1) ||
+              (x + 1 < w && bgMask[p + 1] === 1) ||
+              (y > 0 && bgMask[p - w] === 1) ||
+              (y + 1 < h && bgMask[p + w] === 1);
+            if (touchesBg) {
+              const lum = (data[i4] + data[i4 + 1] + data[i4 + 2]) / 3;
+              if (lum > 205) {
+                data[i4 + 3] = Math.max(0, Math.min(255, Math.round((245 - lum) * 3.8)));
+              }
+            }
+            if (data[i4 + 3] > 24) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+
+          ctx.putImageData(imageData, 0, 0);
+          if (maxX <= minX || maxY <= minY) {
+            resolve(canvas.toDataURL('image/png'));
+            return;
+          }
+
+          const pad = 8;
+          const trimX = Math.max(0, minX - pad);
+          const trimY = Math.max(0, minY - pad);
+          const trimW = Math.min(w - trimX, maxX - minX + 1 + pad * 2);
+          const trimH = Math.min(h - trimY, maxY - minY + 1 + pad * 2);
+
+          const outCanvas = document.createElement('canvas');
+          outCanvas.width = trimW;
+          outCanvas.height = trimH;
+          const outCtx = outCanvas.getContext('2d');
+          if (!outCtx) {
+            resolve(canvas.toDataURL('image/png'));
+            return;
+          }
+          outCtx.drawImage(canvas, trimX, trimY, trimW, trimH, 0, 0, trimW, trimH);
+          resolve(outCanvas.toDataURL('image/png'));
+        } catch {
+          resolve(src);
+        }
+      };
+
+      img.onerror = () => resolve(src);
+      img.src = src;
+    };
+
+    if (typeof window !== 'undefined') {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(run, { timeout: 300 });
+      } else {
+        window.setTimeout(run, 0);
+      }
+    } else {
+      run();
+    }
+  });
+
+  outerWhiteCutoutCache.set(src, promise);
+  return promise;
+}
+
+export function useWhiteBgCutoutUrl(src: string): string {
+  const [cutoutUrl, setCutoutUrl] = useState<string>(src);
+
+  useEffect(() => {
+    let active = true;
+    removeOuterWhiteBackgroundAndCrop(src).then((result) => {
+      if (active) setCutoutUrl(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  return cutoutUrl;
+}
+
+

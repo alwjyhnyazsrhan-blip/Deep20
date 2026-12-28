@@ -667,3 +667,488 @@ export const sumTribeMonsterMemberPoints = (
     0
   );
 };
+
+export const MAX_ALLIANCE_SHIP_LEVEL = 10;
+export const ALLIANCE_SHIP_NAME = 'برق الأعماق';
+export const ALLIANCE_SHIP_IMAGE_PATH = '/assets/aistudio/IMG-20261228-WA0020_78f5e264.jpg';
+export const ALLIANCE_SHIP_FISH_IMAGE_PATH = '/assets/aistudio/IMG-20261228-WA0024_4d16123f.jpg';
+export const ALLIANCE_SHIP_FISH_TYPES = ['ساردين', 'ماكريل'] as const;
+
+export type AllianceShipId = 'barq_al_aamaq' | 'eisar_al_aamaq' | 'borkan_al_aamaq';
+
+export const ALLIANCE_SHIP_FISHING_MINUTES = {
+  normal: 46,
+  sailor: 23,
+} as const;
+
+export const ALLIANCE_SHIP_DURATION_STR = '46د';
+
+export interface AllianceShipFishSpec {
+  name: string;
+  marketKey: string;
+  minPrice: number;
+  maxPrice: number;
+  icon: string;
+  tag: string;
+  desc: string;
+  accentBorder: string;
+  accentColor: string;
+}
+
+export interface AllianceShipRosterItem {
+  id: AllianceShipId;
+  name: string;
+  badgeIcon: string;
+  imagePath: string;
+  fishImagePath: string;
+  fishImageAlt: string;
+  goldPrice: number;
+  goldPriceLabel: string;
+  gemsPrice: number;
+  gemsPriceLabel: string;
+  fishingMinutesNormal: number;
+  fishingMinutesSailor: number;
+  durationStr: string;
+  fishTypes: AllianceShipFishSpec[];
+  accentGlow: string;
+  accentBorder: string;
+}
+
+export const ALLIANCE_SHIP_ROSTER: AllianceShipRosterItem[] = [
+  {
+    id: 'barq_al_aamaq',
+    name: 'برق الأعماق',
+    badgeIcon: '⚡',
+    imagePath: '/assets/aistudio/IMG-20261228-WA0020_78f5e264.jpg',
+    fishImagePath: '/assets/aistudio/IMG-20261228-WA0024_4d16123f.jpg',
+    fishImageAlt: 'أنواع الأسماك التي تصيدها سفينة برق الأعماق: ساردين وماكريل',
+    goldPrice: 200_000_000,
+    goldPriceLabel: '200 مليون ذهب',
+    gemsPrice: 15_000,
+    gemsPriceLabel: '15,000 جوهرة',
+    fishingMinutesNormal: ALLIANCE_SHIP_FISHING_MINUTES.normal,
+    fishingMinutesSailor: ALLIANCE_SHIP_FISHING_MINUTES.sailor,
+    durationStr: ALLIANCE_SHIP_DURATION_STR,
+    accentGlow: 'rgba(168, 85, 247, 0.28)',
+    accentBorder: '#a855f7',
+    fishTypes: [
+      {
+        name: 'ساردين',
+        marketKey: 'السردين',
+        minPrice: 0.8,
+        maxPrice: 1,
+        icon: '🐟',
+        tag: 'النوع الأول',
+        desc: 'صيد وفير ومستمر لتموين مخزون التحالف',
+        accentBorder: 'rgba(56, 189, 248, 0.55)',
+        accentColor: '#86efac',
+      },
+      {
+        name: 'ماكريل',
+        marketKey: 'المكاريل',
+        minPrice: 12,
+        maxPrice: 17,
+        icon: '🐋',
+        tag: 'النوع الثاني',
+        desc: 'صيد ثقيل وعالي القيمة من أعماق المحيط',
+        accentBorder: 'rgba(250, 204, 21, 0.6)',
+        accentColor: '#fde047',
+      },
+    ],
+  },
+  {
+    id: 'eisar_al_aamaq',
+    name: 'اعصار الأعماق',
+    badgeIcon: '🌀',
+    imagePath: '/assets/aistudio/IMG-20261228-WA0017_2679a2e2.jpg',
+    fishImagePath: '/assets/aistudio/IMG-20261228-WA0021_f767f409.jpg',
+    fishImageAlt: 'أنواع الأسماك التي تصيدها سفينة اعصار الأعماق: ساردين وسمك شمس المحيط',
+    goldPrice: 200_000_000,
+    goldPriceLabel: '200 مليون ذهب',
+    gemsPrice: 15_000,
+    gemsPriceLabel: '15,000 جوهرة',
+    fishingMinutesNormal: ALLIANCE_SHIP_FISHING_MINUTES.normal,
+    fishingMinutesSailor: ALLIANCE_SHIP_FISHING_MINUTES.sailor,
+    durationStr: ALLIANCE_SHIP_DURATION_STR,
+    accentGlow: 'rgba(37, 99, 235, 0.34)',
+    accentBorder: '#38bdf8',
+    fishTypes: [
+      {
+        name: 'ساردين',
+        marketKey: 'السردين',
+        minPrice: 0.8,
+        maxPrice: 1,
+        icon: '🐟',
+        tag: 'النوع الأول',
+        desc: 'صيد وفير ومستمر لتموين مخزون التحالف',
+        accentBorder: 'rgba(56, 189, 248, 0.55)',
+        accentColor: '#86efac',
+      },
+      {
+        name: 'سمك شمس المحيط',
+        marketKey: 'سمك شمس المحيط',
+        minPrice: 12,
+        maxPrice: 16,
+        icon: '🐡',
+        tag: 'النوع الثاني',
+        desc: 'صيد محيطي نادر وضخم لسفينة اعصار الأعماق',
+        accentBorder: 'rgba(96, 165, 250, 0.7)',
+        accentColor: '#7dd3fc',
+      },
+    ],
+  },
+  {
+    id: 'borkan_al_aamaq',
+    name: 'بركان الأعماق',
+    badgeIcon: '🌋',
+    imagePath: '/assets/aistudio/IMG-20261228-WA0025_9ed3d69c.jpg',
+    fishImagePath: '/assets/aistudio/IMG-20261228-WA0026_cf47e47a.jpg',
+    fishImageAlt: 'أنواع الأسماك التي تصيدها سفينة بركان الأعماق: ساردين والتونه الوثابه',
+    goldPrice: 200_000_000,
+    goldPriceLabel: '200 مليون ذهب',
+    gemsPrice: 15_000,
+    gemsPriceLabel: '15,000 جوهرة',
+    fishingMinutesNormal: ALLIANCE_SHIP_FISHING_MINUTES.normal,
+    fishingMinutesSailor: ALLIANCE_SHIP_FISHING_MINUTES.sailor,
+    durationStr: ALLIANCE_SHIP_DURATION_STR,
+    accentGlow: 'rgba(249, 115, 22, 0.34)',
+    accentBorder: '#f97316',
+    fishTypes: [
+      {
+        name: 'ساردين',
+        marketKey: 'السردين',
+        minPrice: 0.8,
+        maxPrice: 1,
+        icon: '🐟',
+        tag: 'النوع الأول',
+        desc: 'صيد وفير ومستمر لتموين مخزون التحالف',
+        accentBorder: 'rgba(56, 189, 248, 0.55)',
+        accentColor: '#86efac',
+      },
+      {
+        name: 'التونه الوثابه',
+        marketKey: 'التونه الوثابه',
+        minPrice: 11,
+        maxPrice: 16,
+        icon: '🐟',
+        tag: 'النوع الثاني',
+        desc: 'صيد سريع وعالي القيمة في المياه العميقة',
+        accentBorder: 'rgba(249, 115, 22, 0.65)',
+        accentColor: '#fdba74',
+      },
+    ],
+  },
+];
+
+export const getAllianceShipRosterItem = (id?: string): AllianceShipRosterItem | undefined => {
+  if (!id) return undefined;
+  return ALLIANCE_SHIP_ROSTER.find((item) => item.id === id);
+};
+
+export interface AllianceShipUnitProgress {
+  level: number;
+  xp: number;
+  totalGoldContributed: number;
+}
+
+export interface AllianceShipContributor {
+  memberId: string;
+  memberName: string;
+  memberAvatar?: string;
+  goldContributed: number;
+  actionsCount: number;
+  lastContributedAt?: string;
+}
+
+export interface AllianceShipPurchaseRecord {
+  buyerId: string;
+  buyerName: string;
+  currency: 'gold' | 'gems';
+  amountPaid: number;
+  purchasedAt: string;
+}
+
+export interface AllianceShipState {
+  selectedShipId: AllianceShipId;
+  ships: Record<AllianceShipId, AllianceShipUnitProgress>;
+  purchasedShips: Record<AllianceShipId, boolean>;
+  purchasedMeta?: Partial<Record<AllianceShipId, AllianceShipPurchaseRecord>>;
+  level: number;
+  xp: number;
+  totalGoldContributed: number;
+  contributors: Record<string, AllianceShipContributor>;
+  lastUpdatedAt?: string;
+  lastContributorName?: string;
+}
+
+export interface AllianceShipTierSpec {
+  level: number;
+  nameAr: string;
+  visualShipLevel: number;
+  power: number;
+  armor: number;
+  cargo: number;
+  speedBonusPct: number;
+}
+
+const ALLIANCE_SHIP_TIERS: AllianceShipTierSpec[] = [
+  { level: 1, nameAr: 'الطراز الأول', visualShipLevel: 10, power: 1_200, armor: 800, cargo: 2_500, speedBonusPct: 5 },
+  { level: 2, nameAr: 'الطراز الثاني', visualShipLevel: 12, power: 2_600, armor: 1_750, cargo: 5_000, speedBonusPct: 10 },
+  { level: 3, nameAr: 'الطراز الثالث', visualShipLevel: 15, power: 4_800, armor: 3_200, cargo: 8_500, speedBonusPct: 15 },
+  { level: 4, nameAr: 'الطراز الرابع', visualShipLevel: 18, power: 7_500, armor: 5_200, cargo: 13_000, speedBonusPct: 20 },
+  { level: 5, nameAr: 'الطراز الخامس', visualShipLevel: 21, power: 11_000, armor: 7_800, cargo: 19_000, speedBonusPct: 25 },
+  { level: 6, nameAr: 'الطراز السادس', visualShipLevel: 24, power: 15_500, armor: 11_200, cargo: 26_000, speedBonusPct: 30 },
+  { level: 7, nameAr: 'الطراز السابع', visualShipLevel: 26, power: 21_000, armor: 15_500, cargo: 35_000, speedBonusPct: 36 },
+  { level: 8, nameAr: 'الطراز الثامن', visualShipLevel: 28, power: 28_000, armor: 21_000, cargo: 46_000, speedBonusPct: 42 },
+  { level: 9, nameAr: 'الطراز التاسع', visualShipLevel: 29, power: 37_000, armor: 28_000, cargo: 60_000, speedBonusPct: 48 },
+  { level: 10, nameAr: 'الطراز الأسطوري', visualShipLevel: 30, power: 50_000, armor: 38_000, cargo: 80_000, speedBonusPct: 55 },
+];
+
+export const getAllianceShipUpgradeTarget = (level: number = 1): number => {
+  const safeLvl = Math.min(MAX_ALLIANCE_SHIP_LEVEL, Math.max(1, Math.floor(Number(level) || 1)));
+  return safeLvl * 50_000;
+};
+
+export const getAllianceShipStats = (level: number = 1): AllianceShipTierSpec => {
+  const safeLvl = Math.min(MAX_ALLIANCE_SHIP_LEVEL, Math.max(1, Math.floor(Number(level) || 1)));
+  return ALLIANCE_SHIP_TIERS[safeLvl - 1] || ALLIANCE_SHIP_TIERS[0];
+};
+
+const normalizeUnitProgress = (raw: any): AllianceShipUnitProgress => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { level: 1, xp: 0, totalGoldContributed: 0 };
+  }
+  const level = Math.min(MAX_ALLIANCE_SHIP_LEVEL, Math.max(1, Math.floor(Number(raw.level) || 1)));
+  const xp = level >= MAX_ALLIANCE_SHIP_LEVEL ? 0 : Math.max(0, Number(raw.xp) || 0);
+  const totalGoldContributed = Math.max(0, Number(raw.totalGoldContributed) || 0);
+  return { level, xp, totalGoldContributed };
+};
+
+const normalizeAllianceShipContributors = (
+  raw: any
+): Record<string, AllianceShipContributor> => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const normalized: Record<string, AllianceShipContributor> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!val || typeof val !== 'object') continue;
+    const item = val as Record<string, any>;
+    const memberId = String(item.memberId || key).trim();
+    if (!memberId) continue;
+    normalized[memberId] = {
+      memberId,
+      memberName: String(item.memberName || 'قبطان').trim() || 'قبطان',
+      memberAvatar: typeof item.memberAvatar === 'string' ? item.memberAvatar : undefined,
+      goldContributed: Math.max(0, Number(item.goldContributed) || 0),
+      actionsCount: Math.max(0, Math.floor(Number(item.actionsCount) || 0)),
+      lastContributedAt: typeof item.lastContributedAt === 'string' ? item.lastContributedAt : undefined,
+    };
+  }
+  return normalized;
+};
+
+export const normalizeAllianceShip = (raw: any): AllianceShipState => {
+  const defaultShips: Record<AllianceShipId, AllianceShipUnitProgress> = {
+    barq_al_aamaq: { level: 1, xp: 0, totalGoldContributed: 0 },
+    eisar_al_aamaq: { level: 1, xp: 0, totalGoldContributed: 0 },
+    borkan_al_aamaq: { level: 1, xp: 0, totalGoldContributed: 0 },
+  };
+  const defaultPurchasedShips: Record<AllianceShipId, boolean> = {
+    barq_al_aamaq: false,
+    eisar_al_aamaq: false,
+    borkan_al_aamaq: false,
+  };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      selectedShipId: 'barq_al_aamaq',
+      ships: defaultShips,
+      purchasedShips: defaultPurchasedShips,
+      level: 1,
+      xp: 0,
+      totalGoldContributed: 0,
+      contributors: {},
+    };
+  }
+  const selectedShipId: AllianceShipId =
+    raw.selectedShipId === 'eisar_al_aamaq'
+      ? 'eisar_al_aamaq'
+      : raw.selectedShipId === 'borkan_al_aamaq'
+      ? 'borkan_al_aamaq'
+      : 'barq_al_aamaq';
+  const rawShips = raw.ships && typeof raw.ships === 'object' ? (raw.ships as Record<string, any>) : null;
+  const legacyBarq = normalizeUnitProgress({
+    level: raw.level,
+    xp: raw.xp,
+    totalGoldContributed: raw.totalGoldContributed,
+  });
+  const barqProgress = rawShips?.barq_al_aamaq ? normalizeUnitProgress(rawShips.barq_al_aamaq) : legacyBarq;
+  const eisarProgress = rawShips?.eisar_al_aamaq
+    ? normalizeUnitProgress(rawShips.eisar_al_aamaq)
+    : { level: 1, xp: 0, totalGoldContributed: 0 };
+  const borkanProgress = rawShips?.borkan_al_aamaq
+    ? normalizeUnitProgress(rawShips.borkan_al_aamaq)
+    : { level: 1, xp: 0, totalGoldContributed: 0 };
+
+  const rawPurchased =
+    raw.purchasedShips && typeof raw.purchasedShips === 'object'
+      ? (raw.purchasedShips as Record<string, any>)
+      : {};
+  const purchasedShips: Record<AllianceShipId, boolean> = {
+    barq_al_aamaq: Boolean(rawPurchased.barq_al_aamaq),
+    eisar_al_aamaq: Boolean(rawPurchased.eisar_al_aamaq),
+    borkan_al_aamaq: Boolean(rawPurchased.borkan_al_aamaq),
+  };
+
+  const rawPurchasedMeta =
+    raw.purchasedMeta && typeof raw.purchasedMeta === 'object'
+      ? (raw.purchasedMeta as Record<string, any>)
+      : null;
+  const purchasedMeta: Partial<Record<AllianceShipId, AllianceShipPurchaseRecord>> = {};
+  if (rawPurchasedMeta) {
+    (['barq_al_aamaq', 'eisar_al_aamaq', 'borkan_al_aamaq'] as AllianceShipId[]).forEach((id) => {
+      const m = rawPurchasedMeta[id];
+      if (m && typeof m === 'object') {
+        purchasedMeta[id] = {
+          buyerId: String(m.buyerId || '').trim(),
+          buyerName: String(m.buyerName || 'قبطان').trim() || 'قبطان',
+          currency: m.currency === 'gems' ? 'gems' : 'gold',
+          amountPaid: Math.max(0, Number(m.amountPaid) || 0),
+          purchasedAt: typeof m.purchasedAt === 'string' ? m.purchasedAt : '',
+        };
+      }
+    });
+  }
+
+  const activeUnit =
+    selectedShipId === 'eisar_al_aamaq'
+      ? eisarProgress
+      : selectedShipId === 'borkan_al_aamaq'
+      ? borkanProgress
+      : barqProgress;
+  const contributors = normalizeAllianceShipContributors(raw.contributors);
+  const combinedTotal = Math.max(
+    Math.max(0, Number(raw.totalGoldContributed) || 0),
+    barqProgress.totalGoldContributed + eisarProgress.totalGoldContributed + borkanProgress.totalGoldContributed
+  );
+
+  return {
+    selectedShipId,
+    ships: {
+      barq_al_aamaq: barqProgress,
+      eisar_al_aamaq: eisarProgress,
+      borkan_al_aamaq: borkanProgress,
+    },
+    purchasedShips,
+    ...(Object.keys(purchasedMeta).length > 0 ? { purchasedMeta } : {}),
+    level: activeUnit.level,
+    xp: activeUnit.xp,
+    totalGoldContributed: combinedTotal,
+    contributors,
+    ...(typeof raw.lastUpdatedAt === 'string' && raw.lastUpdatedAt ? { lastUpdatedAt: raw.lastUpdatedAt } : {}),
+    ...(typeof raw.lastContributorName === 'string' && raw.lastContributorName
+      ? { lastContributorName: raw.lastContributorName }
+      : {}),
+  };
+};
+
+export const applyAllianceShipContribution = (
+  currentRaw: any,
+  payload: {
+    shipId?: AllianceShipId;
+    memberId: string;
+    memberName: string;
+    memberAvatar?: string;
+    goldAmount: number;
+    nowIso?: string;
+  }
+): {
+  nextState: AllianceShipState;
+  levelsGained: number;
+  spentGold: number;
+} => {
+  const current = normalizeAllianceShip(currentRaw);
+  const targetShipId: AllianceShipId =
+    payload.shipId === 'eisar_al_aamaq'
+      ? 'eisar_al_aamaq'
+      : payload.shipId === 'borkan_al_aamaq'
+      ? 'borkan_al_aamaq'
+      : 'barq_al_aamaq';
+  const unit = current.ships[targetShipId];
+  const cleanMemberId = String(payload.memberId || '').trim();
+  const requestedGold = Math.max(0, Math.floor(Number(payload.goldAmount) || 0));
+  if (!cleanMemberId || requestedGold <= 0 || unit.level >= MAX_ALLIANCE_SHIP_LEVEL) {
+    return { nextState: current, levelsGained: 0, spentGold: 0 };
+  }
+
+  let remainingToCap = getAllianceShipUpgradeTarget(unit.level) - unit.xp;
+  for (let lvl = unit.level + 1; lvl < MAX_ALLIANCE_SHIP_LEVEL; lvl++) {
+    remainingToCap += getAllianceShipUpgradeTarget(lvl);
+  }
+  const spentGold = Math.min(requestedGold, Math.max(0, remainingToCap));
+  if (spentGold <= 0) {
+    return { nextState: current, levelsGained: 0, spentGold: 0 };
+  }
+
+  let nextLevel = unit.level;
+  let nextXp = unit.xp + spentGold;
+  let levelsGained = 0;
+
+  while (nextLevel < MAX_ALLIANCE_SHIP_LEVEL) {
+    const target = getAllianceShipUpgradeTarget(nextLevel);
+    if (nextXp >= target) {
+      nextXp -= target;
+      nextLevel += 1;
+      levelsGained += 1;
+    } else {
+      break;
+    }
+  }
+
+  if (nextLevel >= MAX_ALLIANCE_SHIP_LEVEL) {
+    nextLevel = MAX_ALLIANCE_SHIP_LEVEL;
+    nextXp = 0;
+  }
+
+  const nextUnit: AllianceShipUnitProgress = {
+    level: nextLevel,
+    xp: nextXp,
+    totalGoldContributed: unit.totalGoldContributed + spentGold,
+  };
+
+  const nextShips: Record<AllianceShipId, AllianceShipUnitProgress> = {
+    ...current.ships,
+    [targetShipId]: nextUnit,
+  };
+
+  const nowIso = payload.nowIso || new Date().toISOString();
+  const prevContrib = current.contributors[cleanMemberId];
+  const nextContributors: Record<string, AllianceShipContributor> = {
+    ...current.contributors,
+    [cleanMemberId]: {
+      memberId: cleanMemberId,
+      memberName: payload.memberName || prevContrib?.memberName || 'قبطان',
+      memberAvatar: payload.memberAvatar || prevContrib?.memberAvatar,
+      goldContributed: (prevContrib?.goldContributed || 0) + spentGold,
+      actionsCount: (prevContrib?.actionsCount || 0) + 1,
+      lastContributedAt: nowIso,
+    },
+  };
+
+  return {
+    nextState: {
+      selectedShipId: targetShipId,
+      ships: nextShips,
+      purchasedShips: current.purchasedShips,
+      ...(current.purchasedMeta ? { purchasedMeta: current.purchasedMeta } : {}),
+      level: nextUnit.level,
+      xp: nextUnit.xp,
+      totalGoldContributed: current.totalGoldContributed + spentGold,
+      contributors: nextContributors,
+      lastUpdatedAt: nowIso,
+      lastContributorName: payload.memberName || prevContrib?.memberName || 'قبطان',
+    },
+    levelsGained,
+    spentGold,
+  };
+};
+
+

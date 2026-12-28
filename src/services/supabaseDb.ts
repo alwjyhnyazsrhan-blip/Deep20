@@ -15,6 +15,7 @@ import {
   getTribeMaxMembers,
   mergeTribeMonsterStates,
   MonsterAttackWeaponKey,
+  normalizeAllianceShip,
   normalizeTribeMonster,
   TribeMonsterState,
 } from '../utils/tribeProgression';
@@ -821,6 +822,9 @@ function extractTribeExtraData(obj: Record<string, any>, fallbackCreatedAt?: str
   } else if (obj.monsterCreatedAt !== undefined) {
     extra.monsterCreatedAt = String(obj.monsterCreatedAt);
   }
+  if (obj.allianceShip !== undefined && obj.allianceShip !== null) {
+    extra.allianceShip = normalizeAllianceShip(obj.allianceShip);
+  }
   return extra;
 }
 
@@ -861,6 +865,7 @@ export function rowToTribe(row: any, membersFromDb?: string[]): Record<string, a
     statement,
     donations,
     monster: normalizeTribeMonster(rawRowMonster),
+    allianceShip: normalizeAllianceShip(jsonData.allianceShip ?? row.allianceShip),
   };
 
   const raidAt = Number(jsonData.lastTribeMonsterRaidAt || 0) || 0;
@@ -1655,6 +1660,7 @@ export async function createTribeDoc(tribeData: Record<string, any>): Promise<Re
       createdAt: initialCreatedAt,
       monster: pristineMonster,
       monsterCreatedAt: initialCreatedAt,
+      allianceShip: normalizeAllianceShip(undefined),
     },
     false
   );

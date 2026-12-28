@@ -1,6 +1,10 @@
 import { getLiveFishMarketQuote } from './utils/fishMarket';
 import pirateBayNoShipsImg from './assets/images/pirate_bay_day_full_v2.webp';
 import pirateBayNightNoShipsImg from './assets/images/pirate_bay_night_full_v2.webp';
+import sardineFishTransparentImg from './assets/images/fish_sardine_transparent.webp';
+import mackerelFishTransparentImg from './assets/images/fish_mackerel_transparent.webp';
+import sunfishFishTransparentImg from './assets/images/fish_sunfish_transparent.webp';
+import tunaFishTransparentImg from './assets/images/fish_tuna_transparent.webp';
 
 export {
   getMarketWindowInfo,
@@ -899,10 +903,10 @@ export const WEAPON_ATOMIC_BOMB_ICON = "https://raw.githubusercontent.com/alwjyh
 export const WEAPON_ATOMIC_BOMB_BG = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/my-game-assets/refs/heads/main/02_sea_mine_background_no_weapon.png";
 
 export const getShipBaseCapacity = (
-  ship: { level?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean } | null | undefined
+  ship: { level?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean; isAllianceShip?: boolean } | null | undefined
 ): number => {
   if (!ship) return 500;
-  if (ship.isCargoShip && typeof ship.cargo === 'number' && ship.cargo > 0) {
+  if ((ship.isCargoShip || ship.isAllianceShip) && typeof ship.cargo === 'number' && ship.cargo > 0) {
     const capLevel = typeof ship.capacityLevel === 'number' && ship.capacityLevel > 1 ? ship.capacityLevel : 1;
     return Math.max(1, Math.round(ship.cargo * (1 + (capLevel - 1) * 0.15)));
   }
@@ -918,7 +922,7 @@ export const getShipBaseCapacity = (
 };
 
 export const getShipMaxHeart = (
-  ship: { maxHeart?: number; level?: number; heart?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean } | null | undefined
+  ship: { maxHeart?: number; level?: number; heart?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean; isAllianceShip?: boolean } | null | undefined
 ): number => {
   return getShipBaseCapacity(ship);
 };
@@ -936,7 +940,7 @@ export interface ShipEnergyCatchStats {
 }
 
 export const getShipEnergyCatchStats = (
-  ship: { maxHeart?: number; level?: number; heart?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean } | null | undefined,
+  ship: { maxHeart?: number; level?: number; heart?: number; cargo?: number; capacityLevel?: number; isCargoShip?: boolean; isAllianceShip?: boolean } | null | undefined,
   isLuckActive = false
 ): ShipEnergyCatchStats => {
   const maxCapacity = getShipBaseCapacity(ship);
@@ -981,7 +985,7 @@ export const normalizeShipEnergyToCargo = <T extends Record<string, any>>(
   const lvl = typeof ship.level === 'number' && !isNaN(ship.level) && ship.level > 0 ? ship.level : 1;
   const spec = SHOP_SHIPS.find((sp) => sp.level === lvl);
   const baseCargo =
-    ship.isCargoShip && typeof ship.cargo === 'number' && ship.cargo > 0
+    (ship.isCargoShip || ship.isAllianceShip) && typeof ship.cargo === 'number' && ship.cargo > 0
       ? ship.cargo
       : spec?.cargo || (typeof ship.cargo === 'number' && ship.cargo > 0 ? ship.cargo : getShipCapacity(lvl));
   const newMax = getShipMaxHeart({ ...ship, level: lvl, cargo: baseCargo });
@@ -1273,11 +1277,20 @@ export interface FishRewardItem {
 }
 
 export const FISH_REWARD_DATA: Record<string, FishRewardItem> = {
-  // المستوى 0
-  'السردين': { fullName: 'السردين 🐟', valPerFish: 1, emoji: '🐟' },
-  'ساردين': { fullName: 'السردين 🐟', valPerFish: 1, emoji: '🐟' },
-  'سردين': { fullName: 'السردين 🐟', valPerFish: 1, emoji: '🐟' },
-  'سمك السردين': { fullName: 'سمك السردين 🐟', valPerFish: 1, emoji: '🐟' },
+  // المستوى 0 + أسماك سفن التحالف
+  'السردين': { fullName: 'السردين 🐟', valPerFish: 1, emoji: '🐟', image: sardineFishTransparentImg },
+  'ساردين': { fullName: 'السردين 🐟', valPerFish: 1, emoji: '🐟', image: sardineFishTransparentImg },
+  'سردين': { fullName: 'السردين 🐟', valPerFish: 1, emoji: '🐟', image: sardineFishTransparentImg },
+  'سمك السردين': { fullName: 'سمك السردين 🐟', valPerFish: 1, emoji: '🐟', image: sardineFishTransparentImg },
+  'المكاريل': { fullName: 'المكاريل 🐋', valPerFish: 17, emoji: '🐋', image: mackerelFishTransparentImg },
+  'مكاريل': { fullName: 'المكاريل 🐋', valPerFish: 17, emoji: '🐋', image: mackerelFishTransparentImg },
+  'ماكريل التحالف': { fullName: 'المكاريل 🐋', valPerFish: 17, emoji: '🐋', image: mackerelFishTransparentImg },
+  'سمك شمس المحيط': { fullName: 'سمك شمس المحيط 🐡', valPerFish: 16, emoji: '🐡', image: sunfishFishTransparentImg },
+  'شمس المحيط': { fullName: 'سمك شمس المحيط 🐡', valPerFish: 16, emoji: '🐡', image: sunfishFishTransparentImg },
+  'التونه الوثابه': { fullName: 'التونه الوثابه 🐟', valPerFish: 16, emoji: '🐟', image: tunaFishTransparentImg },
+  'التونة الوثابة': { fullName: 'التونه الوثابه 🐟', valPerFish: 16, emoji: '🐟', image: tunaFishTransparentImg },
+  'سمك التونه الوثابه': { fullName: 'التونه الوثابه 🐟', valPerFish: 16, emoji: '🐟', image: tunaFishTransparentImg },
+  'سمك التونة الوثابة': { fullName: 'التونه الوثابه 🐟', valPerFish: 16, emoji: '🐟', image: tunaFishTransparentImg },
 
   // المستوى 1
   'الهامور': { fullName: 'الهامور 🐠', valPerFish: 1, emoji: '🐠', image: '/fish/hamour.webp' },

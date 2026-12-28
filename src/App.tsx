@@ -52,6 +52,11 @@ import {
 } from './utils/fishFreshness';
 import { SHOP_SHIPS, FISH_REWARD_DATA, getHarborImageUrl, FISH_HOUSE_LEVELS, getFishHouseImageUrl, getFishHouseCapacity, getFishHouseUpgradeCost, getFishHouseUpgradeDurationMs, formatFishHouseUpgradeDuration, getFishHouseSkipGemCost, getShipCapacity, getShipBaseCapacity, getShipEnergyCatchStats, getSubmarineDisplayTier, getSubmarineTag, getSubmarineUpgradeRule, getSubmarineFishInfo, rollSubmarineFishCatch, getFishImageUrl, getFishRewardForShip, getFishUnitPrice, getShipMaxHeart, normalizeShipEnergyToCargo, calculateWeaponShipDamage, GOLD_COIN_ICON, GEM_ICON, WAREHOUSE_BG, SHIP_BACKGROUND_IMAGE, PIRATE_SHOP_BG, WEAPON_SMALL_MISSILE_ICON, WEAPON_SMALL_MISSILE_BG, WEAPON_MEDIUM_MISSILE_ICON, WEAPON_MEDIUM_MISSILE_BG, WEAPON_LARGE_MISSILE_ICON, WEAPON_LARGE_MISSILE_BG, WEAPON_MEDIA_BOMB_ICON, WEAPON_MEDIA_BOMB_BG, WEAPON_ATOMIC_BOMB_ICON, WEAPON_ATOMIC_BOMB_BG, SHIP_GUARDIAN_ICON, SHIP_GUARDIAN_BG, FIXER_SMALL_ICON, FIXER_SMALL_BG, FIXER_MEDIUM_ICON, FIXER_MEDIUM_BG, FIXER_LARGE_ICON, FIXER_LARGE_BG, FIXER_LEGENDARY_ICON, FIXER_LEGENDARY_BG, SAILOR_ICON, SAILOR_BG, GOLDEN_HUNTER_ICON, GOLDEN_HUNTER_BG, MARKET_EXPERT_ICON, MARKET_EXPERT_BG, LUCK_PIRATE_ICON, LUCK_PIRATE_BG, SHIP_PILOT_ICON, SHIP_PILOT_BG, SHIP_THIEF_ICON, SHIP_THIEF_BG, CREW_SHOP_ITEMS, WEAPONS_DATA, HARBOR_BACKGROUNDS, DEFAULT_BG_THEME, VALID_BG_THEMES, PIRATE_BAY_NIGHT_BG, isHarborNightTime, getHarborBackgroundUrl, getHarborThemeLayout, resolveCanonicalHarborBgId, isHarborBackgroundOwned, FLEET_POKEDEX_CATALOG, resolvePokedexFishId, FISH_FREEZE_CARD_ID, FISH_FREEZE_CARD_DURATION_MS } from './data';
 import { CARGO_SHIPS_BUNDLE, CARGO_SHIP_FISH } from './data/rechargeCatalog';
+import {
+  ALLIANCE_SHIP_DURATION_STR,
+  AllianceShipId,
+  getAllianceShipRosterItem,
+} from './utils/tribeProgression';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
 import FishHouseComponent from './components/FishHouseComponent';
@@ -303,8 +308,39 @@ const isCargoShipRecord = (s: any): boolean => {
   return false;
 };
 
+const isAllianceShipRecord = (s: any): boolean => {
+  if (!s) return false;
+  return Boolean(s.isAllianceShip && s.allianceShipId);
+};
+
 const syncShipMetadata = (s: any) => {
   if (!s) return s;
+  if (isAllianceShipRecord(s)) {
+    const allianceSpec = getAllianceShipRosterItem(String(s.allianceShipId));
+    if (allianceSpec) {
+      const fishList = allianceSpec.fishTypes.map((f) => f.marketKey);
+      const updatedExpected = s.expectedFish && fishList.includes(s.expectedFish)
+        ? s.expectedFish
+        : fishList[fishList.length - 1];
+      const safeLvl = typeof s.level === 'number' && s.level > 0 && s.level < 32 ? s.level : 22;
+      const safeCargo = typeof s.cargo === 'number' && s.cargo >= 50000 ? s.cargo : 50000;
+      return normalizeShipEnergyToCargo({
+        ...s,
+        isAllianceShip: true,
+        allianceShipId: allianceSpec.id,
+        isCargoShip: false,
+        customImage: undefined,
+        name: allianceSpec.name,
+        level: safeLvl,
+        cargo: safeCargo,
+        durationStr: allianceSpec.durationStr || ALLIANCE_SHIP_DURATION_STR,
+        fishTypes: fishList,
+        ...(s.expectedFish ? { expectedFish: updatedExpected } : {}),
+        imgEmoji: s.imgEmoji || allianceSpec.badgeIcon,
+        exists: s.exists !== false,
+      });
+    }
+  }
   if (isCargoShipRecord(s)) {
     const cargoSpec = resolveCargoShipSpec(s);
     const rawLvl = typeof s.level === 'number' && !isNaN(s.level) ? s.level : 1;
@@ -844,6 +880,7 @@ export default function App() {
     setFishStorageUpgrade(null);
     setShipTowerUpgrade(null);
     setShips(DEFAULT_SHIPS);
+    setReservedShips([]);
     setCrew(DEFAULT_CREW);
     setQuests(DEFAULT_QUESTS);
     setBattleReports([]);
@@ -864,6 +901,7 @@ export default function App() {
     shipTowerLevelRef.current = DEFAULT_SHIP_TOWER_LEVEL;
     shipTowerUpgradeRef.current = null;
     shipsRef.current = DEFAULT_SHIPS;
+    reservedShipsRef.current = [];
     crewRef.current = DEFAULT_CREW;
     fishInventoryRef.current = DEFAULT_FISH_INVENTORY;
     fishFreshnessStateRef.current = createDefaultFishFreshnessState();
@@ -1215,6 +1253,7 @@ export default function App() {
 
   // --- Ships State ---
   const [ships, setShips] = useState<ShipState[]>(DEFAULT_SHIPS);
+  const [reservedShips, setReservedShips] = useState<ShipState[]>([]);
 
   // Ensure crewServices are strictly in sync with ships' assignedCrew
   useEffect(() => {
@@ -1453,13 +1492,14 @@ export default function App() {
       };
     }
     const spec = SHOP_SHIPS.find((sp: any) => sp.level === fallbackLevel) || SHOP_SHIPS[0];
+    const isAlliance = isAllianceShipRecord(ship);
     const shipFishList = ship.isCargoShip
       ? [CARGO_SHIP_FISH.name]
       : (ship.fishTypes && ship.fishTypes.length > 0 ? ship.fishTypes : (spec?.fishTypes || ['السردين']));
     const rawFish = ship.isCargoShip
       ? CARGO_SHIP_FISH.name
       : (ship.expectedFish || shipFishList[shipFishList.length - 1] || 'السردين');
-    const info = getFishRewardForShip(rawFish, ship.isCargoShip ? undefined : fallbackLevel);
+    const info = getFishRewardForShip(rawFish, (ship.isCargoShip || isAlliance) ? undefined : fallbackLevel);
     return {
       fishName: info.fullName,
       shipLevel: ship.isCargoShip ? 1 : fallbackLevel,
@@ -4955,6 +4995,9 @@ export default function App() {
               }
             : {};
 
+        if (isAllianceShipRecord(s)) {
+          return syncShipMetadata({ ...s, exists: s.exists !== false });
+        }
         const isCargo = isCargoShipRecord(s);
         const cargoSpec = isCargo ? resolveCargoShipSpec(s) : null;
         const regularShipNames = isCargo ? new Set(SHOP_SHIPS.map((sp) => sp.name)) : null;
@@ -5081,6 +5124,7 @@ export default function App() {
   const goldRef = useRef<number>(gold);
   const gemsRef = useRef<number>(gems);
   const shipsRef = useRef<ShipState[]>(ships);
+  const reservedShipsRef = useRef<ShipState[]>(reservedShips);
   const shipTowerLevelRef = useRef<number>(shipTowerLevel);
   const shipTowerUpgradeRef = useRef<ShipTowerUpgradeState | null>(shipTowerUpgrade);
   const fishStorageLevelRef = useRef<number>(fishStorageLevel);
@@ -5099,6 +5143,7 @@ export default function App() {
   useEffect(() => { goldRef.current = gold; }, [gold]);
   useEffect(() => { gemsRef.current = gems; }, [gems]);
   useEffect(() => { shipsRef.current = ships; }, [ships]);
+  useEffect(() => { reservedShipsRef.current = reservedShips; }, [reservedShips]);
   useEffect(() => { shipTowerLevelRef.current = shipTowerLevel; }, [shipTowerLevel]);
   useEffect(() => { shipTowerUpgradeRef.current = shipTowerUpgrade; }, [shipTowerUpgrade]);
   useEffect(() => { fishStorageLevelRef.current = fishStorageLevel; }, [fishStorageLevel]);
@@ -6006,7 +6051,7 @@ export default function App() {
     }
     
     // JSON stringify comparison for structured objects/arrays, normalizing undefined/null to defaults
-    const arrayKeys = ['ships', 'crew', 'quests', 'battleReports', 'attackLogs', 'supportGifts', 'friends', 'friendRequests'];
+    const arrayKeys = ['ships', 'reservedShips', 'crew', 'quests', 'battleReports', 'attackLogs', 'supportGifts', 'friends', 'friendRequests'];
     const objectKeys = ['fishInventory', 'fishFreshnessState', 'discoveredFish', 'weapons', 'crewServices', 'crewInventory', 'crewExpirations', 'shieldInventory', 'settings', 'harborSign', 'shipTowerUpgrade', 'fishStorageUpgrade', 'lastTribeMonsterByTribe', 'lastGoldDonateByTribe'];
     for (const key of arrayKeys) {
       const valA = Array.isArray(a[key]) ? a[key] : [];
@@ -6045,6 +6090,7 @@ export default function App() {
       shipTowerLevel,
       shipTowerUpgrade,
       ships: ships.map(s => ({ ...s, moving: false })),
+      reservedShips: reservedShips.map(s => ({ ...s, moving: false })),
       crew,
       quests,
       battleReports: battleReports.slice(0, 30),
@@ -6216,6 +6262,17 @@ export default function App() {
     } else if (isInitial) {
       shipsRef.current = DEFAULT_SHIPS;
       setShips(DEFAULT_SHIPS);
+    }
+
+    if (Array.isArray(data.reservedShips)) {
+      const syncedReserved = data.reservedShips.map((s: any) =>
+        syncShipMetadata({ ...s, moving: false, status: 'docked' })
+      );
+      reservedShipsRef.current = syncedReserved;
+      setReservedShips(syncedReserved);
+    } else if (isInitial) {
+      reservedShipsRef.current = [];
+      setReservedShips([]);
     }
 
     if (Array.isArray(data.crew) && data.crew.length > 0) {
@@ -7242,7 +7299,7 @@ export default function App() {
     };
   }, [
     username, avatar, server, pirateClass, gold, gems, exp, redGems,
-    fishStorageLevel, fishStorageUpgrade, shipTowerLevel, shipTowerUpgrade, ships, crew, quests, battleReports,
+    fishStorageLevel, fishStorageUpgrade, shipTowerLevel, shipTowerUpgrade, ships, reservedShips, crew, quests, battleReports,
     attackLogs, supportGifts, fishInventory, fishFreshnessState, discoveredFish, weapons, crewServices,
     crewInventory, crewExpirations, shieldInventory, portDestroyed, blackDeathHits, activeAd, harborSign, friends, friendRequests,
     tribeId, tribeName, tribes, bgTheme, profileTheme,
@@ -10795,7 +10852,8 @@ export default function App() {
           ? targetedFish
           : shipFishTypes[Math.floor(Math.random() * shipFishTypes.length)]);
     
-    const fishInfo = getFishRewardForShip(randomFishName, isCargo ? undefined : selectedShip.level);
+    const isAlliance = isAllianceShipRecord(selectedShip);
+    const fishInfo = getFishRewardForShip(randomFishName, (isCargo || isAlliance) ? undefined : selectedShip.level);
 
     // حساب نسبة الوقت المنقضي من الرحلة لإعطاء كمية صيد متناسبة بدون أي تسريع أو خصم جواهر
     const evalTime = typeof nowMs === 'number' ? nowMs : Date.now();
@@ -11221,7 +11279,8 @@ export default function App() {
             ? targetedFish
             : shipFishTypes[0]);
 
-      const fishInfo = getFishRewardForShip(randomFishName, isCargo ? undefined : ship.level);
+      const isAlliance = isAllianceShipRecord(ship);
+      const fishInfo = getFishRewardForShip(randomFishName, (isCargo || isAlliance) ? undefined : ship.level);
 
       const singleCatchAmount = energyStats.effectiveMaxCatch;
 
@@ -12915,6 +12974,8 @@ export default function App() {
             autoFishingPaused: false,
             upgradeFailStreak: 0,
             isCargoShip: false,
+            isAllianceShip: false,
+            allianceShipId: undefined,
             customImage: undefined,
           };
         }
@@ -12946,6 +13007,285 @@ export default function App() {
         }
       });
     })();
+  };
+
+  const computeCrewServicesFromShips = (shipList: ShipState[], baseServices: any) => {
+    const remainingAssigned = shipList.filter((s) => s && s.exists !== false).flatMap((s) => s.assignedCrew || []);
+    return {
+      ...(baseServices || {}),
+      golden_hunter: remainingAssigned.includes('golden_hunter') || remainingAssigned.includes('gold_fisher'),
+      gold_fisher: remainingAssigned.includes('golden_hunter') || remainingAssigned.includes('gold_fisher'),
+      luck: remainingAssigned.includes('luck'),
+      sailor: remainingAssigned.includes('sailor') || remainingAssigned.includes('sailors'),
+      sailors: remainingAssigned.includes('sailor') || remainingAssigned.includes('sailors'),
+      guide: remainingAssigned.includes('guide'),
+      cop: remainingAssigned.includes('cop') || remainingAssigned.includes('police'),
+      police: remainingAssigned.includes('cop') || remainingAssigned.includes('police'),
+      thief: remainingAssigned.includes('thief'),
+    };
+  };
+
+  const sanitizeShipForReserve = (ship: ShipState): ShipState => {
+    const {
+      fishingStartTime: _fs,
+      fishingEndTime: _fe,
+      fishingDurationMs: _fd,
+      stealStartTime: _ss,
+      stealEndTime: _se,
+      stealDurationMs: _sd,
+      stealTargetUid: _stu,
+      stealTargetName: _stn,
+      stealRewardAmount: _sra,
+      stealCreditedAmount: _sca,
+      stealFishName: _sfn,
+      stealFishShipLevel: _sfsl,
+      stealTargetShipId: _stsi,
+      stealTargetPos: _stp,
+      stealRaidId: _sri,
+      ...rest
+    } = ship;
+    return {
+      ...rest,
+      reserveId: ship.reserveId || `res_${ship.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      status: 'docked',
+      moving: false,
+      isStealing: false,
+      progress: 0,
+      scaleX: 1,
+      assignedCrew: [],
+      crewExpirations: {},
+      crewPower: 0,
+      autoFishingPaused: false,
+    };
+  };
+
+  const persistFleetSwap = (nextShips: ShipState[], nextReserved: ShipState[], nextServices: any) => {
+    shipsRef.current = nextShips;
+    reservedShipsRef.current = nextReserved;
+    crewServicesRef.current = nextServices;
+    setShips(nextShips);
+    setReservedShips(nextReserved);
+    setCrewServices(nextServices);
+    if (lastDbData.current) {
+      lastDbData.current = {
+        ...lastDbData.current,
+        ships: nextShips.map((s) => ({ ...s, moving: false })),
+        reservedShips: nextReserved.map((s) => ({ ...s, moving: false })),
+        crewServices: nextServices,
+      };
+    }
+    const uid = (auth.currentUser || currentUser)?.uid;
+    if (uid) {
+      void runSerializedUserDocOp(uid, () =>
+        upsertUserDoc(
+          uid,
+          {
+            ships: nextShips.map((s) => ({ ...s, moving: false })),
+            reservedShips: nextReserved.map((s) => ({ ...s, moving: false })),
+            crewServices: nextServices,
+            updatedAt: new Date().toISOString(),
+          },
+          { mustExist: true }
+        )
+      ).catch((err) => {
+        console.error('[Supabase Ship Swap Save Error]:', err);
+      });
+    }
+  };
+
+  const handleSwapAllianceShipWithActive = (allianceShipId: AllianceShipId, targetActiveShipId: string) => {
+    if (!isNetworkOnline()) {
+      notifyOfflineBlocked('استبدال سفينة التحالف');
+      return;
+    }
+    const allianceSpec = getAllianceShipRosterItem(allianceShipId);
+    if (!allianceSpec) {
+      showToast('⚠️ تعذر العثور على بيانات سفينة التحالف.', 'error');
+      return;
+    }
+    const liveShips = shipsRef.current;
+    const liveReserved = reservedShipsRef.current;
+    const targetIdx = liveShips.findIndex((s) => s && s.id === targetActiveShipId && s.exists !== false);
+    if (targetIdx < 0) {
+      showToast('⚠️ يرجى اختيار سفينة نشطة صالحة للاستبدال.', 'warning');
+      return;
+    }
+    const targetShip = liveShips[targetIdx];
+    const nowTs = Date.now();
+    if (targetShip.status === 'fishing') {
+      showToast(`⚠️ السفينة [${targetShip.name}] تبحر للصيد حالياً! انتظر عودتها للميناء أولاً.`, 'warning');
+      return;
+    }
+    if (isShipStealing(targetShip, nowTs)) {
+      showToast(`⚠️ السفينة [${targetShip.name}] في مهمة سرقة حالياً! أوقف السرقة أولاً.`, 'warning');
+      return;
+    }
+    if (isAllianceShipRecord(targetShip) && targetShip.allianceShipId === allianceShipId) {
+      showToast(`ℹ️ سفينة [${allianceSpec.name}] موجودة بالفعل في هذا الرصيف.`, 'info');
+      return;
+    }
+
+    const existingActiveIdx = liveShips.findIndex(
+      (s) => s && s.exists !== false && isAllianceShipRecord(s) && s.allianceShipId === allianceShipId
+    );
+    if (existingActiveIdx >= 0 && existingActiveIdx !== targetIdx) {
+      const otherShip = liveShips[existingActiveIdx];
+      if (otherShip.status === 'fishing' || isShipStealing(otherShip, nowTs)) {
+        showToast(`⚠️ السفينة [${allianceSpec.name}] في مهمة حالياً ولا يمكن نقلها.`, 'warning');
+        return;
+      }
+      const nextShips = liveShips.map((s, idx) => {
+        if (idx === targetIdx) {
+          return syncShipMetadata({
+            ...otherShip,
+            id: targetShip.id,
+            left: docks[targetShip.id]?.l || targetShip.left,
+            top: docks[targetShip.id]?.t || targetShip.top,
+            status: 'docked',
+            moving: false,
+            scaleX: 1,
+          });
+        }
+        if (idx === existingActiveIdx) {
+          return syncShipMetadata({
+            ...targetShip,
+            id: otherShip.id,
+            left: docks[otherShip.id]?.l || otherShip.left,
+            top: docks[otherShip.id]?.t || otherShip.top,
+            status: 'docked',
+            moving: false,
+            scaleX: 1,
+          });
+        }
+        return s;
+      });
+      const nextServices = computeCrewServicesFromShips(nextShips, crewServicesRef.current);
+      persistFleetSwap(nextShips, liveReserved, nextServices);
+      showToast(`🔄 تم تبديل مواقع [${allianceSpec.name}] و [${targetShip.name}] بنجاح!`, 'success');
+      return;
+    }
+
+    const reservedMatchIdx = liveReserved.findIndex(
+      (s) => s && isAllianceShipRecord(s) && s.allianceShipId === allianceShipId
+    );
+    const baseFishList = allianceSpec.fishTypes.map((f) => f.marketKey);
+    const baseCargo = Math.max(Number(targetShip.cargo) || 0, 50000);
+    const restoredOrNewAlliance: ShipState =
+      reservedMatchIdx >= 0
+        ? syncShipMetadata({
+            ...liveReserved[reservedMatchIdx],
+            id: targetShip.id,
+            exists: true,
+            status: 'docked',
+            moving: false,
+            scaleX: 1,
+            left: docks[targetShip.id]?.l || targetShip.left || '26%',
+            top: docks[targetShip.id]?.t || targetShip.top || '55%',
+            assignedCrew: targetShip.assignedCrew ? [...targetShip.assignedCrew] : [],
+            crewExpirations: targetShip.crewExpirations ? { ...targetShip.crewExpirations } : {},
+            crewPower: targetShip.crewPower || 0,
+            autoFishingPaused: false,
+          })
+        : syncShipMetadata({
+            id: targetShip.id,
+            name: allianceSpec.name,
+            level: 22,
+            hook: Math.max(Number(targetShip.hook) || 0, 500),
+            cargo: baseCargo,
+            heart: baseCargo,
+            maxHeart: baseCargo,
+            energySyncedToCargo: true,
+            power: Math.max(Number(targetShip.power) || 0, 1200),
+            armor: Math.max(Number(targetShip.armor) || 0, 1200),
+            durationStr: allianceSpec.durationStr || ALLIANCE_SHIP_DURATION_STR,
+            fishTypes: baseFishList,
+            expectedFish: baseFishList[baseFishList.length - 1],
+            imgEmoji: allianceSpec.badgeIcon,
+            isAllianceShip: true,
+            allianceShipId: allianceSpec.id,
+            isCargoShip: false,
+            customImage: undefined,
+            exists: true,
+            status: 'docked',
+            moving: false,
+            scaleX: 1,
+            left: docks[targetShip.id]?.l || targetShip.left || '26%',
+            top: docks[targetShip.id]?.t || targetShip.top || '55%',
+            hasNetUpgrade: false,
+            hasEngineUpgrade: false,
+            speedLevel: 1,
+            capacityLevel: 1,
+            defenseLevel: 1,
+            assignedCrew: targetShip.assignedCrew ? [...targetShip.assignedCrew] : [],
+            crewExpirations: targetShip.crewExpirations ? { ...targetShip.crewExpirations } : {},
+            crewPower: targetShip.crewPower || 0,
+            autoFishingPaused: false,
+          });
+
+    const archivedActive = sanitizeShipForReserve(targetShip);
+    const nextReserved =
+      reservedMatchIdx >= 0
+        ? [...liveReserved.filter((_, idx) => idx !== reservedMatchIdx), archivedActive]
+        : [...liveReserved, archivedActive];
+    const nextShips = liveShips.map((s, idx) => (idx === targetIdx ? restoredOrNewAlliance : s));
+    const nextServices = computeCrewServicesFromShips(nextShips, crewServicesRef.current);
+    persistFleetSwap(nextShips, nextReserved, nextServices);
+    showToast(`⚓ تم إنزال [${allianceSpec.name}] في الميناء وحفظ [${targetShip.name}] في الاحتياط!`, 'success');
+  };
+
+  const handleSwapActiveWithReservedShip = (activeShipId: string, reservedKey: string) => {
+    if (!isNetworkOnline()) {
+      notifyOfflineBlocked('استبدال السفينة');
+      return;
+    }
+    const liveShips = shipsRef.current;
+    const liveReserved = reservedShipsRef.current;
+    const activeIdx = liveShips.findIndex((s) => s && s.id === activeShipId && s.exists !== false);
+    if (activeIdx < 0) {
+      showToast('⚠️ يرجى اختيار سفينة نشطة صالحة للاستبدال.', 'warning');
+      return;
+    }
+    const reservedIdx = liveReserved.findIndex(
+      (s, i) => s && (s.reserveId === reservedKey || s.id === reservedKey || `idx:${i}` === reservedKey)
+    );
+    if (reservedIdx < 0) {
+      showToast('⚠️ السفينة المختارة غير موجودة في الاحتياط.', 'warning');
+      return;
+    }
+    const activeShip = liveShips[activeIdx];
+    const reservedShip = liveReserved[reservedIdx];
+    const nowTs = Date.now();
+    if (activeShip.status === 'fishing') {
+      showToast(`⚠️ السفينة [${activeShip.name}] تبحر للصيد حالياً! انتظر عودتها للميناء أولاً.`, 'warning');
+      return;
+    }
+    if (isShipStealing(activeShip, nowTs)) {
+      showToast(`⚠️ السفينة [${activeShip.name}] في مهمة سرقة حالياً! أوقف السرقة أولاً.`, 'warning');
+      return;
+    }
+
+    const incomingShip = syncShipMetadata({
+      ...reservedShip,
+      id: activeShip.id,
+      exists: true,
+      status: 'docked',
+      moving: false,
+      isStealing: false,
+      progress: 0,
+      scaleX: 1,
+      left: docks[activeShip.id]?.l || activeShip.left || '26%',
+      top: docks[activeShip.id]?.t || activeShip.top || '55%',
+      assignedCrew: activeShip.assignedCrew ? [...activeShip.assignedCrew] : [],
+      crewExpirations: activeShip.crewExpirations ? { ...activeShip.crewExpirations } : {},
+      crewPower: activeShip.crewPower || 0,
+      autoFishingPaused: false,
+    });
+    const archivedActive = sanitizeShipForReserve(activeShip);
+    const nextShips = liveShips.map((s, idx) => (idx === activeIdx ? incomingShip : s));
+    const nextReserved = liveReserved.map((s, idx) => (idx === reservedIdx ? archivedActive : s));
+    const nextServices = computeCrewServicesFromShips(nextShips, crewServicesRef.current);
+    persistFleetSwap(nextShips, nextReserved, nextServices);
+    showToast(`🔄 تم استبدال [${activeShip.name}] بـ [${incomingShip.name}] وحفظ السابقة في الاحتياط!`, 'success');
   };
 
   const handleUpgradeSubmarine = async (shipId: string, _currentLevel: number) => {
@@ -16743,7 +17083,7 @@ export default function App() {
                           filter: isShipDestroyed ? 'brightness(1.06) contrast(1.1)' : 'none',
                           transition: 'filter 0.6s ease'
                         }}>
-                          <ShipImage level={typeof ship.level === 'number' ? ship.level : 0} width={280} plain={true} fill={true} customImage={ship.customImage} />
+                          <ShipImage level={typeof ship.level === 'number' ? ship.level : 0} width={280} plain={true} fill={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} />
                           
                           {/* Ship Assigned Crew Overlay */}
                           {ship.assignedCrew && ship.assignedCrew.length > 0 && (
@@ -17243,6 +17583,7 @@ export default function App() {
                                   plain={true}
                                   fill={true}
                                   customImage={raid.ship.customImage}
+                                  allianceShipId={raid.ship.allianceShipId}
                                 />
                               </div>
                             </div>
@@ -17683,6 +18024,8 @@ export default function App() {
             buyShipLevel={buyShipLevel}
             crewServices={crewServices}
             setCrewServices={setCrewServices}
+            reservedShips={reservedShips}
+            onSwapActiveWithReservedShip={handleSwapActiveWithReservedShip}
             onClose={() => setActiveTab('harbor')}
           />
         </div>
@@ -19258,6 +19601,9 @@ export default function App() {
           onDeclineTribeInvite={handleDeclineTribeInvite}
           onSendTribeInvite={handleSendTribeInvite}
           ships={ships}
+          reservedShips={reservedShips}
+          onSwapAllianceShipWithActive={handleSwapAllianceShipWithActive}
+          onSwapActiveWithReservedShip={handleSwapActiveWithReservedShip}
           weapons={weapons}
           setWeapons={setWeapons}
           crewInventory={crewInventory}
@@ -21401,7 +21747,7 @@ export default function App() {
                         filter: isShipDestroyed ? 'brightness(1.06) contrast(1.1)' : 'none',
                         transition: 'filter 0.6s ease'
                       }}>
-                        <ShipImage level={shipLevel} width={280} plain={true} fill={true} customImage={ship.customImage} />
+                        <ShipImage level={shipLevel} width={280} plain={true} fill={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} />
                         
                         {/* Realistic fire, smoke & hull scratches for destroyed visited ship */}
                         {isShipDestroyed && (
@@ -21682,7 +22028,7 @@ export default function App() {
                         </div>
 
                         <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-                          <ShipImage level={raidShipLevel} width={280} plain={true} fill={true} customImage={raidShip.customImage} />
+                          <ShipImage level={raidShipLevel} width={280} plain={true} fill={true} customImage={raidShip.customImage} allianceShipId={raidShip.allianceShipId} />
                         </div>
                       </div>
                     </div>
@@ -22099,7 +22445,7 @@ export default function App() {
                   <>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
                       <div style={{ display: 'flex', justifyContent: 'center', margin: '0 auto', maxHeight: '220px' }}>
-                        <ShipImage level={typeof selectedVisitedShip.level === 'number' ? selectedVisitedShip.level : 0} width={300} plain={true} customImage={selectedVisitedShip.customImage} />
+                        <ShipImage level={typeof selectedVisitedShip.level === 'number' ? selectedVisitedShip.level : 0} width={300} plain={true} customImage={selectedVisitedShip.customImage} allianceShipId={selectedVisitedShip.allianceShipId} />
                       </div>
                       <h3 style={{ fontSize: '46px', fontWeight: '900', color: '#facc15', margin: 0, textShadow: '0 2px 10px rgba(0,0,0,0.85)' }}>
                         هل تود المتابعة؟
@@ -22586,7 +22932,7 @@ export default function App() {
                                       flexShrink: 0,
                                       overflow: 'hidden'
                                     }}>
-                                      <ShipImage level={typeof s.level === 'number' ? s.level : 1} width={80} plain={true} customImage={s.customImage} />
+                                      <ShipImage level={typeof s.level === 'number' ? s.level : 1} width={80} plain={true} customImage={s.customImage} allianceShipId={s.allianceShipId} />
                                     </div>
                                     <div style={{ textAlign: 'right', minWidth: 0, flex: 1 }}>
                                       <div style={{
@@ -24914,12 +25260,14 @@ export default function App() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '54vh', overflowY: 'auto', paddingLeft: '4px' }}>
                 {shipFishes.map((fishName, idx) => {
                   const targetIsCargo = isCargoShipRecord(targetShip);
-                  const subFishInfo = targetIsCargo ? null : getSubmarineFishInfo(typeof targetShip.level === 'number' ? targetShip.level : undefined);
+                  const targetIsAlliance = isAllianceShipRecord(targetShip);
+                  const fishLevelHint = (targetIsCargo || targetIsAlliance) ? undefined : (typeof targetShip.level === 'number' ? targetShip.level : undefined);
+                  const subFishInfo = (targetIsCargo || targetIsAlliance) ? null : getSubmarineFishInfo(fishLevelHint);
                   const isSelected = currentTarget === fishName;
                   const emoji = subFishInfo?.emoji || getFishEmoji(fishName);
                   const priceLabel = subFishInfo
                     ? subFishInfo.priceLabel
-                    : `${getFishUnitPrice(fishName, targetIsCargo ? undefined : (typeof targetShip.level === 'number' ? targetShip.level : undefined))}`;
+                    : `${getFishUnitPrice(fishName, fishLevelHint)}`;
 
                   return (
                     <div
@@ -24945,7 +25293,7 @@ export default function App() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                        {(subFishInfo?.image || getFishImageUrl(fishName, targetIsCargo ? undefined : (typeof targetShip.level === 'number' ? targetShip.level : undefined))) ? (
+                        {(subFishInfo?.image || getFishImageUrl(fishName, fishLevelHint)) ? (
                           <div
                             style={{
                               width: '150px',
@@ -24961,7 +25309,7 @@ export default function App() {
                             }}
                           >
                             <img
-                              src={subFishInfo?.image || getFishImageUrl(fishName, typeof targetShip.level === 'number' ? targetShip.level : undefined)}
+                              src={subFishInfo?.image || getFishImageUrl(fishName, fishLevelHint)}
                               alt={fishName}
                               width={136}
                               height={84}
@@ -25524,11 +25872,12 @@ export default function App() {
         const detailShip = ships.find(s => s.id === shipDetailsModalShipId);
         if (!detailShip) return null;
         const detailIsCargo = isCargoShipRecord(detailShip);
+        const detailIsAlliance = isAllianceShipRecord(detailShip);
         const shipLvl = typeof detailShip.level === 'number' ? detailShip.level : 0;
         const shipSpec = SHOP_SHIPS.find(sp => sp.level === shipLvl);
         const maxH = getShipMaxHeart(detailShip);
         const curH = typeof detailShip.heart === 'number' ? Math.max(0, Math.min(detailShip.heart, maxH)) : maxH;
-        const subFishInfo = detailIsCargo ? null : getSubmarineFishInfo(shipLvl);
+        const subFishInfo = (detailIsCargo || detailIsAlliance) ? null : getSubmarineFishInfo(shipLvl);
         const fishList = detailIsCargo
           ? [CARGO_SHIP_FISH.name]
           : (detailShip.fishTypes && detailShip.fishTypes.length > 0 ? detailShip.fishTypes : (shipSpec?.fishTypes || ['سردين']));
@@ -25565,7 +25914,9 @@ export default function App() {
                       {detailShip.name}
                     </h3>
                     <div className="text-[19px] sm:text-[21px] font-extrabold text-amber-300 mt-0.5">
-                      {detailIsCargo
+                      {detailIsAlliance
+                        ? '⚓ سفينة التحالف'
+                        : detailIsCargo
                         ? '🚢 سفينة شحن أسطورية'
                         : shipLvl >= 32
                         ? `غواصة الأعماق (${getSubmarineDisplayTier(shipLvl)})`
@@ -25586,7 +25937,7 @@ export default function App() {
                 {/* Ship Preview + Key Stats */}
                 <div className="flex flex-col sm:flex-row items-center gap-5 bg-[#06101e] border border-cyan-700/70 rounded-2xl p-4 sm:p-5">
                   <div className="shrink-0">
-                    <ShipImage level={shipLvl} width={205} plain customImage={detailShip.customImage} />
+                    <ShipImage level={shipLvl} width={205} plain customImage={detailShip.customImage} allianceShipId={detailShip.allianceShipId} />
                   </div>
                   <div className="flex-1 w-full grid grid-cols-2 gap-3.5">
                     <div className="bg-[#0b182c] border border-slate-600/80 rounded-2xl p-3.5 text-center">
@@ -25637,8 +25988,8 @@ export default function App() {
                   </div>
                   <div className="flex flex-wrap gap-3">
                     {fishList.map((fName, idx) => {
-                      const fImg = subFishInfo?.image || getFishImageUrl(fName, detailIsCargo ? undefined : shipLvl);
-                      const unitP = getFishUnitPrice(fName, detailIsCargo ? undefined : shipLvl);
+                      const fImg = subFishInfo?.image || getFishImageUrl(fName, (detailIsCargo || detailIsAlliance) ? undefined : shipLvl);
+                      const unitP = getFishUnitPrice(fName, (detailIsCargo || detailIsAlliance) ? undefined : shipLvl);
                       const fPrice = subFishInfo
                         ? subFishInfo.priceLabel
                         : `${unitP} ذهب`;
@@ -26638,7 +26989,7 @@ export default function App() {
                         overflow: 'hidden'
                       }}>
                         {ship.exists ? (
-                          <ShipImage level={shipLvl} width={104} plain={true} customImage={ship.customImage} />
+                          <ShipImage level={shipLvl} width={104} plain={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} />
                         ) : (
                           <span style={{ fontSize: '46px', lineHeight: 1 }}>➕</span>
                         )}
@@ -26777,7 +27128,7 @@ export default function App() {
                 }}
               >
                 <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <ShipImage level={controlLvl} width={190} plain={true} customImage={controlShip.customImage} />
+                  <ShipImage level={controlLvl} width={190} plain={true} customImage={controlShip.customImage} allianceShipId={controlShip.allianceShipId} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ fontSize: '34px', fontWeight: 900, color: '#fde047', lineHeight: 1.3 }}>

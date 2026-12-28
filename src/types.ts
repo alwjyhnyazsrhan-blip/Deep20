@@ -49,6 +49,9 @@ export interface ShipState {
   stealTargetPos?: { l: string; t: string };
   stealRaidId?: string;
   isCargoShip?: boolean;
+  isAllianceShip?: boolean;
+  allianceShipId?: string;
+  reserveId?: string;
   customImage?: string;
 }
 

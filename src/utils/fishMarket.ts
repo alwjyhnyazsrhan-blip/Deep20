@@ -167,6 +167,9 @@ export const FISH_MARKET_SPECS: CatalogSpec[] = [
   { id: 'ice_sail_29', name: 'سمكة الشراع الجليدية', aliases: ['سمكة الشراع الجليدية'], minPrice: 18, maxPrice: 30, shipLevelHint: 29 },
   { id: 'sea_crocodile_30', name: 'تمساح البحر', aliases: ['تمساح البحر'], minPrice: 18, maxPrice: 30, shipLevelHint: 30 },
   { id: 'sea_dragon_30', name: 'تنين البحر', aliases: ['تنين الأرض', 'تنين الارض', 'تنين البحر'], minPrice: 21, maxPrice: 31, shipLevelHint: 30 },
+  { id: 'alliance_sunfish', name: 'سمك شمس المحيط', aliases: ['سمك شمس المحيط', 'شمس المحيط'], minPrice: 12, maxPrice: 16 },
+  { id: 'alliance_leaping_tuna', name: 'التونه الوثابه', aliases: ['التونه الوثابه', 'التونة الوثابة', 'سمك التونه الوثابه', 'سمك التونة الوثابة', 'تونه وثابه', 'تونة وثابة'], minPrice: 11, maxPrice: 16 },
+  { id: 'alliance_mackerel', name: 'المكاريل', aliases: ['المكاريل', 'مكاريل', 'ماكريل التحالف'], minPrice: 12, maxPrice: 17 },
 ];
 
 const normalizeArabicText = (value: string): string =>
