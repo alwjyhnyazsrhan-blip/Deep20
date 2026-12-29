@@ -14,6 +14,7 @@ import {
   formatFishingCountdown,
 } from '../utils/fishingTimer';
 import { getAllianceShipUpgradeSpec, normalizeAllianceUpgradeTier } from '../utils/allianceShipAssets';
+import { getAllianceShipRosterItem } from '../utils/tribeProgression';
 import {
   MAX_RESERVED_SHIPS,
   MIN_RESERVE_SWAP_SHIP_LEVEL,
@@ -39,6 +40,7 @@ interface ShipWarehouseProps {
   reservedShips?: ShipState[];
   onSwapActiveWithReservedShip?: (activeShipId: string, reservedKey: string) => void;
   onResetAllianceShipUpgrade?: (allianceShipId: string) => void;
+  onAllianceShipSold?: (allianceShipId: string, options?: { removeReservedKey?: string }) => void;
   onClose?: () => void;
 }
 
@@ -70,13 +72,21 @@ export default function ShipWarehouse({
   reservedShips = [],
   onSwapActiveWithReservedShip,
   onResetAllianceShipUpgrade,
+  onAllianceShipSold,
   onClose,
 }: ShipWarehouseProps) {
   const activeShips = ships.filter((s) => s.exists);
   const [timerNow, setTimerNow] = useState<number>(() => Date.now());
   const [showSubmarineUpgradeModal, setShowSubmarineUpgradeModal] = useState(false);
   const [upgradeSubmarineShipId, setUpgradeSubmarineShipId] = useState<string | undefined>(undefined);
-  const [pendingSellConfirm, setPendingSellConfirm] = useState<{ shipId: string; name: string; refund: number } | null>(null);
+  const [pendingSellConfirm, setPendingSellConfirm] = useState<{
+    shipId: string;
+    name: string;
+    refund: number;
+    isAlliance?: boolean;
+    allianceShipId?: string;
+    reservedKey?: string;
+  } | null>(null);
   const [selectedReserveSwap, setSelectedReserveSwap] = useState<{ reservedKey: string; name: string } | null>(null);
   const hasAnyFishingShip = activeShips.some((s) => s.status === 'fishing');
   const hasActiveTowerUpgrade = Boolean(shipTowerUpgrade);
@@ -204,6 +214,20 @@ export default function ShipWarehouse({
       return;
     }
 
+    const isAlliance = Boolean(ship.isAllianceShip && ship.allianceShipId);
+    if (isAlliance) {
+      const allianceSpec = getAllianceShipRosterItem(String(ship.allianceShipId));
+      const refund = Math.floor((allianceSpec?.goldPrice || 200_000_000) * 0.5);
+      setPendingSellConfirm({
+        shipId,
+        name: allianceSpec?.name || ship.name,
+        refund,
+        isAlliance: true,
+        allianceShipId: String(ship.allianceShipId),
+      });
+      return;
+    }
+
     if ((ship.level ?? 1) <= 1) {
       emitToast(`⚠️ لا يمكن تفكيك هذا القارب لأنه في المستوى الأدنى بالفعل (المستوى 1)!`, 'warning');
       return;
@@ -214,7 +238,30 @@ export default function ShipWarehouse({
     setPendingSellConfirm({ shipId, name: ship.name, refund });
   };
 
-  const executeDismantleShip = (shipId: string, refund: number, shipName: string) => {
+  const sellReservedAllianceShip = (resShip: ShipState, reservedKey: string) => {
+    if (!isNetworkOnline()) {
+      notifyOfflineBlocked('بيع وتفكيك سفينة التحالف');
+      return;
+    }
+    if (!resShip.isAllianceShip || !resShip.allianceShipId) return;
+    const allianceSpec = getAllianceShipRosterItem(String(resShip.allianceShipId));
+    const refund = Math.floor((allianceSpec?.goldPrice || 200_000_000) * 0.5);
+    setPendingSellConfirm({
+      shipId: resShip.id,
+      name: allianceSpec?.name || resShip.name,
+      refund,
+      isAlliance: true,
+      allianceShipId: String(resShip.allianceShipId),
+      reservedKey,
+    });
+  };
+
+  const executeDismantleShip = (
+    shipId: string,
+    refund: number,
+    shipName: string,
+    options?: { isAlliance?: boolean; allianceShipId?: string; reservedKey?: string }
+  ) => {
     if (!isNetworkOnline()) {
       notifyOfflineBlocked('بيع وتفكيك القارب');
       return;
@@ -223,11 +270,33 @@ export default function ShipWarehouse({
     const liveShips = shipsRef.current;
     const liveGold = goldRef.current;
     const liveCrewServices = crewServicesRef.current;
+
+    if (options?.reservedKey && options?.allianceShipId) {
+      const nextGold = liveGold + refund;
+      setPendingSellConfirm(null);
+      dispatchOptimisticFinancialTransaction({
+        goldDelta: refund,
+        reason: `بيع وتفكيك سفينة التحالف الاحتياطية (${shipName})`,
+        onOptimisticApply: () => {
+          goldRef.current = nextGold;
+          setGold(nextGold);
+          if (onAllianceShipSold) {
+            onAllianceShipSold(options.allianceShipId!, { removeReservedKey: options.reservedKey });
+          } else {
+            onResetAllianceShipUpgrade?.(options.allianceShipId!);
+          }
+          emitToast(`💵 تم بيع وتفكيك سفينة التحالف [${shipName}] وتصفير ترقيتها وإضافة 🪙 ${refund.toLocaleString('en-US')} ذهب!`, 'success');
+        },
+      });
+      return;
+    }
+
     const dismantledShip = liveShips.find((s) => s.id === shipId);
     const dismantledAllianceId =
-      dismantledShip && dismantledShip.isAllianceShip && dismantledShip.allianceShipId
+      options?.allianceShipId ||
+      (dismantledShip && dismantledShip.isAllianceShip && dismantledShip.allianceShipId
         ? String(dismantledShip.allianceShipId)
-        : '';
+        : '');
 
     const newShips = liveShips.map((s) => {
       if (s.id === shipId) {
@@ -288,7 +357,9 @@ export default function ShipWarehouse({
       goldDelta: refund,
       ships: newShips,
       crewServices: updatedCrewServices,
-      reason: `بيع وتفكيك قارب واسترداد الذهب (${shipName}) وإخلاء طواقمها`,
+      reason: dismantledAllianceId
+        ? `بيع وتفكيك سفينة التحالف (${shipName}) وتصفير ترقيتها`
+        : `بيع وتفكيك قارب واسترداد الذهب (${shipName}) وإخلاء طواقمها`,
       onOptimisticApply: () => {
         goldRef.current = nextGold;
         shipsRef.current = newShips;
@@ -299,9 +370,15 @@ export default function ShipWarehouse({
           setCrewServices(updatedCrewServices);
         }
         if (dismantledAllianceId) {
-          onResetAllianceShipUpgrade?.(dismantledAllianceId);
+          if (onAllianceShipSold) {
+            onAllianceShipSold(dismantledAllianceId);
+          } else {
+            onResetAllianceShipUpgrade?.(dismantledAllianceId);
+          }
+          emitToast(`💵 تم بيع وتفكيك سفينة التحالف [${shipName}] وتصفير ترقيتها وإضافة 🪙 ${refund.toLocaleString('en-US')} ذهب!`, 'success');
+        } else {
+          emitToast(`💵 تم تفكيك السفينة إلى المستوى 1 وإضافة 🪙 ${refund.toLocaleString('en-US')} ذهب!`, 'success');
         }
-        emitToast(`💵 تم تفكيك السفينة إلى المستوى 1 وإضافة 🪙 ${refund.toLocaleString('en-US')} ذهب!`, 'success');
       },
     });
   };
@@ -1126,7 +1203,7 @@ export default function ShipWarehouse({
 
 
                    {/* Action / Sell Row */}
-                  {!isSpecial && (ship.level ?? 1) > 1 && (
+                  {((!isSpecial && (ship.level ?? 1) > 1) || isAlliance) && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', borderTop: '1px solid #3a200e', paddingTop: '10px' }}>
                       {!isSpecial && (ship.level ?? 0) >= 32 && (ship.level ?? 0) < 37 ? (
                         <button
@@ -1163,7 +1240,9 @@ export default function ShipWarehouse({
                           cursor: 'pointer'
                         }}
                       >
-                        تفكيك السفينة مقابل 🪙 {Math.floor((SHOP_SHIPS.find((s) => s.level === ship.level)?.price || 0) * 0.5).toLocaleString('en-US')} ذهب
+                        {isAlliance
+                          ? `بيع/تفكيك سفينة التحالف مقابل 🪙 ${Math.floor((getAllianceShipRosterItem(String(ship.allianceShipId))?.goldPrice || 200_000_000) * 0.5).toLocaleString('en-US')} ذهب`
+                          : `تفكيك السفينة مقابل 🪙 ${Math.floor((SHOP_SHIPS.find((s) => s.level === ship.level)?.price || 0) * 0.5).toLocaleString('en-US')} ذهب`}
                       </button>
                     </div>
                   )}
@@ -1261,6 +1340,25 @@ export default function ShipWarehouse({
                         : !eligible
                         ? `أقل من مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}`
                         : '🔄 استبدال بسفينة نشطة'}
+                    </button>
+                  )}
+                  {resIsAlliance && (
+                    <button
+                      type="button"
+                      onClick={() => sellReservedAllianceShip(resShip, resKey)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: '10px',
+                        background: '#7f1d1d',
+                        border: '1.5px solid #ef4444',
+                        color: '#ffffff',
+                        fontSize: '13.5px',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      بيع/تفكيك مقابل 🪙 {Math.floor((getAllianceShipRosterItem(String(resShip.allianceShipId))?.goldPrice || 200_000_000) * 0.5).toLocaleString('en-US')}
                     </button>
                   )}
                 </div>
@@ -2005,17 +2103,37 @@ export default function ShipWarehouse({
             }}
           >
             <div style={{ fontSize: '22px', fontWeight: '900', color: '#facc15', marginBottom: '12px' }}>
-              ⚠️ تأكيد تفكيك السفينة
+              {pendingSellConfirm.isAlliance ? '⚠️ تأكيد بيع/تفكيك سفينة التحالف' : '⚠️ تأكيد تفكيك السفينة'}
             </div>
             <p style={{ fontSize: '16px', lineHeight: '1.6', color: '#e2e8f0', marginBottom: '20px' }}>
-              هل أنت متأكد من تفكيك وتنزيل <strong style={{ color: '#fde047' }}>{pendingSellConfirm.name}</strong> وإعادتها إلى قارب (المستوى 1) مقابل استرداد{' '}
-              <strong style={{ color: '#4ade80' }}>🪙 {pendingSellConfirm.refund.toLocaleString('en-US')} ذهب</strong>؟
+              {pendingSellConfirm.isAlliance ? (
+                <>
+                  هل أنت متأكد من بيع وتفكيك <strong style={{ color: '#fde047' }}>{pendingSellConfirm.name}</strong>؟
+                  <br />
+                  سيتم <strong style={{ color: '#fca5a5' }}>تصفير ترقية هذه السفينة فقط</strong> وعند شرائها من جديد ستبدأ من المستوى الأساسي الأول، مقابل استرداد{' '}
+                  <strong style={{ color: '#4ade80' }}>🪙 {pendingSellConfirm.refund.toLocaleString('en-US')} ذهب</strong>.
+                </>
+              ) : (
+                <>
+                  هل أنت متأكد من تفكيك وتنزيل <strong style={{ color: '#fde047' }}>{pendingSellConfirm.name}</strong> وإعادتها إلى قارب (المستوى 1) مقابل استرداد{' '}
+                  <strong style={{ color: '#4ade80' }}>🪙 {pendingSellConfirm.refund.toLocaleString('en-US')} ذهب</strong>؟
+                </>
+              )}
             </p>
             <div style={{ display: 'flex', gap: '10px' }}>
               <button
                 type="button"
                 onClick={() =>
-                  executeDismantleShip(pendingSellConfirm.shipId, pendingSellConfirm.refund, pendingSellConfirm.name)
+                  executeDismantleShip(
+                    pendingSellConfirm.shipId,
+                    pendingSellConfirm.refund,
+                    pendingSellConfirm.name,
+                    {
+                      isAlliance: pendingSellConfirm.isAlliance,
+                      allianceShipId: pendingSellConfirm.allianceShipId,
+                      reservedKey: pendingSellConfirm.reservedKey,
+                    }
+                  )
                 }
                 style={{
                   flex: 1,

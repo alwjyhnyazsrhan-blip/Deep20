@@ -72,6 +72,7 @@ import {
   ALLIANCE_SHIP_DURATION_STR,
   AllianceShipId,
   getAllianceShipRosterItem,
+  normalizeAllianceShip,
 } from './utils/tribeProgression';
 import { validateAllThreeShipsFishing } from './utils/attackValidation';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel, parsePrivateChannel } from './utils/chatFilter';
@@ -13505,6 +13506,104 @@ export default function App() {
     }
   };
 
+  const handleAllianceShipSold = (
+    allianceShipId: string,
+    options?: { removeReservedKey?: string }
+  ) => {
+    const cleanId = String(allianceShipId || '').trim() as AllianceShipId;
+    if (!cleanId) return;
+
+    const nextUpgrades = {
+      ...(allianceShipUpgradesRef.current || {}),
+      [cleanId]: 0,
+    };
+    const nextReserved = reservedShipsRef.current.filter((s, idx) => {
+      if (!s) return false;
+      const key = String(s.reserveId || s.id || `idx:${idx}`);
+      if (options?.removeReservedKey && key === options.removeReservedKey) {
+        return false;
+      }
+      return true;
+    }).map((s) =>
+      s && isAllianceShipRecord(s) && s.allianceShipId === cleanId
+        ? syncShipMetadata({
+            ...s,
+            allianceUpgradeTier: 0,
+            allianceTripCount: 0,
+            cargo: 50000,
+            heart: 50000,
+            maxHeart: 50000,
+          })
+        : s
+    );
+
+    allianceShipUpgradesRef.current = nextUpgrades;
+    reservedShipsRef.current = nextReserved;
+    setAllianceShipUpgrades(nextUpgrades);
+    setReservedShips(nextReserved);
+
+    const cleanReserved = nextReserved.map((s) => ({ ...s, moving: false }));
+    if (lastDbData.current) {
+      lastDbData.current = {
+        ...lastDbData.current,
+        allianceShipUpgrades: nextUpgrades,
+        reservedShips: cleanReserved,
+      };
+    }
+
+    const uid = String(auth.currentUser?.uid || currentUser?.uid || '').trim();
+    const nowIso = new Date().toISOString();
+    if (uid) {
+      void runSerializedUserDocOp(uid, () =>
+        upsertUserDoc(
+          uid,
+          {
+            allianceShipUpgrades: nextUpgrades,
+            reservedShips: cleanReserved,
+            updatedAt: nowIso,
+          },
+          { mustExist: true }
+        )
+      ).catch((err) => {
+        console.error('[Supabase Alliance Ship Sell User Reset Error]:', err);
+      });
+    }
+
+    const activeTribeId = String(tribeIdRef.current || '').trim();
+    if (activeTribeId) {
+      const targetTribe = (tribesRef.current || []).find((t) => t && t.id === activeTribeId);
+      const currentAllianceShip = normalizeAllianceShip(targetTribe?.allianceShip);
+      if (currentAllianceShip.purchasedShips?.[cleanId]) {
+        const nextMeta = { ...(currentAllianceShip.purchasedMeta || {}) };
+        delete nextMeta[cleanId];
+        const nextAllianceShip = {
+          ...currentAllianceShip,
+          purchasedShips: {
+            barq_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.barq_al_aamaq),
+            eisar_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.eisar_al_aamaq),
+            borkan_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.borkan_al_aamaq),
+            [cleanId]: false,
+          },
+          purchasedMeta: nextMeta,
+          lastUpdatedAt: nowIso,
+        };
+        setTribes((prev) =>
+          prev.map((t) =>
+            t && t.id === activeTribeId
+              ? { ...t, allianceShip: nextAllianceShip, lastUpdated: nowIso }
+              : t
+          )
+        );
+        void updateTribeDoc(activeTribeId, {
+          allianceShip: nextAllianceShip,
+          lastUpdated: nowIso,
+        }).catch((err) => {
+          console.error('[Supabase Alliance Ship Sell Tribe Reset Error]:', err);
+        });
+      }
+    }
+  };
+
   const handleUpgradeAllianceShip = async (
     allianceShipId: AllianceShipId,
     nextTierSpec: AllianceShipUpgradeSpec
@@ -18455,6 +18554,7 @@ export default function App() {
             reservedShips={reservedShips}
             onSwapActiveWithReservedShip={handleSwapActiveWithReservedShip}
             onResetAllianceShipUpgrade={(id) => resetAllianceShipUpgrade(id, 0)}
+            onAllianceShipSold={handleAllianceShipSold}
             onClose={() => setActiveTab('harbor')}
           />
         </div>
