@@ -71,6 +71,14 @@ import {
   AllianceShipState,
   normalizeAllianceShip,
 } from '../utils/tribeProgression';
+import {
+  ALLIANCE_SHIP_UPGRADE_SPECS,
+  MAX_ALLIANCE_UPGRADE_TIER,
+  getAllianceShipUpgradeSpec,
+  getNextAllianceShipUpgradeSpec,
+  normalizeAllianceUpgradeTier,
+  type AllianceShipUpgradeSpec,
+} from '../utils/allianceShipAssets';
 
 export {
   MAX_TRIBE_LEVEL,
@@ -921,6 +929,11 @@ interface TribeViewProps {
   onSendTribeInvite?: (player: any, tribe: any) => Promise<void> | void;
   ships?: any[];
   reservedShips?: any[];
+  allianceShipUpgrades?: Record<string, number>;
+  onUpgradeAllianceShip?: (
+    allianceShipId: AllianceShipId,
+    nextTierSpec: AllianceShipUpgradeSpec
+  ) => Promise<boolean> | boolean | void;
   onSwapAllianceShipWithActive?: (allianceShipId: AllianceShipId, targetActiveShipId: string) => void;
   onSwapActiveWithReservedShip?: (activeShipId: string, reservedKey: string) => void;
   weapons?: Record<string, number>;
@@ -992,6 +1005,8 @@ export default function TribeView({
   onSendTribeInvite,
   ships = [],
   reservedShips = [],
+  allianceShipUpgrades = {},
+  onUpgradeAllianceShip,
   onSwapAllianceShipWithActive,
   onSwapActiveWithReservedShip,
   weapons = {},
@@ -1066,6 +1081,8 @@ export default function TribeView({
   const [pendingMemberConfirm, setPendingMemberConfirm] = useState<'promote' | 'kick' | null>(null);
   const [isMemberActionSubmitting, setIsMemberActionSubmitting] = useState<boolean>(false);
   const [buyingAllianceShipKey, setBuyingAllianceShipKey] = useState<string | null>(null);
+  const [upgradingAllianceShipId, setUpgradingAllianceShipId] = useState<string | null>(null);
+  const [showAllianceUpgradeTable, setShowAllianceUpgradeTable] = useState<boolean>(false);
   const [swapModalTarget, setSwapModalTarget] = useState<
     | { mode: 'deploy'; allianceShipId: AllianceShipId }
     | { mode: 'recall'; activeShipId: string; allianceShipId: AllianceShipId }
@@ -2016,6 +2033,65 @@ export default function TribeView({
         setBuyingAllianceShipKey(null);
       }
     })();
+  };
+
+  const effectiveMyTribeDonations = Math.max(myStoredTribeDonations, myTribeDonations);
+
+  const handleUpgradeAllianceShip = async (shipItem: AllianceShipRosterItem) => {
+    if (upgradingAllianceShipId) return;
+    if (!isNetworkOnline()) {
+      notifyOfflineBlocked(`ترقية سفينة التحالف (${shipItem.name})`);
+      return;
+    }
+    if (!currentTribe?.id) {
+      if (showToast) showToast('⚠️ يجب الانضمام إلى قبيلة أولاً لترقية سفينة التحالف!', 'error');
+      return;
+    }
+    if (!currentAllianceShip.purchasedShips?.[shipItem.id]) {
+      if (showToast) showToast(`⚠️ قم بشراء سفينة ${shipItem.name} أولاً قبل ترقيتها!`, 'error');
+      return;
+    }
+    const currentTier = normalizeAllianceUpgradeTier(allianceShipUpgrades?.[shipItem.id]);
+    const nextSpec = getNextAllianceShipUpgradeSpec(currentTier);
+    if (!nextSpec) {
+      if (showToast) showToast(`⭐ سفينة ${shipItem.name} وصلت إلى المستوى الأقصى (ماكس)!`, 'info');
+      return;
+    }
+    if (currentTribeLevel < nextSpec.requiredTribeLevel) {
+      if (showToast) {
+        showToast(
+          `⚠️ يلزم أن يكون مستوى القبيلة ${nextSpec.requiredTribeLevel} على الأقل للوصول إلى ${nextSpec.label} (الحالي: ${currentTribeLevel}).`,
+          'error'
+        );
+      }
+      return;
+    }
+    if (effectiveMyTribeDonations < nextSpec.requiredDonations) {
+      if (showToast) {
+        showToast(
+          `⚠️ نقاط تبرعك غير كافية! تحتاج إلى ${nextSpec.requiredDonations.toLocaleString('en-US')} نقطة تبرع (لديك: ${effectiveMyTribeDonations.toLocaleString('en-US')}).`,
+          'error'
+        );
+      }
+      return;
+    }
+    if (gems < nextSpec.requiredGems) {
+      if (showToast) {
+        showToast(
+          `⚠️ الياقوت غير كافٍ! تحتاج إلى ${nextSpec.requiredGems.toLocaleString('en-US')} 💎 ياقوت (لديك: ${gems.toLocaleString('en-US')}).`,
+          'error'
+        );
+      }
+      return;
+    }
+    if (!onUpgradeAllianceShip) return;
+
+    setUpgradingAllianceShipId(shipItem.id);
+    try {
+      await onUpgradeAllianceShip(shipItem.id, nextSpec);
+    } finally {
+      setUpgradingAllianceShipId(null);
+    }
   };
 
   const handleAttackTribeMonster = async (attackMode: Exclude<MonsterAttackWeaponKey, 'fleet'>) => {
@@ -5163,6 +5239,95 @@ export default function TribeView({
             {/* Sub-Tab: سفينة التحالف */}
             {manageTab === 'alliance_ship' && (
               <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {/* Compact Alliance Ship Upgrade Overview Header & Toggleable 5-Tier Roadmap */}
+                <div
+                  style={{
+                    width: '100%',
+                    padding: '12px 14px',
+                    borderRadius: '14px',
+                    background: 'linear-gradient(90deg, rgba(15, 23, 42, 0.96) 0%, rgba(12, 34, 68, 0.94) 50%, rgba(15, 23, 42, 0.96) 100%)',
+                    border: '2px solid rgba(250, 204, 21, 0.65)',
+                    boxSizing: 'border-box',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '14.5px', fontWeight: '900' }}>
+                      <span style={{ color: '#fde047' }}>🏛️ مستوى القبيلة: {currentTribeLevel}</span>
+                      <span style={{ color: '#64748b' }}>|</span>
+                      <span style={{ color: '#86efac' }}>🪙 تبرعك: {effectiveMyTribeDonations.toLocaleString('en-US')} نقطة</span>
+                      <span style={{ color: '#64748b' }}>|</span>
+                      <span style={{ color: '#7dd3fc' }}>💎 ياقوتك: {gems.toLocaleString('en-US')}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllianceUpgradeTable((v) => !v)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '9px',
+                        background: showAllianceUpgradeTable ? 'rgba(202, 138, 4, 0.3)' : 'rgba(30, 41, 59, 0.92)',
+                        border: '1.5px solid #fde047',
+                        color: '#fef08a',
+                        fontFamily: 'inherit',
+                        fontSize: '13.5px',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {showAllianceUpgradeTable ? 'إخفاء جدول الترقيات ▲' : '📊 جدول مستويات الترقية ▼'}
+                    </button>
+                  </div>
+
+                  {showAllianceUpgradeTable && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '8px' }}>
+                      {ALLIANCE_SHIP_UPGRADE_SPECS.map((tSpec) => (
+                        <div
+                          key={tSpec.tier}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: '10px',
+                            background: tSpec.badgeBg,
+                            border: `1.5px solid ${tSpec.borderColor}`,
+                            boxShadow: `0 0 10px ${tSpec.glowColor}`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '3px',
+                            fontSize: '12.5px',
+                            fontWeight: '800',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: tSpec.textColor, fontSize: '13.5px', fontWeight: '900' }}>
+                            <span>{tSpec.tier === 0 ? 'أساسي' : `ترقية ${tSpec.tier}${tSpec.tier === MAX_ALLIANCE_UPGRADE_TIER ? ' (ماكس)' : ''}`}</span>
+                            <span
+                              style={{
+                                width: '12px',
+                                height: '12px',
+                                borderRadius: '50%',
+                                background: tSpec.color,
+                                border: '1.5px solid #fff',
+                                display: 'inline-block',
+                              }}
+                              title={tSpec.colorName}
+                            />
+                          </div>
+                          <div style={{ color: '#f8fafc' }}>🐟 {tSpec.baseCargo.toLocaleString('en-US')} • حظ: {tSpec.luckCargo.toLocaleString('en-US')}</div>
+                          {tSpec.tier > 0 ? (
+                            <>
+                              <div style={{ color: '#fde047' }}>🏛️ قبيلة مستوى {tSpec.requiredTribeLevel}</div>
+                              <div style={{ color: '#bbf7d0' }}>🪙 تبرع {tSpec.requiredDonations.toLocaleString('en-US')}</div>
+                              <div style={{ color: '#7dd3fc' }}>💎 {tSpec.requiredGems.toLocaleString('en-US')} ياقوت • {tSpec.colorName}</div>
+                            </>
+                          ) : (
+                            <div style={{ color: '#cbd5e1' }}>مستوى الشراء الافتراضي</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 {ALLIANCE_SHIP_ROSTER.map((shipItem) => {
                   const shipCutout = getAllianceShipCutout(shipItem.id);
                   const isOwned = Boolean(currentAllianceShip.purchasedShips?.[shipItem.id]);
@@ -5175,6 +5340,16 @@ export default function TribeView({
                     (s) => s && s.exists !== false && s.isAllianceShip && s.allianceShipId === shipItem.id
                   );
                   const isActiveInHarbor = Boolean(activeAllianceInstance);
+                  const currentTier = normalizeAllianceUpgradeTier(
+                    allianceShipUpgrades?.[shipItem.id] ?? activeAllianceInstance?.allianceUpgradeTier ?? 0
+                  );
+                  const tierSpec = getAllianceShipUpgradeSpec(currentTier);
+                  const nextTierSpec = getNextAllianceShipUpgradeSpec(currentTier);
+                  const isUpgradingThis = upgradingAllianceShipId === shipItem.id;
+                  const meetsTribeLvl = nextTierSpec ? currentTribeLevel >= nextTierSpec.requiredTribeLevel : true;
+                  const meetsDonations = nextTierSpec ? effectiveMyTribeDonations >= nextTierSpec.requiredDonations : true;
+                  const meetsGems = nextTierSpec ? gems >= nextTierSpec.requiredGems : true;
+                  const canUpgrade = Boolean(isOwned && nextTierSpec && meetsTribeLvl && meetsDonations && meetsGems && !upgradingAllianceShipId);
                   return (
                     <div
                       key={shipItem.id}
@@ -5183,9 +5358,17 @@ export default function TribeView({
                         width: '100%',
                         padding: '18px 20px',
                         borderRadius: '14px',
-                        background: `radial-gradient(ellipse at 78% 35%, ${shipItem.accentGlow} 0%, rgba(10, 45, 94, 0.94) 68%, rgba(5, 21, 46, 0.98) 100%)`,
-                        border: isOwned ? '2px solid #4ade80' : `2px solid ${shipItem.accentBorder}`,
-                        boxShadow: '0 8px 22px rgba(0, 0, 0, 0.72)',
+                        background: currentTier > 0
+                          ? `radial-gradient(ellipse at 78% 35%, ${tierSpec.glowColor} 0%, rgba(10, 45, 94, 0.94) 68%, rgba(5, 21, 46, 0.98) 100%)`
+                          : `radial-gradient(ellipse at 78% 35%, ${shipItem.accentGlow} 0%, rgba(10, 45, 94, 0.94) 68%, rgba(5, 21, 46, 0.98) 100%)`,
+                        border: currentTier > 0
+                          ? `2.5px solid ${tierSpec.borderColor}`
+                          : isOwned
+                          ? '2px solid #4ade80'
+                          : `2px solid ${shipItem.accentBorder}`,
+                        boxShadow: currentTier > 0
+                          ? `0 8px 24px rgba(0, 0, 0, 0.78), 0 0 22px ${tierSpec.glowColor}`
+                          : '0 8px 22px rgba(0, 0, 0, 0.72)',
                         display: 'grid',
                         gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
                         gap: '18px',
@@ -5193,7 +5376,7 @@ export default function TribeView({
                         boxSizing: 'border-box',
                       }}
                     >
-                      {/* Ship Cutout + Ship Name + Fishing Duration + Buy Options */}
+                      {/* Ship Cutout + Ship Name + Tier Badge + Fishing Duration + Buy/Upgrade Options */}
                       <div
                         style={{
                           display: 'flex',
@@ -5204,9 +5387,44 @@ export default function TribeView({
                           padding: '12px',
                           borderRadius: '12px',
                           background: 'rgba(4, 15, 34, 0.78)',
-                          border: '1.5px solid rgba(250, 204, 21, 0.55)',
+                          border: currentTier > 0 ? `2px solid ${tierSpec.borderColor}` : '1.5px solid rgba(250, 204, 21, 0.55)',
                         }}
                       >
+                        <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                          <span
+                            style={{
+                              padding: '3px 10px',
+                              borderRadius: '8px',
+                              background: tierSpec.badgeBg,
+                              border: `1.5px solid ${tierSpec.borderColor}`,
+                              color: tierSpec.textColor,
+                              fontSize: '13px',
+                              fontWeight: '900',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: '10px',
+                                height: '10px',
+                                borderRadius: '50%',
+                                background: tierSpec.color,
+                                display: 'inline-block',
+                                boxShadow: `0 0 6px ${tierSpec.color}`,
+                              }}
+                            />
+                            {currentTier === 0
+                              ? 'المستوى الأساسي'
+                              : currentTier === MAX_ALLIANCE_UPGRADE_TIER
+                              ? `⭐ ماكس (المستوى 5 • ${tierSpec.colorName})`
+                              : `الترقية ${currentTier} • ${tierSpec.colorName}`}
+                          </span>
+                          <span style={{ fontSize: '12.5px', fontWeight: '900', color: '#fde047', fontVariantNumeric: 'tabular-nums' }}>
+                            🐟 {tierSpec.baseCargo.toLocaleString('en-US')} / حظ {tierSpec.luckCargo.toLocaleString('en-US')}
+                          </span>
+                        </div>
                         <img
                           src={shipCutout}
                           alt={shipItem.name}
@@ -5218,7 +5436,8 @@ export default function TribeView({
                             maxHeight: '165px',
                             objectFit: 'contain',
                             display: 'block',
-                            filter: 'drop-shadow(0 10px 18px rgba(0, 0, 0, 0.85))',
+                            filter: tierSpec.auraFilter || 'drop-shadow(0 10px 18px rgba(0, 0, 0, 0.85))',
+                            transition: 'filter 0.3s ease',
                           }}
                         />
                         <h3
@@ -5226,7 +5445,7 @@ export default function TribeView({
                             margin: 0,
                             fontSize: '26px',
                             fontWeight: '900',
-                            color: '#fde047',
+                            color: currentTier > 0 ? tierSpec.textColor : '#fde047',
                             textShadow: '0 2px 6px rgba(0,0,0,0.9)',
                             textAlign: 'center',
                           }}
@@ -5358,6 +5577,106 @@ export default function TribeView({
                                 🔄 استبدال بسفينة نشطة
                               </button>
                             ) : null}
+                            {/* Upgrade Controls for Owned Alliance Ship */}
+                            {nextTierSpec ? (
+                              <div
+                                style={{
+                                  width: '100%',
+                                  padding: '10px',
+                                  borderRadius: '11px',
+                                  background: nextTierSpec.badgeBg,
+                                  border: `1.5px solid ${nextTierSpec.borderColor}`,
+                                  boxSizing: 'border-box',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '7px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '13.5px', fontWeight: '900', color: nextTierSpec.textColor }}>
+                                  <span>⬆️ التالي: {nextTierSpec.label} ({nextTierSpec.colorName})</span>
+                                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                    🐟 {nextTierSpec.baseCargo.toLocaleString('en-US')} / حظ {nextTierSpec.luckCargo.toLocaleString('en-US')}
+                                  </span>
+                                </div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', fontSize: '12px', fontWeight: '800' }}>
+                                  <span
+                                    style={{
+                                      padding: '2px 7px',
+                                      borderRadius: '6px',
+                                      background: 'rgba(2, 6, 23, 0.72)',
+                                      color: meetsTribeLvl ? '#86efac' : '#fca5a5',
+                                      border: `1px solid ${meetsTribeLvl ? '#22c55e' : '#ef4444'}`,
+                                    }}
+                                  >
+                                    {meetsTribeLvl ? '✓' : '✗'} قبيلة مستوى {nextTierSpec.requiredTribeLevel}
+                                  </span>
+                                  <span
+                                    style={{
+                                      padding: '2px 7px',
+                                      borderRadius: '6px',
+                                      background: 'rgba(2, 6, 23, 0.72)',
+                                      color: meetsDonations ? '#86efac' : '#fca5a5',
+                                      border: `1px solid ${meetsDonations ? '#22c55e' : '#ef4444'}`,
+                                    }}
+                                  >
+                                    {meetsDonations ? '✓' : '✗'} تبرع {nextTierSpec.requiredDonations.toLocaleString('en-US')}
+                                  </span>
+                                  <span
+                                    style={{
+                                      padding: '2px 7px',
+                                      borderRadius: '6px',
+                                      background: 'rgba(2, 6, 23, 0.72)',
+                                      color: meetsGems ? '#86efac' : '#fca5a5',
+                                      border: `1px solid ${meetsGems ? '#22c55e' : '#ef4444'}`,
+                                    }}
+                                  >
+                                    {meetsGems ? '✓' : '✗'} 💎 {nextTierSpec.requiredGems.toLocaleString('en-US')} ياقوت
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(upgradingAllianceShipId)}
+                                  onClick={() => handleUpgradeAllianceShip(shipItem)}
+                                  style={{
+                                    width: '100%',
+                                    padding: '8px 12px',
+                                    borderRadius: '9px',
+                                    background: canUpgrade
+                                      ? `linear-gradient(180deg, ${nextTierSpec.color} 0%, ${nextTierSpec.borderColor} 100%)`
+                                      : 'rgba(15, 23, 42, 0.88)',
+                                    border: `2px solid ${nextTierSpec.borderColor}`,
+                                    color: canUpgrade && nextTierSpec.tier === 1 ? '#0f172a' : canUpgrade ? '#ffffff' : nextTierSpec.textColor,
+                                    fontFamily: 'inherit',
+                                    fontSize: '15px',
+                                    fontWeight: '900',
+                                    cursor: upgradingAllianceShipId ? 'wait' : 'pointer',
+                                    boxShadow: canUpgrade ? `0 4px 14px ${nextTierSpec.glowColor}` : 'none',
+                                    opacity: upgradingAllianceShipId ? 0.75 : 1,
+                                  }}
+                                >
+                                  {isUpgradingThis
+                                    ? 'جاري الترقية...'
+                                    : `⬆️ ترقية إلى ${nextTierSpec.shortLabel} (${nextTierSpec.colorName}) • 💎 ${nextTierSpec.requiredGems.toLocaleString('en-US')}`}
+                                </button>
+                              </div>
+                            ) : (
+                              <div
+                                style={{
+                                  width: '100%',
+                                  padding: '8px 12px',
+                                  borderRadius: '10px',
+                                  background: 'rgba(127, 29, 29, 0.88)',
+                                  border: '2px solid #ef4444',
+                                  color: '#fecaca',
+                                  fontSize: '15px',
+                                  fontWeight: '900',
+                                  textAlign: 'center',
+                                  boxShadow: '0 0 14px rgba(239,68,68,0.5)',
+                                }}
+                              >
+                                🔥 الحد الأقصى (ماكس 5 • أحمر) — 200,000 / 400,000 مع الحظ
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <div
@@ -5643,15 +5962,20 @@ export default function TribeView({
                                         plain={true}
                                         customImage={activeShip.customImage}
                                         allianceShipId={activeShip.allianceShipId}
+                                        allianceUpgradeTier={activeShip.allianceUpgradeTier}
                                       />
                                     </div>
                                     <div style={{ minWidth: 0 }}>
                                       <div style={{ fontSize: '17px', fontWeight: '900', color: '#fde047' }}>
                                         {activeShip.name}
                                       </div>
-                                      <div style={{ fontSize: '13.5px', color: '#cbd5e1', fontWeight: '700' }}>
+                                      <div style={{ fontSize: '13.5px', color: activeShip.isAllianceShip ? getAllianceShipUpgradeSpec(activeShip.allianceUpgradeTier).textColor : '#cbd5e1', fontWeight: '700' }}>
                                         {activeShip.isAllianceShip
-                                          ? '⚓ سفينة التحالف'
+                                          ? (() => {
+                                              const aTier = normalizeAllianceUpgradeTier(activeShip.allianceUpgradeTier);
+                                              const aSpec = getAllianceShipUpgradeSpec(aTier);
+                                              return aTier > 0 ? `⚓ ${aSpec.shortLabel} (${aSpec.colorName})` : '⚓ سفينة التحالف • أساسي';
+                                            })()
                                           : activeShip.isCargoShip
                                           ? '🚢 سفينة الشحن'
                                           : `المستوى ${activeShip.level || 1}`}
@@ -5727,15 +6051,20 @@ export default function TribeView({
                                           plain={true}
                                           customImage={resShip.customImage}
                                           allianceShipId={resShip.allianceShipId}
+                                          allianceUpgradeTier={resShip.allianceUpgradeTier}
                                         />
                                       </div>
                                       <div style={{ minWidth: 0 }}>
                                         <div style={{ fontSize: '17px', fontWeight: '900', color: '#fde047' }}>
                                           {resShip.name}
                                         </div>
-                                        <div style={{ fontSize: '13.5px', color: '#cbd5e1', fontWeight: '700' }}>
+                                        <div style={{ fontSize: '13.5px', color: resShip.isAllianceShip ? getAllianceShipUpgradeSpec(resShip.allianceUpgradeTier).textColor : '#cbd5e1', fontWeight: '700' }}>
                                           {resShip.isAllianceShip
-                                            ? '⚓ سفينة التحالف'
+                                            ? (() => {
+                                                const rTier = normalizeAllianceUpgradeTier(resShip.allianceUpgradeTier);
+                                                const rSpec = getAllianceShipUpgradeSpec(rTier);
+                                                return rTier > 0 ? `⚓ ${rSpec.shortLabel} (${rSpec.colorName})` : '⚓ سفينة التحالف • أساسي';
+                                              })()
                                             : resShip.isCargoShip
                                             ? '🚢 سفينة الشحن'
                                             : `المستوى ${resShip.level || 1}`}

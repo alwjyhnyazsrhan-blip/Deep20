@@ -43,8 +43,11 @@ import {
 import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, FishFreshnessState, ChatMessage, Tribe, CrewMember, Quest, BattleReport, GlobalNotification, NotificationEventType, TribeJoinRequest, TribeInvitation } from './types';
 import {
   ALLIANCE_FISH_TRIPS_BEFORE_STONES,
+  getAllianceShipUpgradeSpec,
   getAllianceStoneSpecByShipId,
+  normalizeAllianceUpgradeTier,
   rollAllianceStoneDrop,
+  type AllianceShipUpgradeSpec,
 } from './utils/allianceShipAssets';
 import {
   createDefaultFishFreshnessState,
@@ -328,11 +331,14 @@ const syncShipMetadata = (s: any) => {
         ? s.expectedFish
         : fishList[fishList.length - 1];
       const safeLvl = typeof s.level === 'number' && s.level > 0 && s.level < 32 ? s.level : 22;
-      const safeCargo = typeof s.cargo === 'number' && s.cargo >= 50000 ? s.cargo : 50000;
+      const upgradeTier = normalizeAllianceUpgradeTier(s.allianceUpgradeTier);
+      const tierSpec = getAllianceShipUpgradeSpec(upgradeTier);
+      const safeCargo = tierSpec.baseCargo;
       return normalizeShipEnergyToCargo({
         ...s,
         isAllianceShip: true,
         allianceShipId: allianceSpec.id,
+        allianceUpgradeTier: upgradeTier,
         isCargoShip: false,
         customImage: undefined,
         name: allianceSpec.name,
@@ -910,6 +916,7 @@ export default function App() {
     crewRef.current = DEFAULT_CREW;
     fishInventoryRef.current = DEFAULT_FISH_INVENTORY;
     allianceShipStonesRef.current = {};
+    allianceShipUpgradesRef.current = {};
     fishFreshnessStateRef.current = createDefaultFishFreshnessState();
     discoveredFishRef.current = DEFAULT_DISCOVERED_FISH;
     weaponsRef.current = DEFAULT_WEAPONS;
@@ -5112,6 +5119,7 @@ export default function App() {
   const [fishStorageModal, setFishStorageModal] = useState<boolean>(false);
   const [fishInventory, setFishInventory] = useState<Record<string, number>>(DEFAULT_FISH_INVENTORY);
   const [allianceShipStones, setAllianceShipStones] = useState<Record<string, number>>({});
+  const [allianceShipUpgrades, setAllianceShipUpgrades] = useState<Record<string, number>>({});
   const [fishFreshnessState, setFishFreshnessState] = useState<FishFreshnessState>(() =>
     createDefaultFishFreshnessState()
   );
@@ -5138,6 +5146,7 @@ export default function App() {
   const fishStorageUpgradeRef = useRef<FishStorageUpgradeState | null>(fishStorageUpgrade);
   const fishInventoryRef = useRef<Record<string, number>>(fishInventory);
   const allianceShipStonesRef = useRef<Record<string, number>>(allianceShipStones);
+  const allianceShipUpgradesRef = useRef<Record<string, number>>(allianceShipUpgrades);
   const fishFreshnessStateRef = useRef<FishFreshnessState>(fishFreshnessState);
   const discoveredFishRef = useRef<Record<string, number>>(discoveredFish);
   const weaponsRef = useRef<Record<string, number>>(weapons);
@@ -5158,6 +5167,7 @@ export default function App() {
   useEffect(() => { fishStorageUpgradeRef.current = fishStorageUpgrade; }, [fishStorageUpgrade]);
   useEffect(() => { fishInventoryRef.current = fishInventory; }, [fishInventory]);
   useEffect(() => { allianceShipStonesRef.current = allianceShipStones; }, [allianceShipStones]);
+  useEffect(() => { allianceShipUpgradesRef.current = allianceShipUpgrades; }, [allianceShipUpgrades]);
   useEffect(() => { fishFreshnessStateRef.current = fishFreshnessState; }, [fishFreshnessState]);
   useEffect(() => { discoveredFishRef.current = discoveredFish; }, [discoveredFish]);
   useEffect(() => { weaponsRef.current = weapons; }, [weapons]);
@@ -6061,7 +6071,7 @@ export default function App() {
     
     // JSON stringify comparison for structured objects/arrays, normalizing undefined/null to defaults
     const arrayKeys = ['ships', 'reservedShips', 'crew', 'quests', 'battleReports', 'attackLogs', 'supportGifts', 'friends', 'friendRequests'];
-    const objectKeys = ['fishInventory', 'allianceShipStones', 'fishFreshnessState', 'discoveredFish', 'weapons', 'crewServices', 'crewInventory', 'crewExpirations', 'shieldInventory', 'settings', 'harborSign', 'shipTowerUpgrade', 'fishStorageUpgrade', 'lastTribeMonsterByTribe', 'lastGoldDonateByTribe'];
+    const objectKeys = ['fishInventory', 'allianceShipStones', 'allianceShipUpgrades', 'fishFreshnessState', 'discoveredFish', 'weapons', 'crewServices', 'crewInventory', 'crewExpirations', 'shieldInventory', 'settings', 'harborSign', 'shipTowerUpgrade', 'fishStorageUpgrade', 'lastTribeMonsterByTribe', 'lastGoldDonateByTribe'];
     for (const key of arrayKeys) {
       const valA = Array.isArray(a[key]) ? a[key] : [];
       const valB = Array.isArray(b[key]) ? b[key] : [];
@@ -6107,6 +6117,7 @@ export default function App() {
       supportGifts: supportGifts.slice(0, 30),
       fishInventory,
       allianceShipStones,
+      allianceShipUpgrades,
       fishFreshnessState,
       discoveredFish,
       weapons,
@@ -6347,6 +6358,14 @@ export default function App() {
     } else if (isInitial) {
       allianceShipStonesRef.current = {};
       setAllianceShipStones({});
+    }
+
+    if (data.allianceShipUpgrades && typeof data.allianceShipUpgrades === 'object') {
+      allianceShipUpgradesRef.current = data.allianceShipUpgrades;
+      setAllianceShipUpgrades(data.allianceShipUpgrades);
+    } else if (isInitial) {
+      allianceShipUpgradesRef.current = {};
+      setAllianceShipUpgrades({});
     }
 
     if (data.fishFreshnessState && typeof data.fishFreshnessState === 'object') {
@@ -7318,7 +7337,7 @@ export default function App() {
   }, [
     username, avatar, server, pirateClass, gold, gems, exp, redGems,
     fishStorageLevel, fishStorageUpgrade, shipTowerLevel, shipTowerUpgrade, ships, reservedShips, crew, quests, battleReports,
-    attackLogs, supportGifts, fishInventory, allianceShipStones, fishFreshnessState, discoveredFish, weapons, crewServices,
+    attackLogs, supportGifts, fishInventory, allianceShipStones, allianceShipUpgrades, fishFreshnessState, discoveredFish, weapons, crewServices,
     crewInventory, crewExpirations, shieldInventory, portDestroyed, blackDeathHits, activeAd, harborSign, friends, friendRequests,
     tribeId, tribeName, tribes, bgTheme, profileTheme,
     language, showDeathBanners, showAttackNotifications, showChestNotifications,
@@ -13308,12 +13327,21 @@ export default function App() {
       (s) => s && isAllianceShipRecord(s) && s.allianceShipId === allianceShipId
     );
     const baseFishList = allianceSpec.fishTypes.map((f) => f.marketKey);
-    const baseCargo = Math.max(Number(targetShip.cargo) || 0, 50000);
+    const savedTier = normalizeAllianceUpgradeTier(
+      allianceShipUpgradesRef.current?.[allianceSpec.id] ??
+      (reservedMatchIdx >= 0 ? liveReserved[reservedMatchIdx]?.allianceUpgradeTier : 0)
+    );
+    const savedTierSpec = getAllianceShipUpgradeSpec(savedTier);
+    const baseCargo = savedTierSpec.baseCargo;
     const restoredOrNewAlliance: ShipState =
       reservedMatchIdx >= 0
         ? syncShipMetadata({
             ...liveReserved[reservedMatchIdx],
             id: targetShip.id,
+            allianceUpgradeTier: savedTier,
+            cargo: baseCargo,
+            heart: Math.min(baseCargo, Math.max(Number(liveReserved[reservedMatchIdx]?.heart) || baseCargo, baseCargo)),
+            maxHeart: baseCargo,
             exists: true,
             status: 'docked',
             moving: false,
@@ -13342,6 +13370,7 @@ export default function App() {
             imgEmoji: allianceSpec.badgeIcon,
             isAllianceShip: true,
             allianceShipId: allianceSpec.id,
+            allianceUpgradeTier: savedTier,
             isCargoShip: false,
             customImage: undefined,
             exists: true,
@@ -13370,6 +13399,129 @@ export default function App() {
     const nextServices = computeCrewServicesFromShips(nextShips, crewServicesRef.current);
     persistFleetSwap(nextShips, nextReserved, nextServices);
     showToast(`⚓ تم إنزال [${allianceSpec.name}] في الميناء وحفظ [${targetShip.name}] في الاحتياط!`, 'success');
+  };
+
+  const handleUpgradeAllianceShip = async (
+    allianceShipId: AllianceShipId,
+    nextTierSpec: AllianceShipUpgradeSpec
+  ): Promise<boolean> => {
+    if (!isNetworkOnline()) {
+      notifyOfflineBlocked('ترقية سفينة التحالف');
+      return false;
+    }
+    const activeUid = String(auth.currentUser?.uid || currentUser?.uid || '').trim();
+    if (!activeUid) {
+      showToast('⚠️ يرجى تسجيل الدخول أولاً لترقية سفينة التحالف.', 'error');
+      return false;
+    }
+    const allianceSpec = getAllianceShipRosterItem(allianceShipId);
+    if (!allianceSpec) {
+      showToast('⚠️ تعذر العثور على بيانات سفينة التحالف.', 'error');
+      return false;
+    }
+    const currentGems = gemsRef.current;
+    if (currentGems < nextTierSpec.requiredGems) {
+      showToast(
+        `⚠️ الياقوت غير كافٍ! تحتاج إلى ${nextTierSpec.requiredGems.toLocaleString('en-US')} 💎 ياقوت.`,
+        'error'
+      );
+      return false;
+    }
+
+    const prevUpgrades = { ...(allianceShipUpgradesRef.current || {}) };
+    const prevShips = shipsRef.current;
+    const prevReserved = reservedShipsRef.current;
+    const prevGems = currentGems;
+    const nextTier = normalizeAllianceUpgradeTier(nextTierSpec.tier);
+    const nextCargo = nextTierSpec.baseCargo;
+
+    const nextUpgrades = {
+      ...prevUpgrades,
+      [allianceShipId]: nextTier,
+    };
+    const nextShips = prevShips.map((s) =>
+      s && isAllianceShipRecord(s) && s.allianceShipId === allianceShipId
+        ? syncShipMetadata({
+            ...s,
+            allianceUpgradeTier: nextTier,
+            cargo: nextCargo,
+            heart: nextCargo,
+            maxHeart: nextCargo,
+          })
+        : s
+    );
+    const nextReserved = prevReserved.map((s) =>
+      s && isAllianceShipRecord(s) && s.allianceShipId === allianceShipId
+        ? syncShipMetadata({
+            ...s,
+            allianceUpgradeTier: nextTier,
+            cargo: nextCargo,
+            heart: nextCargo,
+            maxHeart: nextCargo,
+          })
+        : s
+    );
+    const nextGems = Math.max(0, prevGems - nextTierSpec.requiredGems);
+
+    // Optimistic instant UI update
+    allianceShipUpgradesRef.current = nextUpgrades;
+    shipsRef.current = nextShips;
+    reservedShipsRef.current = nextReserved;
+    gemsRef.current = nextGems;
+    setAllianceShipUpgrades(nextUpgrades);
+    setShips(nextShips);
+    setReservedShips(nextReserved);
+    setGems(nextGems);
+
+    const cleanShips = nextShips.map((s) => ({ ...s, moving: false }));
+    const cleanReserved = nextReserved.map((s) => ({ ...s, moving: false }));
+    if (lastDbData.current) {
+      lastDbData.current = {
+        ...lastDbData.current,
+        allianceShipUpgrades: nextUpgrades,
+        ships: cleanShips,
+        reservedShips: cleanReserved,
+        gems: nextGems,
+      };
+    }
+
+    try {
+      const txRes = await executeFinancialTransaction({
+        gemsDelta: -nextTierSpec.requiredGems,
+        ships: cleanShips,
+        reason: `ترقية سفينة التحالف (${allianceSpec.name}) إلى ${nextTierSpec.label} (${nextTierSpec.colorName})`,
+      });
+      if (!txRes.success) {
+        throw new Error(txRes.error || 'تعذر خصم الياقوت');
+      }
+      await runSerializedUserDocOp(activeUid, () =>
+        upsertUserDoc(
+          activeUid,
+          {
+            allianceShipUpgrades: nextUpgrades,
+            reservedShips: cleanReserved,
+            updatedAt: new Date().toISOString(),
+          },
+          { mustExist: true }
+        )
+      );
+      showToast(
+        `🎉 تم ترقية سفينة [${allianceSpec.name}] إلى ${nextTierSpec.label} (${nextTierSpec.colorName})! الصيد: ${nextCargo.toLocaleString('en-US')} / مع الحظ: ${nextTierSpec.luckCargo.toLocaleString('en-US')}`,
+        'success'
+      );
+      return true;
+    } catch (err: any) {
+      allianceShipUpgradesRef.current = prevUpgrades;
+      shipsRef.current = prevShips;
+      reservedShipsRef.current = prevReserved;
+      gemsRef.current = prevGems;
+      setAllianceShipUpgrades(prevUpgrades);
+      setShips(prevShips);
+      setReservedShips(prevReserved);
+      setGems(prevGems);
+      showToast(err?.message || '⚠️ تعذر إتمام ترقية سفينة التحالف وتم استرجاع رصيدك.', 'error');
+      return false;
+    }
   };
 
   const handleSwapActiveWithReservedShip = (activeShipId: string, reservedKey: string) => {
@@ -17222,7 +17374,7 @@ export default function App() {
                           filter: isShipDestroyed ? 'brightness(1.06) contrast(1.1)' : 'none',
                           transition: 'filter 0.6s ease'
                         }}>
-                          <ShipImage level={typeof ship.level === 'number' ? ship.level : 0} width={280} plain={true} fill={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} />
+                          <ShipImage level={typeof ship.level === 'number' ? ship.level : 0} width={280} plain={true} fill={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} allianceUpgradeTier={ship.allianceUpgradeTier} />
                           
                           {/* Ship Assigned Crew Overlay */}
                           {ship.assignedCrew && ship.assignedCrew.length > 0 && (
@@ -17723,6 +17875,7 @@ export default function App() {
                                   fill={true}
                                   customImage={raid.ship.customImage}
                                   allianceShipId={raid.ship.allianceShipId}
+                                  allianceUpgradeTier={raid.ship.allianceUpgradeTier}
                                 />
                               </div>
                             </div>
@@ -19741,6 +19894,8 @@ export default function App() {
           onSendTribeInvite={handleSendTribeInvite}
           ships={ships}
           reservedShips={reservedShips}
+          allianceShipUpgrades={allianceShipUpgrades}
+          onUpgradeAllianceShip={handleUpgradeAllianceShip}
           onSwapAllianceShipWithActive={handleSwapAllianceShipWithActive}
           onSwapActiveWithReservedShip={handleSwapActiveWithReservedShip}
           weapons={weapons}
@@ -21886,7 +22041,7 @@ export default function App() {
                         filter: isShipDestroyed ? 'brightness(1.06) contrast(1.1)' : 'none',
                         transition: 'filter 0.6s ease'
                       }}>
-                        <ShipImage level={shipLevel} width={280} plain={true} fill={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} />
+                        <ShipImage level={shipLevel} width={280} plain={true} fill={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} allianceUpgradeTier={ship.allianceUpgradeTier} />
                         
                         {/* Realistic fire, smoke & hull scratches for destroyed visited ship */}
                         {isShipDestroyed && (
@@ -22167,7 +22322,7 @@ export default function App() {
                         </div>
 
                         <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-                          <ShipImage level={raidShipLevel} width={280} plain={true} fill={true} customImage={raidShip.customImage} allianceShipId={raidShip.allianceShipId} />
+                          <ShipImage level={raidShipLevel} width={280} plain={true} fill={true} customImage={raidShip.customImage} allianceShipId={raidShip.allianceShipId} allianceUpgradeTier={raidShip.allianceUpgradeTier} />
                         </div>
                       </div>
                     </div>
@@ -22584,7 +22739,7 @@ export default function App() {
                   <>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
                       <div style={{ display: 'flex', justifyContent: 'center', margin: '0 auto', maxHeight: '220px' }}>
-                        <ShipImage level={typeof selectedVisitedShip.level === 'number' ? selectedVisitedShip.level : 0} width={300} plain={true} customImage={selectedVisitedShip.customImage} allianceShipId={selectedVisitedShip.allianceShipId} />
+                        <ShipImage level={typeof selectedVisitedShip.level === 'number' ? selectedVisitedShip.level : 0} width={300} plain={true} customImage={selectedVisitedShip.customImage} allianceShipId={selectedVisitedShip.allianceShipId} allianceUpgradeTier={selectedVisitedShip.allianceUpgradeTier} />
                       </div>
                       <h3 style={{ fontSize: '46px', fontWeight: '900', color: '#facc15', margin: 0, textShadow: '0 2px 10px rgba(0,0,0,0.85)' }}>
                         هل تود المتابعة؟
@@ -23071,7 +23226,7 @@ export default function App() {
                                       flexShrink: 0,
                                       overflow: 'hidden'
                                     }}>
-                                      <ShipImage level={typeof s.level === 'number' ? s.level : 1} width={80} plain={true} customImage={s.customImage} allianceShipId={s.allianceShipId} />
+                                      <ShipImage level={typeof s.level === 'number' ? s.level : 1} width={80} plain={true} customImage={s.customImage} allianceShipId={s.allianceShipId} allianceUpgradeTier={s.allianceUpgradeTier} />
                                     </div>
                                     <div style={{ textAlign: 'right', minWidth: 0, flex: 1 }}>
                                       <div style={{
@@ -26103,7 +26258,15 @@ export default function App() {
                     </h3>
                     <div className="text-[19px] sm:text-[21px] font-extrabold text-amber-300 mt-0.5">
                       {detailIsAlliance
-                        ? '⚓ سفينة التحالف'
+                        ? (() => {
+                            const dTier = normalizeAllianceUpgradeTier(detailShip.allianceUpgradeTier);
+                            const dSpec = getAllianceShipUpgradeSpec(dTier);
+                            return (
+                              <span style={{ color: dSpec.textColor }}>
+                                {dTier > 0 ? `⚓ سفينة التحالف • ${dSpec.label} (${dSpec.colorName})` : '⚓ سفينة التحالف • المستوى الأساسي'}
+                              </span>
+                            );
+                          })()
                         : detailIsCargo
                         ? '🚢 سفينة شحن أسطورية'
                         : shipLvl >= 32
@@ -26125,7 +26288,7 @@ export default function App() {
                 {/* Ship Preview + Key Stats */}
                 <div className="flex flex-col sm:flex-row items-center gap-5 bg-[#06101e] border border-cyan-700/70 rounded-2xl p-4 sm:p-5">
                   <div className="shrink-0">
-                    <ShipImage level={shipLvl} width={205} plain customImage={detailShip.customImage} allianceShipId={detailShip.allianceShipId} />
+                    <ShipImage level={shipLvl} width={205} plain customImage={detailShip.customImage} allianceShipId={detailShip.allianceShipId} allianceUpgradeTier={detailShip.allianceUpgradeTier} />
                   </div>
                   <div className="flex-1 w-full grid grid-cols-2 gap-3.5">
                     <div className="bg-[#0b182c] border border-slate-600/80 rounded-2xl p-3.5 text-center">
@@ -27177,7 +27340,7 @@ export default function App() {
                         overflow: 'hidden'
                       }}>
                         {ship.exists ? (
-                          <ShipImage level={shipLvl} width={104} plain={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} />
+                          <ShipImage level={shipLvl} width={104} plain={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} allianceUpgradeTier={ship.allianceUpgradeTier} />
                         ) : (
                           <span style={{ fontSize: '46px', lineHeight: 1 }}>➕</span>
                         )}
@@ -27316,7 +27479,7 @@ export default function App() {
                 }}
               >
                 <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <ShipImage level={controlLvl} width={190} plain={true} customImage={controlShip.customImage} allianceShipId={controlShip.allianceShipId} />
+                  <ShipImage level={controlLvl} width={190} plain={true} customImage={controlShip.customImage} allianceShipId={controlShip.allianceShipId} allianceUpgradeTier={controlShip.allianceUpgradeTier} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ fontSize: '34px', fontWeight: 900, color: '#fde047', lineHeight: 1.3 }}>

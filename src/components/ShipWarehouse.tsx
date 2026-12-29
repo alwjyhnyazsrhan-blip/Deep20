@@ -13,6 +13,7 @@ import {
   getShipFishingTimerState,
   formatFishingCountdown,
 } from '../utils/fishingTimer';
+import { getAllianceShipUpgradeSpec, normalizeAllianceUpgradeTier } from '../utils/allianceShipAssets';
 
 interface ShipWarehouseProps {
   shipTowerLevel: number;
@@ -758,7 +759,15 @@ export default function ShipWarehouse({
                     backgroundPosition: 'center',
                   }}>
                     <div style={{ position: 'relative', zIndex: 2, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <ShipImage level={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1} width={280} plain={true} fill={true} customImage={ship.customImage} allianceShipId={ship.allianceShipId} />
+                      <ShipImage
+                        level={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1}
+                        width={280}
+                        plain={true}
+                        fill={true}
+                        customImage={ship.customImage}
+                        allianceShipId={ship.allianceShipId}
+                        allianceUpgradeTier={ship.allianceUpgradeTier}
+                      />
                       {ship.assignedCrew && ship.assignedCrew.length > 0 && (
                         <ShipCrewMember assignedCrew={ship.assignedCrew} shipLevel={typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1} />
                       )}
@@ -767,17 +776,27 @@ export default function ShipWarehouse({
 
                   {/* Current Level Badge, Fishing Timer & Assigned Crew below image */}
                   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <span style={{
-                      background: isAlliance ? 'rgba(14, 165, 233, 0.25)' : isCargo ? 'rgba(168, 85, 247, 0.25)' : 'rgba(202, 138, 4, 0.22)',
-                      border: isAlliance ? '1.5px solid #38bdf8' : isCargo ? '1.5px solid #c084fc' : '1.5px solid #ca8a04',
-                      color: isAlliance ? '#e0f2fe' : isCargo ? '#f3e8ff' : '#facc15',
-                      borderRadius: '10px',
-                      padding: '6px 18px',
-                      fontSize: '16.5px',
-                      fontWeight: '900',
-                    }}>
-                      {isAlliance ? '⚓ سفينة التحالف' : isCargo ? '🚢 سفينة شحن أسطورية' : `المستوى الحالي: ${ship.level}`}
-                    </span>
+                    {(() => {
+                      const aTier = isAlliance ? normalizeAllianceUpgradeTier(ship.allianceUpgradeTier) : 0;
+                      const aSpec = isAlliance ? getAllianceShipUpgradeSpec(aTier) : null;
+                      return (
+                        <span style={{
+                          background: aSpec ? aSpec.badgeBg : isCargo ? 'rgba(168, 85, 247, 0.25)' : 'rgba(202, 138, 4, 0.22)',
+                          border: aSpec ? `1.5px solid ${aSpec.borderColor}` : isCargo ? '1.5px solid #c084fc' : '1.5px solid #ca8a04',
+                          color: aSpec ? aSpec.textColor : isCargo ? '#f3e8ff' : '#facc15',
+                          borderRadius: '10px',
+                          padding: '6px 18px',
+                          fontSize: '16.5px',
+                          fontWeight: '900',
+                        }}>
+                          {aSpec
+                            ? (aTier > 0 ? `⚓ سفينة التحالف • ${aSpec.shortLabel} (${aSpec.colorName})` : '⚓ سفينة التحالف • أساسي')
+                            : isCargo
+                            ? '🚢 سفينة شحن أسطورية'
+                            : `المستوى الحالي: ${ship.level}`}
+                        </span>
+                      );
+                    })()}
 
                     {(() => {
                       const timerState = getShipFishingTimerState(ship, timerNow);
@@ -1165,12 +1184,21 @@ export default function ShipWarehouse({
                       plain={true}
                       customImage={resShip.customImage}
                       allianceShipId={resShip.allianceShipId}
+                      allianceUpgradeTier={resShip.allianceUpgradeTier}
                     />
                   </div>
                   <div style={{ textAlign: 'center' }}>
                     <div style={{ color: '#fde047', fontWeight: '900', fontSize: '18px' }}>{resShip.name}</div>
-                    <div style={{ color: '#cbd5e1', fontWeight: '700', fontSize: '14px', marginTop: '2px' }}>
-                      {resIsAlliance ? '⚓ سفينة التحالف' : resIsCargo ? '🚢 سفينة الشحن' : `المستوى ${resShip.level || 1}`}
+                    <div style={{ color: resIsAlliance ? getAllianceShipUpgradeSpec(resShip.allianceUpgradeTier).textColor : '#cbd5e1', fontWeight: '700', fontSize: '14px', marginTop: '2px' }}>
+                      {resIsAlliance
+                        ? (() => {
+                            const rTier = normalizeAllianceUpgradeTier(resShip.allianceUpgradeTier);
+                            const rSpec = getAllianceShipUpgradeSpec(rTier);
+                            return rTier > 0 ? `⚓ ${rSpec.shortLabel} (${rSpec.colorName})` : '⚓ سفينة التحالف • أساسي';
+                          })()
+                        : resIsCargo
+                        ? '🚢 سفينة الشحن'
+                        : `المستوى ${resShip.level || 1}`}
                     </div>
                   </div>
                   {onSwapActiveWithReservedShip && (
@@ -1267,12 +1295,21 @@ export default function ShipWarehouse({
                         plain={true}
                         customImage={activeShip.customImage}
                         allianceShipId={activeShip.allianceShipId}
+                        allianceUpgradeTier={activeShip.allianceUpgradeTier}
                       />
                     </div>
                     <div>
                       <div style={{ fontWeight: '900', fontSize: '16px', color: '#fde047' }}>{activeShip.name}</div>
-                      <div style={{ fontWeight: '700', fontSize: '13px', color: '#cbd5e1' }}>
-                        {activeShip.isAllianceShip ? '⚓ سفينة التحالف' : activeShip.isCargoShip ? '🚢 سفينة الشحن' : `المستوى ${activeShip.level || 1}`}
+                      <div style={{ fontWeight: '700', fontSize: '13px', color: activeShip.isAllianceShip ? getAllianceShipUpgradeSpec(activeShip.allianceUpgradeTier).textColor : '#cbd5e1' }}>
+                        {activeShip.isAllianceShip
+                          ? (() => {
+                              const aTier = normalizeAllianceUpgradeTier(activeShip.allianceUpgradeTier);
+                              const aSpec = getAllianceShipUpgradeSpec(aTier);
+                              return aTier > 0 ? `⚓ ${aSpec.shortLabel} (${aSpec.colorName})` : '⚓ سفينة التحالف • أساسي';
+                            })()
+                          : activeShip.isCargoShip
+                          ? '🚢 سفينة الشحن'
+                          : `المستوى ${activeShip.level || 1}`}
                         {isBusyShip ? ' • في رحلة حالياً' : ''}
                       </div>
                     </div>

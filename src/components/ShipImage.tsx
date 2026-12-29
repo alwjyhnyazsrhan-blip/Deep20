@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { isImageReady, markImageReady, normalizeLocalImageUrl, preloadImage } from '../utils/imagePreloader';
-import { getAllianceShipImageUrl } from '../utils/allianceShipAssets';
+import { getAllianceShipImageUrl, getAllianceShipUpgradeSpec, normalizeAllianceUpgradeTier } from '../utils/allianceShipAssets';
 
 interface ShipImageProps {
   level: number;
@@ -9,6 +9,7 @@ interface ShipImageProps {
   fill?: boolean;
   customImage?: string;
   allianceShipId?: string;
+  allianceUpgradeTier?: number;
 }
 
 export interface CardRect {
@@ -338,10 +339,12 @@ const isSafeShipImageUrl = (url?: string): url is string => {
   return trimmed.startsWith('/') || trimmed.startsWith('https://');
 };
 
-const ShipImage: React.FC<ShipImageProps> = ({ level, width = 140, plain = false, fill = false, customImage, allianceShipId }) => {
+const ShipImage: React.FC<ShipImageProps> = ({ level, width = 140, plain = false, fill = false, customImage, allianceShipId, allianceUpgradeTier = 0 }) => {
   const safeLvl = Math.max(0, Math.min(Number(level) || 0, 37));
   const containerHeight = Math.round(plain ? width * 0.95 : width * 0.9);
   const allianceImgUrl = getAllianceShipImageUrl(allianceShipId);
+  const safeAllianceTier = allianceImgUrl ? normalizeAllianceUpgradeTier(allianceUpgradeTier) : 0;
+  const allianceTierSpec = safeAllianceTier > 0 ? getAllianceShipUpgradeSpec(safeAllianceTier) : null;
   const hasCustomImage = Boolean(allianceImgUrl) || isSafeShipImageUrl(customImage);
   const localUrl = allianceImgUrl || (isSafeShipImageUrl(customImage) ? normalizeLocalImageUrl(customImage) : getLocalShipUrl(safeLvl));
   const scaleVal = hasCustomImage ? 1.0 : (SHIP_SCALES[safeLvl] || (safeLvl === 0 ? 1.0 : 1.35));
@@ -395,7 +398,7 @@ const ShipImage: React.FC<ShipImageProps> = ({ level, width = 140, plain = false
         borderRadius: '12px',
         boxShadow: plain ? 'none' : '0 4px 10px rgba(0,0,0,0.6)',
         border: plain ? 'none' : '2px solid #ca8a04',
-        overflow: 'hidden',
+        overflow: allianceTierSpec && plain ? 'visible' : 'hidden',
         position: 'relative',
         backgroundColor: plain ? 'transparent' : '#140c06',
         transform: `scale(${scaleVal}) translateY(${translateYVal})`,
@@ -455,7 +458,8 @@ const ShipImage: React.FC<ShipImageProps> = ({ level, width = 140, plain = false
             pointerEvents: 'none',
             userSelect: 'none',
             opacity: loaded ? 1 : 0,
-            transition: loaded ? 'opacity 0.16s ease-out' : 'none',
+            filter: allianceTierSpec?.auraFilter,
+            transition: loaded ? 'opacity 0.16s ease-out, filter 0.28s ease' : 'none',
           }}
         />
       )}
