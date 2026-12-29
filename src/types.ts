@@ -54,6 +54,7 @@ export interface ShipState {
   allianceUpgradeTier?: number;
   allianceTripCount?: number;
   reserveId?: string;
+  swapCooldownUntil?: number;
   customImage?: string;
 }
 

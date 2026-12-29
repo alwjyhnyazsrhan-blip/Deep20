@@ -14,6 +14,13 @@ import {
   formatFishingCountdown,
 } from '../utils/fishingTimer';
 import { getAllianceShipUpgradeSpec, normalizeAllianceUpgradeTier } from '../utils/allianceShipAssets';
+import {
+  MAX_RESERVED_SHIPS,
+  MIN_RESERVE_SWAP_SHIP_LEVEL,
+  formatSwapCooldownRemaining,
+  getShipSwapCooldownRemainingMs,
+  isShipEligibleForReserveSwap,
+} from '../utils/fleetSwapRules';
 
 interface ShipWarehouseProps {
   shipTowerLevel: number;
@@ -1154,14 +1161,23 @@ export default function ShipWarehouse({
       {/* ----------------- RESERVED SHIPS SECTION (السفن الاحتياطية) ----------------- */}
       {reservedShips.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', borderTop: '2px solid rgba(56,189,248,0.45)', paddingTop: '20px', marginTop: '6px' }}>
-          <h3 style={{ color: '#7dd3fc', fontSize: '23px', fontWeight: '900', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>🔄</span> السفن الاحتياطية — جاهزة للاستبدال ({reservedShips.length})
-          </h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+            <h3 style={{ color: '#7dd3fc', fontSize: '23px', fontWeight: '900', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span>🔄</span> السفن الاحتياطية ({reservedShips.length} / {MAX_RESERVED_SHIPS})
+            </h3>
+            <span style={{ color: '#cbd5e1', fontSize: '13.5px', fontWeight: '800' }}>
+              الحد الأقصى {MAX_RESERVED_SHIPS} سفن • الاستبدال كل 24 ساعة • سفن المستوى {MIN_RESERVE_SWAP_SHIP_LEVEL}+
+            </span>
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '14px' }}>
             {reservedShips.map((resShip, rIdx) => {
               const resKey = String(resShip.reserveId || resShip.id || `idx:${rIdx}`);
               const resIsAlliance = Boolean(resShip.isAllianceShip && resShip.allianceShipId);
               const resIsCargo = !resIsAlliance && Boolean(resShip.isCargoShip);
+              const cooldownMs = getShipSwapCooldownRemainingMs(resShip, timerNow);
+              const onCooldown = cooldownMs > 0;
+              const eligible = isShipEligibleForReserveSwap(resShip);
+              const cannotSwap = onCooldown || !eligible;
               return (
                 <div
                   key={resKey}
@@ -1201,23 +1217,34 @@ export default function ShipWarehouse({
                         : `المستوى ${resShip.level || 1}`}
                     </div>
                   </div>
+                  {onCooldown && (
+                    <div style={{ color: '#fde047', fontSize: '12.5px', fontWeight: '800', textAlign: 'center' }}>
+                      ⏳ الاستبدال متاح بعد {formatSwapCooldownRemaining(cooldownMs)}
+                    </div>
+                  )}
                   {onSwapActiveWithReservedShip && (
                     <button
                       type="button"
+                      disabled={cannotSwap}
                       onClick={() => setSelectedReserveSwap({ reservedKey: resKey, name: resShip.name })}
                       style={{
                         width: '100%',
                         padding: '9px 12px',
                         borderRadius: '10px',
-                        background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
-                        border: '1.5px solid #7dd3fc',
-                        color: '#ffffff',
-                        fontSize: '15px',
+                        background: cannotSwap ? '#334155' : 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
+                        border: cannotSwap ? '1.5px solid #64748b' : '1.5px solid #7dd3fc',
+                        color: cannotSwap ? '#cbd5e1' : '#ffffff',
+                        fontSize: '14.5px',
                         fontWeight: '900',
-                        cursor: 'pointer',
+                        cursor: cannotSwap ? 'not-allowed' : 'pointer',
+                        opacity: cannotSwap ? 0.78 : 1,
                       }}
                     >
-                      🔄 استبدال بسفينة نشطة
+                      {onCooldown
+                        ? `⏳ متاح بعد ${formatSwapCooldownRemaining(cooldownMs)}`
+                        : !eligible
+                        ? `أقل من مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}`
+                        : '🔄 استبدال بسفينة نشطة'}
                     </button>
                   )}
                 </div>
@@ -1261,13 +1288,20 @@ export default function ShipWarehouse({
             <div style={{ fontSize: '20px', fontWeight: '900', color: '#fde047' }}>
               🔄 اختر السفينة النشطة لاستبدالها بـ {selectedReserveSwap.name}
             </div>
+            <div style={{ fontSize: '13.5px', color: '#cbd5e1', fontWeight: '700' }}>
+              ملاحظة: يمكن الاستبدال بسفن المستوى {MIN_RESERVE_SWAP_SHIP_LEVEL} وما فوق (أو سفن الشحن والتحالف)، وبفاصل 24 ساعة.
+            </div>
             {activeShips.map((activeShip) => {
               const isBusyShip = activeShip.status === 'fishing' || Boolean(activeShip.isStealing);
+              const isEligible = isShipEligibleForReserveSwap(activeShip);
+              const activeCooldownMs = getShipSwapCooldownRemainingMs(activeShip, timerNow);
+              const isOnCooldown = activeCooldownMs > 0;
+              const disabled = isBusyShip || !isEligible || isOnCooldown;
               return (
                 <button
                   key={activeShip.id}
                   type="button"
-                  disabled={isBusyShip}
+                  disabled={disabled}
                   onClick={() => {
                     onSwapActiveWithReservedShip?.(activeShip.id, selectedReserveSwap.reservedKey);
                     setSelectedReserveSwap(null);
@@ -1279,11 +1313,11 @@ export default function ShipWarehouse({
                     gap: '12px',
                     padding: '10px 14px',
                     borderRadius: '12px',
-                    background: isBusyShip ? 'rgba(30,41,59,0.7)' : 'rgba(15,23,42,0.94)',
-                    border: '1.5px solid rgba(56,189,248,0.6)',
+                    background: disabled ? 'rgba(30,41,59,0.7)' : 'rgba(15,23,42,0.94)',
+                    border: disabled ? '1.5px solid rgba(148,163,184,0.35)' : '1.5px solid rgba(56,189,248,0.6)',
                     color: '#ffffff',
-                    cursor: isBusyShip ? 'not-allowed' : 'pointer',
-                    opacity: isBusyShip ? 0.65 : 1,
+                    cursor: disabled ? 'not-allowed' : 'pointer',
+                    opacity: disabled ? 0.65 : 1,
                     textAlign: 'right',
                   }}
                 >
@@ -1310,12 +1344,12 @@ export default function ShipWarehouse({
                           : activeShip.isCargoShip
                           ? '🚢 سفينة الشحن'
                           : `المستوى ${activeShip.level || 1}`}
-                        {isBusyShip ? ' • في رحلة حالياً' : ''}
+                        {isBusyShip ? ' • في رحلة حالياً' : isOnCooldown ? ` • متاح بعد ${formatSwapCooldownRemaining(activeCooldownMs)}` : !isEligible ? ` • يتطلب مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+` : ''}
                       </div>
                     </div>
                   </div>
-                  <span style={{ padding: '6px 12px', borderRadius: '8px', background: isBusyShip ? '#334155' : '#0284c7', fontWeight: '900', fontSize: '14px' }}>
-                    {isBusyShip ? 'مشغولة' : 'استبدال'}
+                  <span style={{ padding: '6px 12px', borderRadius: '8px', background: disabled ? '#334155' : '#0284c7', fontWeight: '900', fontSize: '13.5px', whiteSpace: 'nowrap' }}>
+                    {isBusyShip ? 'مشغولة' : isOnCooldown ? 'انتظر 24س' : !isEligible ? `مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+` : 'استبدال'}
                   </span>
                 </button>
               );

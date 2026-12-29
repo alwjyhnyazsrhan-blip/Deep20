@@ -79,6 +79,13 @@ import {
   normalizeAllianceUpgradeTier,
   type AllianceShipUpgradeSpec,
 } from '../utils/allianceShipAssets';
+import {
+  MAX_RESERVED_SHIPS,
+  MIN_RESERVE_SWAP_SHIP_LEVEL,
+  formatSwapCooldownRemaining,
+  getShipSwapCooldownRemainingMs,
+  isShipEligibleForReserveSwap,
+} from '../utils/fleetSwapRules';
 
 export {
   MAX_TRIBE_LEVEL,
@@ -5550,7 +5557,7 @@ export default function TribeView({
                                   boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
                                 }}
                               >
-                                ↩️ استبدال بسفينة مخزنة ({reservedShips.length})
+                                ↩️ استبدال بسفينة مخزنة ({reservedShips.length}/{MAX_RESERVED_SHIPS})
                               </button>
                             ) : onSwapAllianceShipWithActive ? (
                               <button
@@ -5856,6 +5863,23 @@ export default function TribeView({
                   if (!targetAllianceItem) return null;
                   const activeHarborShips = ships.filter((s) => s && s.exists !== false);
                   const isDeploy = swapModalTarget.mode === 'deploy';
+                  const matchingActiveAllianceShip = activeHarborShips.find(
+                    (s) => s.isAllianceShip && s.allianceShipId === targetAllianceItem.id
+                  );
+                  const matchingReservedAllianceShip = reservedShips.find(
+                    (s) => s.isAllianceShip && s.allianceShipId === targetAllianceItem.id
+                  );
+                  const incomingCooldownMs = isDeploy
+                    ? getShipSwapCooldownRemainingMs(matchingReservedAllianceShip)
+                    : getShipSwapCooldownRemainingMs(
+                        activeHarborShips.find((s) => String(s.id) === String(swapModalTarget.activeShipId)) ||
+                          matchingActiveAllianceShip
+                      );
+                  const isReserveFullForNewDeploy =
+                    isDeploy &&
+                    !matchingActiveAllianceShip &&
+                    !matchingReservedAllianceShip &&
+                    reservedShips.length >= MAX_RESERVED_SHIPS;
                   return (
                     <div
                       dir="rtl"
@@ -5896,10 +5920,10 @@ export default function TribeView({
                                 ? `🔄 استبدال سفينة نشطة بـ ${targetAllianceItem.name}`
                                 : `↩️ استبدال ${targetAllianceItem.name} بسفينة مخزنة`}
                             </h4>
-                            <div style={{ fontSize: '14px', color: '#cbd5e1', fontWeight: '700', marginTop: '4px' }}>
+                            <div style={{ fontSize: '13.5px', color: '#cbd5e1', fontWeight: '700', marginTop: '4px', lineHeight: 1.5 }}>
                               {isDeploy
-                                ? 'السفينة التي تختارها تُحفظ في الاحتياط ويمكنك إرجاعها في أي وقت.'
-                                : 'السفينة التي تختارها ستعود للميناء وتُحفظ سفينة التحالف في الاحتياط.'}
+                                ? `الحد الأقصى للاحتياط: ${reservedShips.length}/${MAX_RESERVED_SHIPS} • يشترط مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+ لسفن الأسطول • انتظار 24 ساعة بعد الاستبدال.`
+                                : `الاحتياط: ${reservedShips.length}/${MAX_RESERVED_SHIPS} • يشترط مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+ لسفن الأسطول • انتظار 24 ساعة بعد الاستبدال.`}
                             </div>
                           </div>
                           <button
@@ -5922,6 +5946,38 @@ export default function TribeView({
                           </button>
                         </div>
 
+                        {isReserveFullForNewDeploy && (
+                          <div
+                            style={{
+                              padding: '10px 14px',
+                              borderRadius: '12px',
+                              background: 'rgba(127, 29, 29, 0.65)',
+                              border: '1.5px solid rgba(248, 113, 113, 0.75)',
+                              color: '#fecaca',
+                              fontSize: '13.5px',
+                              fontWeight: '800',
+                            }}
+                          >
+                            ⚠️ السفن الاحتياطية ممتلئة ({reservedShips.length}/{MAX_RESERVED_SHIPS}). لا يمكنك إضافة سفينة جديدة إلى الاحتياط.
+                          </div>
+                        )}
+
+                        {incomingCooldownMs > 0 && (
+                          <div
+                            style={{
+                              padding: '10px 14px',
+                              borderRadius: '12px',
+                              background: 'rgba(120, 53, 15, 0.65)',
+                              border: '1.5px solid rgba(251, 191, 36, 0.75)',
+                              color: '#fde68a',
+                              fontSize: '13.5px',
+                              fontWeight: '800',
+                            }}
+                          >
+                            ⏳ هذه السفينة في فترة انتظار الاستبدال (المتبقي: {formatSwapCooldownRemaining(incomingCooldownMs)}).
+                          </div>
+                        )}
+
                         {isDeploy ? (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                             {activeHarborShips.map((activeShip) => {
@@ -5929,7 +5985,26 @@ export default function TribeView({
                                 activeShip.isAllianceShip && activeShip.allianceShipId === targetAllianceItem.id
                               );
                               const isBusyShip = activeShip.status === 'fishing' || Boolean(activeShip.isStealing);
-                              const disabled = isSame || isBusyShip;
+                              const isEligibleLevel = isShipEligibleForReserveSwap(activeShip);
+                              const activeCooldownMs = getShipSwapCooldownRemainingMs(activeShip);
+                              const disabled =
+                                isSame ||
+                                isBusyShip ||
+                                !isEligibleLevel ||
+                                activeCooldownMs > 0 ||
+                                incomingCooldownMs > 0 ||
+                                isReserveFullForNewDeploy;
+                              const badgeLabel = isSame
+                                ? 'نشطة هنا'
+                                : isBusyShip
+                                ? 'مشغولة'
+                                : isReserveFullForNewDeploy
+                                ? 'الاحتياط ممتلئ'
+                                : !isEligibleLevel
+                                ? `مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+`
+                                : activeCooldownMs > 0 || incomingCooldownMs > 0
+                                ? 'انتظر 24س'
+                                : 'استبدال';
                               return (
                                 <button
                                   key={activeShip.id}
@@ -5981,6 +6056,8 @@ export default function TribeView({
                                           ? '🚢 سفينة الشحن'
                                           : `المستوى ${activeShip.level || 1}`}
                                         {isBusyShip ? ' • في رحلة حالياً' : ''}
+                                        {!isEligibleLevel ? ` • يتطلب مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+` : ''}
+                                        {activeCooldownMs > 0 ? ` • متاح بعد ${formatSwapCooldownRemaining(activeCooldownMs)}` : ''}
                                       </div>
                                     </div>
                                   </div>
@@ -5989,13 +6066,13 @@ export default function TribeView({
                                       padding: '6px 12px',
                                       borderRadius: '8px',
                                       background: disabled ? '#334155' : 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
-                                      fontSize: '14px',
+                                      fontSize: '13.5px',
                                       fontWeight: '900',
                                       whiteSpace: 'nowrap',
                                       flexShrink: 0,
                                     }}
                                   >
-                                    {isSame ? 'نشطة هنا' : isBusyShip ? 'مشغولة' : 'استبدال'}
+                                    {badgeLabel}
                                   </span>
                                 </button>
                               );
@@ -6021,10 +6098,19 @@ export default function TribeView({
                             ) : (
                               reservedShips.map((resShip, rIdx) => {
                                 const resKey = String(resShip.reserveId || resShip.id || `idx:${rIdx}`);
+                                const isEligibleLevel = isShipEligibleForReserveSwap(resShip);
+                                const resCooldownMs = getShipSwapCooldownRemainingMs(resShip);
+                                const disabled = !isEligibleLevel || resCooldownMs > 0 || incomingCooldownMs > 0;
+                                const badgeLabel = !isEligibleLevel
+                                  ? `مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+`
+                                  : resCooldownMs > 0 || incomingCooldownMs > 0
+                                  ? 'انتظر 24س'
+                                  : 'إرجاع للميناء';
                                 return (
                                   <button
                                     key={resKey}
                                     type="button"
+                                    disabled={disabled}
                                     onClick={() => {
                                       onSwapActiveWithReservedShip?.(swapModalTarget.activeShipId, resKey);
                                       setSwapModalTarget(null);
@@ -6036,12 +6122,13 @@ export default function TribeView({
                                       gap: '12px',
                                       padding: '10px 14px',
                                       borderRadius: '14px',
-                                      background: 'rgba(15, 23, 42, 0.92)',
-                                      border: '1.5px solid rgba(250, 204, 21, 0.6)',
+                                      background: disabled ? 'rgba(30, 41, 59, 0.7)' : 'rgba(15, 23, 42, 0.92)',
+                                      border: disabled ? '1.5px solid rgba(148, 163, 184, 0.35)' : '1.5px solid rgba(250, 204, 21, 0.6)',
                                       color: '#ffffff',
                                       fontFamily: 'inherit',
-                                      cursor: 'pointer',
+                                      cursor: disabled ? 'not-allowed' : 'pointer',
                                       textAlign: 'right',
+                                      opacity: disabled ? 0.65 : 1,
                                     }}
                                   >
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
@@ -6069,6 +6156,8 @@ export default function TribeView({
                                             : resShip.isCargoShip
                                             ? '🚢 سفينة الشحن'
                                             : `المستوى ${resShip.level || 1}`}
+                                          {!isEligibleLevel ? ` • يتطلب مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+` : ''}
+                                          {resCooldownMs > 0 ? ` • متاح بعد ${formatSwapCooldownRemaining(resCooldownMs)}` : ''}
                                         </div>
                                       </div>
                                     </div>
@@ -6076,15 +6165,15 @@ export default function TribeView({
                                       style={{
                                         padding: '6px 12px',
                                         borderRadius: '8px',
-                                        background: 'linear-gradient(180deg, #b45309 0%, #78350f 100%)',
-                                        border: '1px solid #fde047',
-                                        fontSize: '14px',
+                                        background: disabled ? '#334155' : 'linear-gradient(180deg, #b45309 0%, #78350f 100%)',
+                                        border: disabled ? '1px solid #64748b' : '1px solid #fde047',
+                                        fontSize: '13.5px',
                                         fontWeight: '900',
                                         whiteSpace: 'nowrap',
                                         flexShrink: 0,
                                       }}
                                     >
-                                      إرجاع للميناء
+                                      {badgeLabel}
                                     </span>
                                   </button>
                                 );
