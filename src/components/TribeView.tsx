@@ -26,7 +26,12 @@ import {
   recordTribeMonsterContributionInDb,
   formatSupabaseError,
 } from '../services/supabaseDb';
-import { executeFinancialTransaction, runSerializedUserDocOp } from '../services/financialTransaction';
+import {
+  executeFinancialTransaction,
+  isNetworkOnline,
+  notifyOfflineBlocked,
+  runSerializedUserDocOp,
+} from '../services/financialTransaction';
 import {
   FIXER_LARGE_ICON,
   FIXER_LEGENDARY_ICON,
@@ -1855,6 +1860,10 @@ export default function TribeView({
 
   const handleBuyAllianceShip = async (shipItem: AllianceShipRosterItem, currency: 'gold' | 'gems') => {
     if (buyingAllianceShipKey) return;
+    if (!isNetworkOnline()) {
+      notifyOfflineBlocked(`شراء سفينة التحالف (${shipItem.name})`);
+      return;
+    }
     const activeUid = String(auth.currentUser?.uid || currentUser?.uid || '').trim();
     if (!activeUid) {
       if (showToast) showToast('⚠️ يرجى تسجيل الدخول أولاً لشراء سفينة التحالف!', 'error');
@@ -1883,103 +1892,130 @@ export default function TribeView({
       return;
     }
 
-    const txKey = `${shipItem.id}:${currency}`;
-    setBuyingAllianceShipKey(txKey);
+    const targetTribeId = currentTribe.id;
+    const prevGold = gold;
+    const prevGems = gems;
+    const prevAllianceShip = currentAllianceShip;
+    const prevLastUpdated = currentTribe.lastUpdated;
 
-    try {
-      const txResult = await executeFinancialTransaction({
-        goldDelta: currency === 'gold' ? -cost : 0,
-        gemsDelta: currency === 'gems' ? -cost : 0,
-        reason: `شراء سفينة التحالف (${shipItem.name})`,
-        onLocalApply: ({ newGold, newGems }) => {
-          setGold(newGold);
-          setGems(newGems);
+    const myProfile = realPlayers.find((p) => String(p.userId || p.id || '').trim() === activeUid);
+    const myName = resolveRealUsername(
+      username,
+      myProfile?.username || currentUser?.displayName,
+      extractEmailUsername(currentUser?.email)
+    );
+    const nowIso = new Date().toISOString();
+
+    const nextAllianceShip: AllianceShipState = {
+      ...currentAllianceShip,
+      purchasedShips: {
+        barq_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.barq_al_aamaq),
+        eisar_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.eisar_al_aamaq),
+        borkan_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.borkan_al_aamaq),
+        [shipItem.id]: true,
+      },
+      purchasedMeta: {
+        ...(currentAllianceShip.purchasedMeta || {}),
+        [shipItem.id]: {
+          buyerId: activeUid,
+          buyerName: myName,
+          currency,
+          amountPaid: cost,
+          purchasedAt: nowIso,
         },
-      });
+      },
+      lastUpdatedAt: nowIso,
+    };
 
-      if (!txResult.success) {
-        if (showToast) showToast(txResult.error || '⚠️ تعذر إتمام عملية الشراء، يرجى المحاولة لاحقاً.', 'error');
-        return;
-      }
-
-      const myProfile = realPlayers.find((p) => String(p.userId || p.id || '').trim() === activeUid);
-      const myName = resolveRealUsername(
-        username,
-        myProfile?.username || currentUser?.displayName,
-        extractEmailUsername(currentUser?.email)
+    // Instant 0ms optimistic UI update + swap modal open
+    const nextGold = currency === 'gold' ? Math.max(0, prevGold - cost) : prevGold;
+    const nextGems = currency === 'gems' ? Math.max(0, prevGems - cost) : prevGems;
+    setGold(nextGold);
+    setGems(nextGems);
+    if (setTribes) {
+      setTribes((prev) =>
+        prev.map((t) =>
+          t.id === targetTribeId
+            ? { ...t, allianceShip: nextAllianceShip, lastUpdated: nowIso }
+            : t
+        )
       );
-      const nowIso = new Date().toISOString();
+    }
+    if (showToast) {
+      showToast(
+        `🚢🎉 تم شراء سفينة ${shipItem.name} بنجاح مقابل ${currency === 'gold' ? shipItem.goldPriceLabel : shipItem.gemsPriceLabel}! اختر السفينة النشطة لاستبدالها بها.`,
+        'success'
+      );
+    }
+    if (onSwapAllianceShipWithActive) {
+      setSwapModalTarget({ mode: 'deploy', allianceShipId: shipItem.id });
+    }
 
-      const nextAllianceShip: AllianceShipState = {
-        ...currentAllianceShip,
-        purchasedShips: {
-          barq_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.barq_al_aamaq),
-          eisar_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.eisar_al_aamaq),
-          borkan_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.borkan_al_aamaq),
-          [shipItem.id]: true,
-        },
-        purchasedMeta: {
-          ...(currentAllianceShip.purchasedMeta || {}),
-          [shipItem.id]: {
-            buyerId: activeUid,
-            buyerName: myName,
-            currency,
-            amountPaid: cost,
-            purchasedAt: nowIso,
-          },
-        },
-        lastUpdatedAt: nowIso,
-      };
-
-      try {
-        await updateTribeDoc(currentTribe.id, {
-          allianceShip: nextAllianceShip,
-          lastUpdated: nowIso,
-        });
-      } catch (tribeSaveErr) {
-        await executeFinancialTransaction({
-          goldDelta: currency === 'gold' ? cost : 0,
-          gemsDelta: currency === 'gems' ? cost : 0,
-          reason: `استرداد فشل حفظ شراء سفينة التحالف (${shipItem.name})`,
-          onLocalApply: ({ newGold, newGems }) => {
-            setGold(newGold);
-            setGems(newGems);
-          },
-        });
-        throw tribeSaveErr;
-      }
-
+    const revertLocal = () => {
+      setGold(prevGold);
+      setGems(prevGems);
       if (setTribes) {
         setTribes((prev) =>
           prev.map((t) =>
-            t.id === currentTribe.id
-              ? {
-                  ...t,
-                  allianceShip: nextAllianceShip,
-                  lastUpdated: nowIso,
-                }
+            t.id === targetTribeId
+              ? { ...t, allianceShip: prevAllianceShip, ...(prevLastUpdated ? { lastUpdated: prevLastUpdated } : {}) }
               : t
           )
         );
       }
+      setSwapModalTarget((cur) =>
+        cur && cur.mode === 'deploy' && cur.allianceShipId === shipItem.id ? null : cur
+      );
+    };
 
-      if (showToast) {
-        showToast(
-          `🚢🎉 تم شراء سفينة ${shipItem.name} بنجاح مقابل ${currency === 'gold' ? shipItem.goldPriceLabel : shipItem.gemsPriceLabel}! اختر السفينة النشطة لاستبدالها بها.`,
-          'success'
-        );
+    // Persist user balance deduction and tribe ownership update in parallel in the background
+    const txKey = `${shipItem.id}:${currency}`;
+    setBuyingAllianceShipKey(txKey);
+    void (async () => {
+      try {
+        const [txSettled, tribeSettled] = await Promise.allSettled([
+          executeFinancialTransaction({
+            goldDelta: currency === 'gold' ? -cost : 0,
+            gemsDelta: currency === 'gems' ? -cost : 0,
+            reason: `شراء سفينة التحالف (${shipItem.name})`,
+          }),
+          updateTribeDoc(targetTribeId, {
+            allianceShip: nextAllianceShip,
+            lastUpdated: nowIso,
+          }),
+        ]);
+
+        const txOk = txSettled.status === 'fulfilled' && txSettled.value.success;
+        const tribeOk = tribeSettled.status === 'fulfilled';
+
+        if (txOk && tribeOk) return;
+
+        // Roll back whichever remote write succeeded
+        if (txOk && !tribeOk) {
+          await executeFinancialTransaction({
+            goldDelta: currency === 'gold' ? cost : 0,
+            gemsDelta: currency === 'gems' ? cost : 0,
+            reason: `استرداد فشل حفظ شراء سفينة التحالف (${shipItem.name})`,
+          }).catch(() => {});
+        } else if (!txOk && tribeOk) {
+          await updateTribeDoc(targetTribeId, {
+            allianceShip: prevAllianceShip,
+            lastUpdated: new Date().toISOString(),
+          }).catch(() => {});
+        }
+
+        revertLocal();
+        const errDetail = !txOk
+          ? (txSettled.status === 'fulfilled' ? txSettled.value.error : formatSupabaseError(txSettled.reason))
+          : (tribeSettled.status === 'rejected' ? formatSupabaseError(tribeSettled.reason) : 'تعذر حفظ بيانات التحالف');
+        console.error('[Supabase TribeView BuyAllianceShip Error]:', errDetail);
+        if (showToast) {
+          showToast(errDetail || '⚠️ تعذر إتمام شراء سفينة التحالف وتم استرجاع رصيدك.', 'error');
+        }
+      } finally {
+        setBuyingAllianceShipKey(null);
       }
-      if (onSwapAllianceShipWithActive) {
-        setSwapModalTarget({ mode: 'deploy', allianceShipId: shipItem.id });
-      }
-    } catch (err) {
-      console.error('[Supabase TribeView BuyAllianceShip Error]:', err);
-      if (showToast) {
-        showToast(`⚠️ حدث خطأ أثناء شراء سفينة التحالف: ${formatSupabaseError(err)}`, 'error');
-      }
-    } finally {
-      setBuyingAllianceShipKey(null);
-    }
+    })();
   };
 
   const handleAttackTribeMonster = async (attackMode: Exclude<MonsterAttackWeaponKey, 'fleet'>) => {

@@ -307,7 +307,7 @@ export const executeFinancialTransaction = async (
                 ...committedFields,
                 updatedAt: new Date().toISOString(),
               },
-              { mustExist: true }
+              { mustExist: true, existingDoc: data }
             );
 
             return {

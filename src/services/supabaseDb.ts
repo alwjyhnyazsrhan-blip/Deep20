@@ -387,13 +387,16 @@ export async function upsertUserDoc(
     skipReadIfAbsent?: boolean;
     mustExist?: boolean;
     allowCreate?: boolean;
+    existingDoc?: Record<string, any>;
   }
 ): Promise<Record<string, any>> {
   if (!uid) throw new Error('Missing uid for upsertUserDoc');
   const requireExisting = options?.allowCreate !== true;
 
   let existingDoc: Record<string, any> = {};
-  if (!options?.skipReadIfAbsent) {
+  if (options?.existingDoc && typeof options.existingDoc === 'object') {
+    existingDoc = options.existingDoc;
+  } else if (!options?.skipReadIfAbsent) {
     let existingRow: any = null;
     let readErr: any = null;
 
