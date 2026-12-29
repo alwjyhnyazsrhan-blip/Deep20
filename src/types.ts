@@ -51,6 +51,7 @@ export interface ShipState {
   isCargoShip?: boolean;
   isAllianceShip?: boolean;
   allianceShipId?: string;
+  allianceTripCount?: number;
   reserveId?: string;
   customImage?: string;
 }

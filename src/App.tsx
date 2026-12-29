@@ -42,6 +42,11 @@ import {
 } from './services/supabaseDb';
 import { ShipState, ShipTowerUpgradeState, FishStorageUpgradeState, FishFreshnessState, ChatMessage, Tribe, CrewMember, Quest, BattleReport, GlobalNotification, NotificationEventType, TribeJoinRequest, TribeInvitation } from './types';
 import {
+  ALLIANCE_FISH_TRIPS_BEFORE_STONES,
+  getAllianceStoneSpecByShipId,
+  rollAllianceStoneDrop,
+} from './utils/allianceShipAssets';
+import {
   createDefaultFishFreshnessState,
   normalizeFishFreshnessState,
   toggleFishFreezeState,
@@ -904,6 +909,7 @@ export default function App() {
     reservedShipsRef.current = [];
     crewRef.current = DEFAULT_CREW;
     fishInventoryRef.current = DEFAULT_FISH_INVENTORY;
+    allianceShipStonesRef.current = {};
     fishFreshnessStateRef.current = createDefaultFishFreshnessState();
     discoveredFishRef.current = DEFAULT_DISCOVERED_FISH;
     weaponsRef.current = DEFAULT_WEAPONS;
@@ -5073,7 +5079,7 @@ export default function App() {
   const returningShipsRef = useRef<Set<string>>(new Set());
   const [rewardModal, setRewardModal] = useState(false);
   const [questsExpanded, setQuestsExpanded] = useState(true);
-  const [rewardFish, setRewardFish] = useState<{ name: string; amount: number; value: number; unitPrice?: number; baseCapacity?: number; maxBaseCapacity?: number; luckDoubled?: boolean; guided?: boolean; shipLevel?: number; catchPct?: number; isEarlyReturn?: boolean; energyPct?: number; currentHeart?: number; maxHeart?: number; isEnergyReduced?: boolean }>({ name: 'أنشوجة', amount: 80, value: 120 });
+  const [rewardFish, setRewardFish] = useState<{ name: string; amount: number; value: number; unitPrice?: number; baseCapacity?: number; maxBaseCapacity?: number; luckDoubled?: boolean; guided?: boolean; shipLevel?: number; catchPct?: number; isEarlyReturn?: boolean; energyPct?: number; currentHeart?: number; maxHeart?: number; isEnergyReduced?: boolean; isAllianceStone?: boolean; stoneImage?: string; stoneShipName?: string; allianceTripProgress?: number }>({ name: 'أنشوجة', amount: 80, value: 120 });
   const [crewModal, setCrewModal] = useState(false);
   const [expectedFishModalShipId, setExpectedFishModalShipId] = useState<string | null>(null);
   const [shipDetailsModalShipId, setShipDetailsModalShipId] = useState<string | null>(null);
@@ -5105,6 +5111,7 @@ export default function App() {
   const [shipTowerUpgrade, setShipTowerUpgrade] = useState<ShipTowerUpgradeState | null>(null);
   const [fishStorageModal, setFishStorageModal] = useState<boolean>(false);
   const [fishInventory, setFishInventory] = useState<Record<string, number>>(DEFAULT_FISH_INVENTORY);
+  const [allianceShipStones, setAllianceShipStones] = useState<Record<string, number>>({});
   const [fishFreshnessState, setFishFreshnessState] = useState<FishFreshnessState>(() =>
     createDefaultFishFreshnessState()
   );
@@ -5130,6 +5137,7 @@ export default function App() {
   const fishStorageLevelRef = useRef<number>(fishStorageLevel);
   const fishStorageUpgradeRef = useRef<FishStorageUpgradeState | null>(fishStorageUpgrade);
   const fishInventoryRef = useRef<Record<string, number>>(fishInventory);
+  const allianceShipStonesRef = useRef<Record<string, number>>(allianceShipStones);
   const fishFreshnessStateRef = useRef<FishFreshnessState>(fishFreshnessState);
   const discoveredFishRef = useRef<Record<string, number>>(discoveredFish);
   const weaponsRef = useRef<Record<string, number>>(weapons);
@@ -5149,6 +5157,7 @@ export default function App() {
   useEffect(() => { fishStorageLevelRef.current = fishStorageLevel; }, [fishStorageLevel]);
   useEffect(() => { fishStorageUpgradeRef.current = fishStorageUpgrade; }, [fishStorageUpgrade]);
   useEffect(() => { fishInventoryRef.current = fishInventory; }, [fishInventory]);
+  useEffect(() => { allianceShipStonesRef.current = allianceShipStones; }, [allianceShipStones]);
   useEffect(() => { fishFreshnessStateRef.current = fishFreshnessState; }, [fishFreshnessState]);
   useEffect(() => { discoveredFishRef.current = discoveredFish; }, [discoveredFish]);
   useEffect(() => { weaponsRef.current = weapons; }, [weapons]);
@@ -6052,7 +6061,7 @@ export default function App() {
     
     // JSON stringify comparison for structured objects/arrays, normalizing undefined/null to defaults
     const arrayKeys = ['ships', 'reservedShips', 'crew', 'quests', 'battleReports', 'attackLogs', 'supportGifts', 'friends', 'friendRequests'];
-    const objectKeys = ['fishInventory', 'fishFreshnessState', 'discoveredFish', 'weapons', 'crewServices', 'crewInventory', 'crewExpirations', 'shieldInventory', 'settings', 'harborSign', 'shipTowerUpgrade', 'fishStorageUpgrade', 'lastTribeMonsterByTribe', 'lastGoldDonateByTribe'];
+    const objectKeys = ['fishInventory', 'allianceShipStones', 'fishFreshnessState', 'discoveredFish', 'weapons', 'crewServices', 'crewInventory', 'crewExpirations', 'shieldInventory', 'settings', 'harborSign', 'shipTowerUpgrade', 'fishStorageUpgrade', 'lastTribeMonsterByTribe', 'lastGoldDonateByTribe'];
     for (const key of arrayKeys) {
       const valA = Array.isArray(a[key]) ? a[key] : [];
       const valB = Array.isArray(b[key]) ? b[key] : [];
@@ -6097,6 +6106,7 @@ export default function App() {
       attackLogs: attackLogs.slice(0, 30),
       supportGifts: supportGifts.slice(0, 30),
       fishInventory,
+      allianceShipStones,
       fishFreshnessState,
       discoveredFish,
       weapons,
@@ -6329,6 +6339,14 @@ export default function App() {
     } else if (isInitial) {
       fishInventoryRef.current = DEFAULT_FISH_INVENTORY;
       setFishInventory(DEFAULT_FISH_INVENTORY);
+    }
+
+    if (data.allianceShipStones && typeof data.allianceShipStones === 'object') {
+      allianceShipStonesRef.current = data.allianceShipStones;
+      setAllianceShipStones(data.allianceShipStones);
+    } else if (isInitial) {
+      allianceShipStonesRef.current = {};
+      setAllianceShipStones({});
     }
 
     if (data.fishFreshnessState && typeof data.fishFreshnessState === 'object') {
@@ -7300,7 +7318,7 @@ export default function App() {
   }, [
     username, avatar, server, pirateClass, gold, gems, exp, redGems,
     fishStorageLevel, fishStorageUpgrade, shipTowerLevel, shipTowerUpgrade, ships, reservedShips, crew, quests, battleReports,
-    attackLogs, supportGifts, fishInventory, fishFreshnessState, discoveredFish, weapons, crewServices,
+    attackLogs, supportGifts, fishInventory, allianceShipStones, fishFreshnessState, discoveredFish, weapons, crewServices,
     crewInventory, crewExpirations, shieldInventory, portDestroyed, blackDeathHits, activeAd, harborSign, friends, friendRequests,
     tribeId, tribeName, tribes, bgTheme, profileTheme,
     language, showDeathBanners, showAttackNotifications, showChestNotifications,
@@ -11088,26 +11106,97 @@ export default function App() {
         autoDockReadyAtRef.current[targetShipId] = Date.now() + 1500;
         lastActiveTimeRef.current = Date.now();
 
-        setShips(prev =>
-          prev.map(s => {
-            if (s.id === targetShipId) {
-              const { fishingStartTime: _fs, fishingEndTime: _fe, fishingDurationMs: _fd, ...cleanShip } = s;
-              return {
-                ...cleanShip,
-                scaleX: 1,
-                status: 'docked',
-                moving: false,
-                lastMoveTime: 0,
-                transitionDuration: isAutoActive ? '1.75s' : '1.8s'
-              };
-            }
-            return s;
-          })
+        const liveReturningShip = shipsRef.current.find(s => s.id === targetShipId) || selectedShip;
+        const isAllianceShip = isAllianceShipRecord(liveReturningShip);
+        const allianceStoneSpec = isAllianceShip
+          ? getAllianceStoneSpecByShipId(liveReturningShip.allianceShipId)
+          : undefined;
+        const prevAllianceTrips = isAllianceShip
+          ? Math.max(0, Math.floor(Number(liveReturningShip.allianceTripCount) || 0))
+          : 0;
+        const isStoneTrip = Boolean(
+          isAllianceShip &&
+          allianceStoneSpec &&
+          prevAllianceTrips >= ALLIANCE_FISH_TRIPS_BEFORE_STONES
         );
+        const nextAllianceTripCount = isAllianceShip
+          ? (isStoneTrip ? 0 : Math.min(ALLIANCE_FISH_TRIPS_BEFORE_STONES, prevAllianceTrips + 1))
+          : prevAllianceTrips;
+
+        const nextDockedShips = shipsRef.current.map(s => {
+          if (s.id === targetShipId) {
+            const { fishingStartTime: _fs, fishingEndTime: _fe, fishingDurationMs: _fd, ...cleanShip } = s;
+            return {
+              ...cleanShip,
+              ...(isAllianceShip ? { allianceTripCount: nextAllianceTripCount } : {}),
+              scaleX: 1,
+              status: 'docked' as const,
+              moving: false,
+              lastMoveTime: 0,
+              transitionDuration: isAutoActive ? '1.75s' : '1.8s'
+            };
+          }
+          return s;
+        });
+        shipsRef.current = nextDockedShips;
+        setShips(nextDockedShips);
+
+        const expReward = catchData.expReward;
+        if (expReward > 0) {
+          setExp(prev => prev + expReward);
+        }
+
+        if (isStoneTrip && allianceStoneSpec) {
+          const droppedStones = rollAllianceStoneDrop();
+          const nextStones = {
+            ...(allianceShipStonesRef.current || {}),
+            [allianceStoneSpec.id]: Math.max(0, Math.floor(Number(allianceShipStonesRef.current?.[allianceStoneSpec.id]) || 0)) + droppedStones,
+          };
+          allianceShipStonesRef.current = nextStones;
+          setAllianceShipStones(nextStones);
+          if (lastDbData.current) {
+            lastDbData.current = {
+              ...lastDbData.current,
+              allianceShipStones: nextStones,
+              ships: nextDockedShips.map((s) => ({ ...s, moving: false })),
+            };
+          }
+          const activeUid = auth.currentUser?.uid;
+          if (activeUid) {
+            void runSerializedUserDocOp(activeUid, () =>
+              upsertUserDoc(
+                activeUid,
+                {
+                  allianceShipStones: nextStones,
+                  ships: nextDockedShips.map((s) => ({ ...s, moving: false })),
+                  updatedAt: new Date().toISOString(),
+                },
+                { mustExist: true }
+              )
+            ).catch((err) => console.error('[Supabase Alliance Stones Save Error]:', err));
+          }
+
+          if (!isAuto) {
+            setRewardFish({
+              name: allianceStoneSpec.name,
+              amount: droppedStones,
+              value: 0,
+              isAllianceStone: true,
+              stoneImage: allianceStoneSpec.image,
+              stoneShipName: allianceStoneSpec.shipName,
+            });
+            setRewardModal(true);
+          } else {
+            showToast(
+              `💎 عادت سفينة [${selectedShip.name}] بـ +${droppedStones} ${allianceStoneSpec.name} وتم حفظها في خانة احجار سفن القبيلة!`,
+              'success'
+            );
+          }
+          return;
+        }
 
         const fishInfo = catchData.fishInfo;
         const totalAmount = catchData.totalAmount;
-        const expReward = catchData.expReward;
         const isLuckActive = catchData.isLuckActive;
         const isGuidedActive = catchData.isGuidedActive;
 
@@ -11146,7 +11235,7 @@ export default function App() {
           fishFreshnessStateRef.current = nextFreshness;
           setFishFreshnessState(nextFreshness);
 
-          const pokedexId = resolvePokedexFishId(fishInfo.fullName, selectedShip.level);
+          const pokedexId = resolvePokedexFishId(fishInfo.fullName, isAllianceShip ? undefined : selectedShip.level);
           if (pokedexId) {
             const wasLocked = (Number(discoveredFishRef.current?.[pokedexId]) || 0) <= 0;
             setDiscoveredFish(prev => {
@@ -11163,10 +11252,6 @@ export default function App() {
           }
         }
 
-        if (expReward > 0) {
-          setExp(prev => prev + expReward);
-        }
-
         if (!isAuto) {
           if (acceptedAmount > 0) {
             setRewardFish({
@@ -11178,13 +11263,14 @@ export default function App() {
               maxBaseCapacity: catchData.maxBaseCapacity,
               luckDoubled: isLuckActive,
               guided: isGuidedActive,
-              shipLevel: typeof selectedShip.level === 'number' ? selectedShip.level : undefined,
+              shipLevel: isAllianceShip ? undefined : (typeof selectedShip.level === 'number' ? selectedShip.level : undefined),
               catchPct: catchData.catchPct,
               isEarlyReturn: catchData.isEarlyReturn,
               energyPct: catchData.energyPct,
               currentHeart: catchData.currentHeart,
               maxHeart: catchData.maxHeart,
               isEnergyReduced: catchData.isEnergyReduced,
+              ...(isAllianceShip ? { allianceTripProgress: nextAllianceTripCount } : {}),
             });
             setRewardModal(true);
             if (acceptedAmount < totalAmount) {
@@ -11192,6 +11278,11 @@ export default function App() {
             }
           } else if (totalAmount > 0 && remainingStorageSpace <= 0) {
             showToast(`⚠️ مخزن السمك ممتلئ بالكامل! عادت السفينة [${selectedShip.name}] دون إضافة أسماك.`, 'warning');
+          } else if (isAllianceShip) {
+            showToast(
+              `⚓ عادت السفينة [${selectedShip.name}] دون صيد. 💎 تقدم رحلات الأحجار: ${nextAllianceTripCount} / ${ALLIANCE_FISH_TRIPS_BEFORE_STONES}${nextAllianceTripCount >= ALLIANCE_FISH_TRIPS_BEFORE_STONES ? ' — الرحلة القادمة تجلب أحجاراً!' : ''}`,
+              'info'
+            );
           } else {
             showToast(`⚓ عادت السفينة [${selectedShip.name}] إلى الميناء دون صيد لعدم مرور وقت كافٍ.`, 'info');
           }
@@ -11240,11 +11331,16 @@ export default function App() {
 
     let totalGainedExp = 0;
     let totalFittingFish = 0;
+    let totalGainedStones = 0;
     const inventoryUpdates: Record<string, number> = {};
     const discoveredUpdates: Record<string, number> = {};
+    const stoneUpdates: Record<string, number> = {};
+    const allianceTripCountUpdates: Record<string, number> = {};
 
     autoShips.forEach(ship => {
-      if (remainingStorageSpace <= 0) return;
+      const isAlliance = isAllianceShipRecord(ship);
+      const stoneSpec = isAlliance ? getAllianceStoneSpecByShipId(ship.allianceShipId) : undefined;
+      if (remainingStorageSpace <= 0 && !isAlliance) return;
       const shipGhExpiry = getShipCrewExpiryTimestamp(ship, crewExpirationsRef.current, 'golden_hunter');
       const effectiveEndMs = shipGhExpiry > 0 ? Math.min(now, shipGhExpiry) : now;
       const effectiveElapsedSeconds = Math.max(0, Math.floor((effectiveEndMs - lastActive) / 1000));
@@ -11279,27 +11375,69 @@ export default function App() {
             ? targetedFish
             : shipFishTypes[0]);
 
-      const isAlliance = isAllianceShipRecord(ship);
       const fishInfo = getFishRewardForShip(randomFishName, (isCargo || isAlliance) ? undefined : ship.level);
-
       const singleCatchAmount = energyStats.effectiveMaxCatch;
 
-      const totalShipFish = singleCatchAmount * cyclesPerShip;
-      const clampedShipFish = Math.min(totalShipFish, remainingStorageSpace);
+      let fishCycles = cyclesPerShip;
+      if (isAlliance && stoneSpec) {
+        let tripCounter = Math.max(0, Math.floor(Number(ship.allianceTripCount) || 0));
+        fishCycles = 0;
+        for (let c = 0; c < cyclesPerShip; c++) {
+          if (tripCounter >= ALLIANCE_FISH_TRIPS_BEFORE_STONES) {
+            const dropped = rollAllianceStoneDrop();
+            stoneUpdates[stoneSpec.id] = (stoneUpdates[stoneSpec.id] || 0) + dropped;
+            totalGainedStones += dropped;
+            tripCounter = 0;
+          } else if (remainingStorageSpace > 0) {
+            fishCycles += 1;
+            tripCounter += 1;
+          } else {
+            break;
+          }
+        }
+        allianceTripCountUpdates[ship.id] = tripCounter;
+      }
 
-      if (clampedShipFish > 0) {
-        remainingStorageSpace -= clampedShipFish;
-        totalFittingFish += clampedShipFish;
-        inventoryUpdates[fishInfo.fullName] = (inventoryUpdates[fishInfo.fullName] || 0) + clampedShipFish;
-        const pokedexId = resolvePokedexFishId(fishInfo.fullName, isCargo ? undefined : ship.level);
-        if (pokedexId) {
-          discoveredUpdates[pokedexId] = (discoveredUpdates[pokedexId] || 0) + clampedShipFish;
+      if (fishCycles > 0 && remainingStorageSpace > 0) {
+        const totalShipFish = singleCatchAmount * fishCycles;
+        const clampedShipFish = Math.min(totalShipFish, remainingStorageSpace);
+        if (clampedShipFish > 0) {
+          remainingStorageSpace -= clampedShipFish;
+          totalFittingFish += clampedShipFish;
+          inventoryUpdates[fishInfo.fullName] = (inventoryUpdates[fishInfo.fullName] || 0) + clampedShipFish;
+          const pokedexId = resolvePokedexFishId(fishInfo.fullName, (isCargo || isAlliance) ? undefined : ship.level);
+          if (pokedexId) {
+            discoveredUpdates[pokedexId] = (discoveredUpdates[pokedexId] || 0) + clampedShipFish;
+          }
         }
       }
 
       const expPerCatch = isGuidedActive ? 14 : 7;
       totalGainedExp += expPerCatch * cyclesPerShip;
     });
+
+    if (Object.keys(allianceTripCountUpdates).length > 0) {
+      setShips(prev => {
+        const next = prev.map(s =>
+          allianceTripCountUpdates[s.id] !== undefined
+            ? { ...s, allianceTripCount: allianceTripCountUpdates[s.id] }
+            : s
+        );
+        shipsRef.current = next;
+        return next;
+      });
+    }
+
+    if (Object.keys(stoneUpdates).length > 0) {
+      setAllianceShipStones(prev => {
+        const nextStones = { ...(prev || {}) };
+        Object.entries(stoneUpdates).forEach(([stoneId, count]) => {
+          nextStones[stoneId] = Math.max(0, Math.floor(Number(nextStones[stoneId]) || 0)) + count;
+        });
+        allianceShipStonesRef.current = nextStones;
+        return nextStones;
+      });
+    }
 
     if (Object.keys(inventoryUpdates).length > 0) {
       setFishInventory(prev => {
@@ -11337,10 +11475,11 @@ export default function App() {
       setExp(prev => prev + totalGainedExp);
     }
 
-    if (totalFittingFish > 0) {
+    if (totalFittingFish > 0 || totalGainedStones > 0) {
       const awayMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
       const fullSuffix = remainingStorageSpace <= 0 ? ' (امتلأ مخزن السمك وتوقفت السفن عن الصيد!)' : '';
-      const msg = `🔱 مرحباً بعودتك أيها القبطان! واصل أسطولك الصيد التلقائي أثناء غيابك (${awayMinutes} دقيقة) وتم جمع 🐟 +${totalFittingFish.toLocaleString()} سمكة وحفظها في بيت السمك لبيعها لاحقاً! ✨${fullSuffix}`;
+      const stoneSuffix = totalGainedStones > 0 ? ` و💎 +${totalGainedStones.toLocaleString()} من أحجار سفن القبيلة` : '';
+      const msg = `🔱 مرحباً بعودتك أيها القبطان! واصل أسطولك الصيد التلقائي أثناء غيابك (${awayMinutes} دقيقة) وتم جمع 🐟 +${totalFittingFish.toLocaleString()} سمكة${stoneSuffix} وحفظها في مخزن السمك! ✨${fullSuffix}`;
       showToast(msg, 'success');
     }
   }, [ships, showToast]);
@@ -25086,78 +25225,126 @@ export default function App() {
       {/* ----------------- REWARD COLLECT MODAL ----------------- */}
       {rewardModal && (
         <div id="reward-modal" className="modal" style={{ display: 'block' }}>
-          <div style={{ fontSize: '11px', marginBottom: '3px' }}>نتيجة رحلة الصيد بنجاح</div>
-          {getFishImageUrl(rewardFish.name, rewardFish.shipLevel) ? (
-            <div
-              style={{
-                width: '210px',
-                height: '124px',
-                margin: '8px auto',
-                borderRadius: '14px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'radial-gradient(circle, rgba(56,189,248,0.24) 0%, rgba(15,23,42,0.85) 85%)',
-                border: '1px solid rgba(56,189,248,0.35)',
-                padding: '8px'
-              }}
-            >
-              <img
-                src={getFishImageUrl(rewardFish.name, rewardFish.shipLevel)}
-                alt={rewardFish.name}
-                width={188}
-                height={108}
-                decoding="async"
-                loading="eager"
-                style={{
-                  width: '188px',
-                  height: '108px',
-                  objectFit: 'contain',
-                  filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.92)) drop-shadow(0 0 8px rgba(186,230,253,0.38)) contrast(1.08) saturate(1.1)'
-                }}
-              />
-            </div>
-          ) : (
-            <div style={{ fontSize: '46px' }}>{getFishEmoji(rewardFish.name)}</div>
-          )}
-          <h3 style={{ fontSize: '14px', color: '#facc15', margin: '4px 0' }}>{rewardFish.name}</h3>
-          <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#fcd34d' }}>
-            {rewardFish.amount?.toLocaleString('en-US')}x سمكة
-          </div>
-          {typeof rewardFish.value === 'number' && rewardFish.value > 0 && (
-            <div style={{ margin: '6px 0', padding: '6px 10px', background: 'rgba(245, 158, 11, 0.15)', border: '1px solid rgba(251, 191, 36, 0.45)', borderRadius: '8px' }}>
-              <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#fde047' }}>
-                💰 الإجمالي: {rewardFish.value.toLocaleString('en-US')} 🪙 ذهب
+          {rewardFish.isAllianceStone ? (
+            <>
+              <div style={{ fontSize: '12px', marginBottom: '4px', color: '#fde047', fontWeight: 'bold' }}>
+                💎 مكافأة الرحلة الرابعة لسفينة التحالف
               </div>
-              {typeof rewardFish.unitPrice === 'number' && rewardFish.unitPrice > 0 && (
-                <div style={{ fontSize: '11px', color: '#e2e8f0', marginTop: '2px' }}>
-                  ({rewardFish.unitPrice.toLocaleString('en-US')} 🪙 × {(rewardFish.amount || 0).toLocaleString('en-US')}{rewardFish.isEarlyReturn ? ` سمكة (${rewardFish.catchPct}% من السعة` : ' سعة'}{rewardFish.luckDoubled ? ' بالحظ 2x' : ' بدون حظ'}{rewardFish.isEarlyReturn ? ')' : ''})
+              {rewardFish.stoneImage && (
+                <div style={{ margin: '10px auto', display: 'flex', justifyContent: 'center' }}>
+                  <img
+                    src={rewardFish.stoneImage}
+                    alt={rewardFish.name}
+                    width={156}
+                    height={156}
+                    decoding="async"
+                    loading="eager"
+                    referrerPolicy="no-referrer"
+                    style={{
+                      width: '156px',
+                      height: '156px',
+                      objectFit: 'contain',
+                      background: 'transparent',
+                      filter: 'drop-shadow(0 8px 16px rgba(0,0,0,0.85)) drop-shadow(0 0 14px rgba(250,204,21,0.45))',
+                    }}
+                  />
                 </div>
               )}
-            </div>
+              <h3 style={{ fontSize: '16px', color: '#facc15', margin: '6px 0' }}>{rewardFish.name}</h3>
+              <div style={{ fontSize: '22px', fontWeight: 'bold', color: '#86efac', marginBottom: '6px' }}>
+                +{rewardFish.amount?.toLocaleString('en-US')} حجر 💎
+              </div>
+              {rewardFish.stoneShipName && (
+                <div style={{ fontSize: '11.5px', color: '#bae6fd', marginBottom: '6px', fontWeight: 'bold' }}>
+                  من سفينة {rewardFish.stoneShipName}
+                </div>
+              )}
+              <div style={{ margin: '6px 0', fontWeight: 'bold', color: '#38bdf8', fontSize: '12px' }}>
+                📦 تمت إضافة الأحجار إلى خانة احجار سفن القبيلة في مخزن السمك!
+              </div>
+              <button onClick={() => setRewardModal(false)} style={{ width: '100%', padding: '8px', marginTop: '8px', border: 'none', borderRadius: '5px', background: '#16a34a', color: '#fff', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>موافق</button>
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: '11px', marginBottom: '3px' }}>نتيجة رحلة الصيد بنجاح</div>
+              {getFishImageUrl(rewardFish.name, rewardFish.shipLevel) ? (
+                <div
+                  style={{
+                    width: '210px',
+                    height: '124px',
+                    margin: '8px auto',
+                    borderRadius: '14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'radial-gradient(circle, rgba(56,189,248,0.24) 0%, rgba(15,23,42,0.85) 85%)',
+                    border: '1px solid rgba(56,189,248,0.35)',
+                    padding: '8px'
+                  }}
+                >
+                  <img
+                    src={getFishImageUrl(rewardFish.name, rewardFish.shipLevel)}
+                    alt={rewardFish.name}
+                    width={188}
+                    height={108}
+                    decoding="async"
+                    loading="eager"
+                    style={{
+                      width: '188px',
+                      height: '108px',
+                      objectFit: 'contain',
+                      filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.92)) drop-shadow(0 0 8px rgba(186,230,253,0.38)) contrast(1.08) saturate(1.1)'
+                    }}
+                  />
+                </div>
+              ) : (
+                <div style={{ fontSize: '46px' }}>{getFishEmoji(rewardFish.name)}</div>
+              )}
+              <h3 style={{ fontSize: '14px', color: '#facc15', margin: '4px 0' }}>{rewardFish.name}</h3>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#fcd34d' }}>
+                {rewardFish.amount?.toLocaleString('en-US')}x سمكة
+              </div>
+              {typeof rewardFish.value === 'number' && rewardFish.value > 0 && (
+                <div style={{ margin: '6px 0', padding: '6px 10px', background: 'rgba(245, 158, 11, 0.15)', border: '1px solid rgba(251, 191, 36, 0.45)', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#fde047' }}>
+                    💰 الإجمالي: {rewardFish.value.toLocaleString('en-US')} 🪙 ذهب
+                  </div>
+                  {typeof rewardFish.unitPrice === 'number' && rewardFish.unitPrice > 0 && (
+                    <div style={{ fontSize: '11px', color: '#e2e8f0', marginTop: '2px' }}>
+                      ({rewardFish.unitPrice.toLocaleString('en-US')} 🪙 × {(rewardFish.amount || 0).toLocaleString('en-US')}{rewardFish.isEarlyReturn ? ` سمكة (${rewardFish.catchPct}% من السعة` : ' سعة'}{rewardFish.luckDoubled ? ' بالحظ 2x' : ' بدون حظ'}{rewardFish.isEarlyReturn ? ')' : ''})
+                    </div>
+                  )}
+                </div>
+              )}
+              {typeof rewardFish.allianceTripProgress === 'number' && (
+                <div style={{ margin: '6px 0', padding: '5px 10px', background: 'rgba(168, 85, 247, 0.2)', border: '1px solid rgba(192, 132, 252, 0.65)', borderRadius: '6px', color: '#f3e8ff', fontSize: '11px', fontWeight: 'bold' }}>
+                  💎 تقدم رحلات الأحجار: {rewardFish.allianceTripProgress} / {ALLIANCE_FISH_TRIPS_BEFORE_STONES} {rewardFish.allianceTripProgress >= ALLIANCE_FISH_TRIPS_BEFORE_STONES ? '— الرحلة القادمة تجلب أحجاراً!' : ''}
+                </div>
+              )}
+              {rewardFish.isEnergyReduced && typeof rewardFish.energyPct === 'number' && (
+                <div style={{ margin: '6px 0', padding: '5px 10px', background: 'rgba(245, 158, 11, 0.2)', border: '1px solid rgba(251, 191, 36, 0.65)', borderRadius: '6px', color: '#fde68a', fontSize: '11px', fontWeight: 'bold' }}>
+                  ⚡ طاقة السفينة ({rewardFish.energyPct}% — {(rewardFish.currentHeart ?? 0).toLocaleString('en-US')} / {(rewardFish.maxHeart ?? 0).toLocaleString('en-US')}): تم حساب كمية السمك حسب الطاقة، أصلحها في الورشة للصيد الكامل!
+                </div>
+              )}
+              {rewardFish.isEarlyReturn && typeof rewardFish.catchPct === 'number' && (
+                <div style={{ margin: '6px 0', padding: '5px 10px', background: 'rgba(14, 165, 233, 0.2)', border: '1px solid rgba(56, 189, 248, 0.6)', borderRadius: '6px', color: '#bae6fd', fontSize: '11px', fontWeight: 'bold' }}>
+                  ⏱️ عودة مبكرة ({rewardFish.catchPct}% من وقت الصيد): تم حساب كمية الصيد حسب الوقت بدون خصم جواهر!
+                </div>
+              )}
+              {rewardFish.luckDoubled && (
+                <div style={{ margin: '6px 0', padding: '4px 10px', background: 'rgba(34, 197, 94, 0.2)', border: '1px solid #22c55e', borderRadius: '6px', color: '#86efac', fontSize: '11px', fontWeight: 'bold' }}>
+                  🍀 الحظ السعيد: تم مضاعفة سعة الصيد 2x بنجاح!
+                </div>
+              )}
+              {rewardFish.guided && (
+                <div style={{ margin: '6px 0', padding: '6px 12px', background: 'rgba(56, 189, 248, 0.25)', border: '1px solid #38bdf8', borderRadius: '8px', color: '#7dd3fc', fontSize: '11.5px', fontWeight: 'bold' }}>
+                  🧭 مرشد السفينة: صيد متوقع ومضمون بنجاح [{rewardFish.name}] بدقة 100%!
+                </div>
+              )}
+              <div style={{ margin: '6px 0', fontWeight: 'bold', color: '#38bdf8', fontSize: '12px' }}>📦 تمت إضافة الأسماك إلى بيت السمك لبيعها!</div>
+              <button onClick={() => setRewardModal(false)} style={{ width: '100%', padding: '8px', marginTop: '8px', border: 'none', borderRadius: '5px', background: '#16a34a', color: '#fff', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>موافق</button>
+            </>
           )}
-          {rewardFish.isEnergyReduced && typeof rewardFish.energyPct === 'number' && (
-            <div style={{ margin: '6px 0', padding: '5px 10px', background: 'rgba(245, 158, 11, 0.2)', border: '1px solid rgba(251, 191, 36, 0.65)', borderRadius: '6px', color: '#fde68a', fontSize: '11px', fontWeight: 'bold' }}>
-              ⚡ طاقة السفينة ({rewardFish.energyPct}% — {(rewardFish.currentHeart ?? 0).toLocaleString('en-US')} / {(rewardFish.maxHeart ?? 0).toLocaleString('en-US')}): تم حساب كمية السمك حسب الطاقة، أصلحها في الورشة للصيد الكامل!
-            </div>
-          )}
-          {rewardFish.isEarlyReturn && typeof rewardFish.catchPct === 'number' && (
-            <div style={{ margin: '6px 0', padding: '5px 10px', background: 'rgba(14, 165, 233, 0.2)', border: '1px solid rgba(56, 189, 248, 0.6)', borderRadius: '6px', color: '#bae6fd', fontSize: '11px', fontWeight: 'bold' }}>
-              ⏱️ عودة مبكرة ({rewardFish.catchPct}% من وقت الصيد): تم حساب كمية الصيد حسب الوقت بدون خصم جواهر!
-            </div>
-          )}
-          {rewardFish.luckDoubled && (
-            <div style={{ margin: '6px 0', padding: '4px 10px', background: 'rgba(34, 197, 94, 0.2)', border: '1px solid #22c55e', borderRadius: '6px', color: '#86efac', fontSize: '11px', fontWeight: 'bold' }}>
-              🍀 الحظ السعيد: تم مضاعفة سعة الصيد 2x بنجاح!
-            </div>
-          )}
-          {rewardFish.guided && (
-            <div style={{ margin: '6px 0', padding: '6px 12px', background: 'rgba(56, 189, 248, 0.25)', border: '1px solid #38bdf8', borderRadius: '8px', color: '#7dd3fc', fontSize: '11.5px', fontWeight: 'bold' }}>
-              🧭 مرشد السفينة: صيد متوقع ومضمون بنجاح [{rewardFish.name}] بدقة 100%!
-            </div>
-          )}
-          <div style={{ margin: '6px 0', fontWeight: 'bold', color: '#38bdf8', fontSize: '12px' }}>📦 تمت إضافة الأسماك إلى بيت السمك لبيعها!</div>
-          <button onClick={() => setRewardModal(false)} style={{ width: '100%', padding: '8px', marginTop: '8px', border: 'none', borderRadius: '5px', background: '#16a34a', color: '#fff', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>موافق</button>
         </div>
       )}
 
@@ -25428,6 +25615,7 @@ export default function App() {
           gems={gems}
           redGems={redGems}
           fishInventory={fishInventory}
+          allianceShipStones={allianceShipStones}
           onClose={() => setFishStorageModal(false)}
           onActivateFreezeCard={handleActivateFreezeCard}
           onToggleFreezeFish={() => {

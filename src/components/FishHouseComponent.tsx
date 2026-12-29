@@ -26,6 +26,12 @@ import {
   activateFishFreezeCard,
 } from '../utils/fishFreshness';
 import FishSaleResultModal, { FishSaleReceiptData } from './FishSaleResultModal';
+import {
+  ALLIANCE_FISH_TRIPS_BEFORE_STONES,
+  ALLIANCE_STONE_MAX_DROP,
+  ALLIANCE_STONE_MIN_DROP,
+  ALLIANCE_STONE_SPECS,
+} from '../utils/allianceShipAssets';
 
 interface FishHouseComponentProps {
   userLevel: number;
@@ -36,6 +42,7 @@ interface FishHouseComponentProps {
   gems?: number;
   redGems?: number;
   fishInventory: Record<string, number>;
+  allianceShipStones?: Record<string, number>;
   onUpgrade: () => void;
   onSkipUpgrade?: () => void;
   onToggleFreezeFish?: () => void;
@@ -218,6 +225,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
   freezeCardCount = 0,
   gold = 0,
   fishInventory = {},
+  allianceShipStones = {},
   onUpgrade,
   onSkipUpgrade,
   onToggleFreezeFish,
@@ -228,6 +236,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 }) => {
   const building = getFishHouseData(userLevel);
   const [timerNow, setTimerNow] = useState<number>(() => Date.now());
+  const [activeStorageTab, setActiveStorageTab] = useState<'fish' | 'alliance_stones'>('fish');
   const [selectedFish, setSelectedFish] = useState<string | null>(null);
   const [sellAmount, setSellAmount] = useState<number>(0);
   const [localFreshnessState, setLocalFreshnessState] = useState<FishFreshnessState>(() =>
@@ -238,6 +247,13 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
   const [showMarketBoard, setShowMarketBoard] = useState<boolean>(false);
   const [marketSearch, setMarketSearch] = useState<string>('');
   const [showReceipt, setShowReceipt] = useState<boolean>(false);
+
+  const totalAllianceStones = useMemo(() => {
+    return ALLIANCE_STONE_SPECS.reduce(
+      (sum, spec) => sum + Math.max(0, Math.floor(Number(allianceShipStones?.[spec.id]) || 0)),
+      0
+    );
+  }, [allianceShipStones]);
 
   // Live 1-second tick for both twice-daily market reset (08:00 & 22:00) and Fish House upgrade timer
   useEffect(() => {
@@ -533,6 +549,117 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
             </div>
           </div>
 
+          {/* 1.4 STORAGE SECTION TABS (مخزن الأسماك / احجار سفن القبيلة) */}
+          <div className="w-full mb-3 grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveStorageTab('fish')}
+              className={`py-2.5 px-3 rounded-xl font-black text-sm sm:text-base border-2 transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                activeStorageTab === 'fish'
+                  ? 'bg-gradient-to-b from-sky-500 to-sky-700 border-sky-200 text-white shadow-[0_0_16px_rgba(56,189,248,0.45)]'
+                  : 'bg-slate-900/80 border-slate-600/70 text-sky-200/80 hover:border-sky-400/70'
+              }`}
+            >
+              <span>🐟</span>
+              <span>مخزن الأسماك</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveStorageTab('alliance_stones')}
+              className={`py-2.5 px-3 rounded-xl font-black text-sm sm:text-base border-2 transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                activeStorageTab === 'alliance_stones'
+                  ? 'bg-gradient-to-b from-amber-500 to-amber-700 border-amber-200 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                  : 'bg-slate-900/80 border-amber-500/45 text-amber-200 hover:border-amber-300'
+              }`}
+            >
+              <span>💎</span>
+              <span>احجار سفن القبيلة</span>
+              {totalAllianceStones > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-slate-950/85 text-amber-300 text-xs font-black tabular-nums">
+                  {totalAllianceStones.toLocaleString('en-US')}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {activeStorageTab === 'alliance_stones' ? (
+            <div className="w-full flex-1 flex flex-col gap-3.5 mb-4">
+              <div
+                className="w-full px-4 py-3 rounded-2xl border-2 border-amber-400/65 text-center shadow-lg"
+                style={{
+                  background: 'linear-gradient(90deg, rgba(15, 23, 42, 0.94) 0%, rgba(30, 27, 75, 0.92) 50%, rgba(15, 23, 42, 0.94) 100%)',
+                }}
+              >
+                <div className="text-base sm:text-lg font-black text-amber-300">
+                  💎 احجار سفن القبيلة
+                </div>
+                <div className="text-xs sm:text-sm font-bold text-sky-100/90 mt-1">
+                  تصيد سفن التحالف السمك {ALLIANCE_FISH_TRIPS_BEFORE_STONES} مرات، وفي الرحلة الرابعة تجلب من {ALLIANCE_STONE_MIN_DROP} إلى {ALLIANCE_STONE_MAX_DROP} حجراً حسب نوع السفينة.
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                {ALLIANCE_STONE_SPECS.map((stone) => {
+                  const qty = Math.max(0, Math.floor(Number(allianceShipStones?.[stone.id]) || 0));
+                  return (
+                    <div
+                      key={stone.id}
+                      className="rounded-2xl p-4 flex flex-col items-center justify-between gap-3 shadow-xl"
+                      style={{
+                        background: `radial-gradient(circle at 50% 25%, ${stone.glowColor} 0%, rgba(8, 17, 38, 0.96) 76%)`,
+                        border: `2px solid ${stone.borderColor}`,
+                        boxShadow: `0 10px 24px rgba(0,0,0,0.75), 0 0 18px ${stone.glowColor}`,
+                      }}
+                    >
+                      <div className="w-full flex items-center justify-center">
+                        <img
+                          src={stone.image}
+                          alt={stone.name}
+                          loading="eager"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-36 h-36 object-contain bg-transparent"
+                          style={{
+                            filter: `drop-shadow(0 8px 14px rgba(0,0,0,0.75)) drop-shadow(0 0 12px ${stone.glowColor})`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="text-center">
+                        <div className="text-xl font-black text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
+                          {stone.name}
+                        </div>
+                        <div
+                          className="inline-block mt-1 px-2.5 py-0.5 rounded-md text-xs font-extrabold"
+                          style={{
+                            background: stone.badgeBg,
+                            color: stone.textColor,
+                            border: `1px solid ${stone.borderColor}`,
+                          }}
+                        >
+                          سفينة {stone.shipName}
+                        </div>
+                      </div>
+
+                      <div
+                        className="w-full py-2 px-3 rounded-xl flex items-center justify-between border"
+                        style={{
+                          background: 'rgba(2, 6, 23, 0.84)',
+                          borderColor: `${stone.borderColor}88`,
+                        }}
+                      >
+                        <span className="text-xs sm:text-sm font-bold text-slate-200">الرصيد</span>
+                        <span className="text-lg sm:text-xl font-black text-amber-300 tabular-nums">
+                          {qty.toLocaleString('en-US')} 💎
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+          <>
           {/* 1.5 EXACT SURGE HOURS MARKET SCHEDULE BANNER (8-9 AM & 10-11 PM) */}
           <div
             className={`w-full mb-3 px-4 sm:px-5 py-3 rounded-2xl border-2 flex flex-wrap items-center justify-between gap-3 shadow-lg ${
@@ -794,6 +921,8 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
               </div>
             )}
           </div>
+          </>
+          )}
 
           {/* 3. BOTTOM CAPACITY & ACTIONS CONTROL BAR */}
           <div className="w-full mt-auto pt-2 pb-3 flex flex-col gap-3">
