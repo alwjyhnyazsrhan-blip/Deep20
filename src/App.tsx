@@ -11133,12 +11133,14 @@ export default function App() {
         const prevAllianceTrips = isAllianceShip
           ? Math.max(0, Math.floor(Number(liveReturningShip.allianceTripCount) || 0))
           : 0;
+        const isCompletedTrip = !catchData.isEarlyReturn;
         const isStoneTrip = Boolean(
           isAllianceShip &&
           allianceStoneSpec &&
+          isCompletedTrip &&
           prevAllianceTrips >= ALLIANCE_FISH_TRIPS_BEFORE_STONES
         );
-        const nextAllianceTripCount = isAllianceShip
+        const nextAllianceTripCount = isAllianceShip && isCompletedTrip
           ? (isStoneTrip ? 0 : Math.min(ALLIANCE_FISH_TRIPS_BEFORE_STONES, prevAllianceTrips + 1))
           : prevAllianceTrips;
 
@@ -11289,7 +11291,7 @@ export default function App() {
               currentHeart: catchData.currentHeart,
               maxHeart: catchData.maxHeart,
               isEnergyReduced: catchData.isEnergyReduced,
-              ...(isAllianceShip ? { allianceTripProgress: nextAllianceTripCount } : {}),
+              ...(isAllianceShip && isCompletedTrip ? { allianceTripProgress: nextAllianceTripCount } : {}),
             });
             setRewardModal(true);
             if (acceptedAmount < totalAmount) {
@@ -11299,7 +11301,7 @@ export default function App() {
             showToast(`⚠️ مخزن السمك ممتلئ بالكامل! عادت السفينة [${selectedShip.name}] دون إضافة أسماك.`, 'warning');
           } else if (isAllianceShip) {
             showToast(
-              `⚓ عادت السفينة [${selectedShip.name}] دون صيد. 💎 تقدم رحلات الأحجار: ${nextAllianceTripCount} / ${ALLIANCE_FISH_TRIPS_BEFORE_STONES}${nextAllianceTripCount >= ALLIANCE_FISH_TRIPS_BEFORE_STONES ? ' — الرحلة القادمة تجلب أحجاراً!' : ''}`,
+              `⚓ عادت السفينة [${selectedShip.name}] مبكراً دون صيد — لم تُحتسب ضمن دورة الأحجار (${prevAllianceTrips} / ${ALLIANCE_FISH_TRIPS_BEFORE_STONES}).`,
               'info'
             );
           } else {
