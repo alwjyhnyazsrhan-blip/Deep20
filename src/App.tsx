@@ -13144,6 +13144,8 @@ export default function App() {
             isCargoShip: false,
             isAllianceShip: false,
             allianceShipId: undefined,
+            allianceUpgradeTier: 0,
+            allianceTripCount: 0,
             customImage: undefined,
           };
         }
@@ -13447,6 +13449,60 @@ export default function App() {
     const nextServices = computeCrewServicesFromShips(nextShips, crewServicesRef.current);
     persistFleetSwap(nextShips, nextReserved, nextServices);
     showToast(`⚓ تم إنزال [${allianceSpec.name}] في الميناء وحفظ [${targetShip.name}] في الاحتياط! (الاستبدال القادم بعد 24 ساعة)`, 'success');
+  };
+
+  const resetAllianceShipUpgrade = (allianceShipId: string, nextTier = 0) => {
+    const cleanId = String(allianceShipId || '').trim();
+    if (!cleanId) return;
+    const safeTier = normalizeAllianceUpgradeTier(nextTier);
+    const tierSpec = getAllianceShipUpgradeSpec(safeTier);
+    const nextUpgrades = {
+      ...(allianceShipUpgradesRef.current || {}),
+      [cleanId]: safeTier,
+    };
+    const nextReserved = reservedShipsRef.current.map((s) =>
+      s && isAllianceShipRecord(s) && s.allianceShipId === cleanId
+        ? syncShipMetadata({
+            ...s,
+            allianceUpgradeTier: safeTier,
+            ...(safeTier === 0 ? { allianceTripCount: 0 } : {}),
+            cargo: tierSpec.baseCargo,
+            heart: safeTier === 0 ? tierSpec.baseCargo : Math.min(tierSpec.baseCargo, Number(s.heart) || tierSpec.baseCargo),
+            maxHeart: tierSpec.baseCargo,
+          })
+        : s
+    );
+
+    allianceShipUpgradesRef.current = nextUpgrades;
+    reservedShipsRef.current = nextReserved;
+    setAllianceShipUpgrades(nextUpgrades);
+    setReservedShips(nextReserved);
+
+    const cleanReserved = nextReserved.map((s) => ({ ...s, moving: false }));
+    if (lastDbData.current) {
+      lastDbData.current = {
+        ...lastDbData.current,
+        allianceShipUpgrades: nextUpgrades,
+        reservedShips: cleanReserved,
+      };
+    }
+
+    const uid = String(auth.currentUser?.uid || currentUser?.uid || '').trim();
+    if (uid) {
+      void runSerializedUserDocOp(uid, () =>
+        upsertUserDoc(
+          uid,
+          {
+            allianceShipUpgrades: nextUpgrades,
+            reservedShips: cleanReserved,
+            updatedAt: new Date().toISOString(),
+          },
+          { mustExist: true }
+        )
+      ).catch((err) => {
+        console.error('[Supabase Alliance Upgrade Reset Error]:', err);
+      });
+    }
   };
 
   const handleUpgradeAllianceShip = async (
@@ -18398,6 +18454,7 @@ export default function App() {
             setCrewServices={setCrewServices}
             reservedShips={reservedShips}
             onSwapActiveWithReservedShip={handleSwapActiveWithReservedShip}
+            onResetAllianceShipUpgrade={(id) => resetAllianceShipUpgrade(id, 0)}
             onClose={() => setActiveTab('harbor')}
           />
         </div>

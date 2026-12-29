@@ -1443,6 +1443,10 @@ export function createApiApp(): express.Express {
           autoFishingPaused: false,
           upgradeFailStreak: 0,
           isCargoShip: false,
+          isAllianceShip: false,
+          allianceShipId: undefined,
+          allianceUpgradeTier: 0,
+          allianceTripCount: 0,
           customImage: undefined,
         };
       });

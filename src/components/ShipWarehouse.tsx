@@ -38,6 +38,7 @@ interface ShipWarehouseProps {
   setCrewServices?: React.Dispatch<React.SetStateAction<Record<string, any>>>;
   reservedShips?: ShipState[];
   onSwapActiveWithReservedShip?: (activeShipId: string, reservedKey: string) => void;
+  onResetAllianceShipUpgrade?: (allianceShipId: string) => void;
   onClose?: () => void;
 }
 
@@ -68,6 +69,7 @@ export default function ShipWarehouse({
   setCrewServices,
   reservedShips = [],
   onSwapActiveWithReservedShip,
+  onResetAllianceShipUpgrade,
   onClose,
 }: ShipWarehouseProps) {
   const activeShips = ships.filter((s) => s.exists);
@@ -221,6 +223,11 @@ export default function ShipWarehouse({
     const liveShips = shipsRef.current;
     const liveGold = goldRef.current;
     const liveCrewServices = crewServicesRef.current;
+    const dismantledShip = liveShips.find((s) => s.id === shipId);
+    const dismantledAllianceId =
+      dismantledShip && dismantledShip.isAllianceShip && dismantledShip.allianceShipId
+        ? String(dismantledShip.allianceShipId)
+        : '';
 
     const newShips = liveShips.map((s) => {
       if (s.id === shipId) {
@@ -244,6 +251,12 @@ export default function ShipWarehouse({
           assignedCrew: [],
           crewPower: 0,
           autoFishingPaused: false,
+          isCargoShip: false,
+          isAllianceShip: false,
+          allianceShipId: undefined,
+          allianceUpgradeTier: 0,
+          allianceTripCount: 0,
+          customImage: undefined,
         };
       }
       return s;
@@ -284,6 +297,9 @@ export default function ShipWarehouse({
         setShips(newShips);
         if (updatedCrewServices && setCrewServices) {
           setCrewServices(updatedCrewServices);
+        }
+        if (dismantledAllianceId) {
+          onResetAllianceShipUpgrade?.(dismantledAllianceId);
         }
         emitToast(`💵 تم تفكيك السفينة إلى المستوى 1 وإضافة 🪙 ${refund.toLocaleString('en-US')} ذهب!`, 'success');
       },
