@@ -5313,6 +5313,7 @@ export default function TribeView({
                             />
                           </div>
                           <div style={{ color: '#f8fafc' }}>🐟 {tSpec.baseCargo.toLocaleString('en-US')} • حظ: {tSpec.luckCargo.toLocaleString('en-US')}</div>
+                          <div style={{ color: '#e0f2fe' }}>⏱️ {tSpec.fishingMinutesNormal}د • ⚓ {tSpec.fishingMinutesSailor}د</div>
                           {tSpec.tier > 0 ? (
                             <>
                               <div style={{ color: '#fde047' }}>🏛️ قبيلة مستوى {tSpec.requiredTribeLevel}</div>
@@ -5480,7 +5481,7 @@ export default function TribeView({
                                 fontVariantNumeric: 'tabular-nums',
                               }}
                             >
-                              {shipItem.fishingMinutesNormal} دقيقة
+                              {tierSpec.fishingMinutesNormal} دقيقة
                             </div>
                           </div>
                           <div
@@ -5503,7 +5504,7 @@ export default function TribeView({
                                 fontVariantNumeric: 'tabular-nums',
                               }}
                             >
-                              {shipItem.fishingMinutesSailor} دقيقة
+                              {tierSpec.fishingMinutesSailor} دقيقة
                             </div>
                           </div>
                         </div>

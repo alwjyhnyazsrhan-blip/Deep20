@@ -101,6 +101,9 @@ export interface AllianceShipUpgradeSpec {
   colorName: string;
   baseCargo: number;
   luckCargo: number;
+  fishingMinutesNormal: number;
+  fishingMinutesSailor: number;
+  durationStr: string;
   requiredTribeLevel: number;
   requiredDonations: number;
   requiredGems: number;
@@ -120,6 +123,9 @@ export const ALLIANCE_SHIP_UPGRADE_SPECS: AllianceShipUpgradeSpec[] = [
     colorName: 'أساسي',
     baseCargo: 50_000,
     luckCargo: 100_000,
+    fishingMinutesNormal: 46,
+    fishingMinutesSailor: 23,
+    durationStr: '46د',
     requiredTribeLevel: 0,
     requiredDonations: 0,
     requiredGems: 0,
@@ -137,6 +143,9 @@ export const ALLIANCE_SHIP_UPGRADE_SPECS: AllianceShipUpgradeSpec[] = [
     colorName: 'أصفر',
     baseCargo: 80_000,
     luckCargo: 160_000,
+    fishingMinutesNormal: 46,
+    fishingMinutesSailor: 23,
+    durationStr: '46د',
     requiredTribeLevel: 1,
     requiredDonations: 10_000,
     requiredGems: 500,
@@ -154,6 +163,9 @@ export const ALLIANCE_SHIP_UPGRADE_SPECS: AllianceShipUpgradeSpec[] = [
     colorName: 'أخضر',
     baseCargo: 120_000,
     luckCargo: 240_000,
+    fishingMinutesNormal: 58,
+    fishingMinutesSailor: 29,
+    durationStr: '58د',
     requiredTribeLevel: 2,
     requiredDonations: 30_000,
     requiredGems: 1_000,
@@ -171,6 +183,9 @@ export const ALLIANCE_SHIP_UPGRADE_SPECS: AllianceShipUpgradeSpec[] = [
     colorName: 'بنفسجي',
     baseCargo: 150_000,
     luckCargo: 300_000,
+    fishingMinutesNormal: 65,
+    fishingMinutesSailor: 32.5,
+    durationStr: '65د',
     requiredTribeLevel: 3,
     requiredDonations: 45_000,
     requiredGems: 1_500,
@@ -188,6 +203,9 @@ export const ALLIANCE_SHIP_UPGRADE_SPECS: AllianceShipUpgradeSpec[] = [
     colorName: 'أزرق',
     baseCargo: 180_000,
     luckCargo: 360_000,
+    fishingMinutesNormal: 70,
+    fishingMinutesSailor: 35,
+    durationStr: '70د',
     requiredTribeLevel: 4,
     requiredDonations: 60_000,
     requiredGems: 2_000,
@@ -205,6 +223,9 @@ export const ALLIANCE_SHIP_UPGRADE_SPECS: AllianceShipUpgradeSpec[] = [
     colorName: 'أحمر',
     baseCargo: 200_000,
     luckCargo: 400_000,
+    fishingMinutesNormal: 75,
+    fishingMinutesSailor: 37.5,
+    durationStr: '75د',
     requiredTribeLevel: 5,
     requiredDonations: 100_000,
     requiredGems: 2_500,

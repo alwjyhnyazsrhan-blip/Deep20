@@ -1,6 +1,6 @@
 import { SHOP_SHIPS, getShipDataByLevel, SHIP_FISHING_MINUTES_BY_LEVEL } from '../data';
 import { ShipState } from '../types';
-import { ALLIANCE_SHIP_FISHING_MINUTES } from './tribeProgression';
+import { getAllianceShipUpgradeSpec } from './allianceShipAssets';
 
 export function parseDurationStrToMs(durationStr?: string, level = 1): number {
   const raw = (
@@ -46,16 +46,17 @@ export function parseDurationStrToMs(durationStr?: string, level = 1): number {
 }
 
 export function getShipFishingDurationMs(
-  ship: Pick<ShipState, 'durationStr' | 'level' | 'assignedCrew' | 'hasEngineUpgrade' | 'speedLevel' | 'isCargoShip' | 'isAllianceShip'>
+  ship: Pick<ShipState, 'durationStr' | 'level' | 'assignedCrew' | 'hasEngineUpgrade' | 'speedLevel' | 'isCargoShip' | 'isAllianceShip' | 'allianceUpgradeTier'>
 ): number {
   const level = typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1;
   const crew = ship.assignedCrew || [];
   const hasSailor = crew.includes('sailor') || crew.includes('sailors');
 
   if (ship.isAllianceShip) {
+    const tierSpec = getAllianceShipUpgradeSpec(ship.allianceUpgradeTier);
     const minutes = hasSailor
-      ? ALLIANCE_SHIP_FISHING_MINUTES.sailor
-      : ALLIANCE_SHIP_FISHING_MINUTES.normal;
+      ? tierSpec.fishingMinutesSailor
+      : tierSpec.fishingMinutesNormal;
     return Math.max(5000, Math.round(minutes * 60 * 1000));
   }
 
