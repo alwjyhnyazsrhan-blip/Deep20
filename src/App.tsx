@@ -12817,6 +12817,16 @@ export default function App() {
       return;
     }
 
+    const soldAllianceId =
+      targetShip && isAllianceShipRecord(targetShip)
+        ? String(targetShip.allianceShipId || '').trim()
+        : '';
+    const soldAllianceSpec = soldAllianceId ? getAllianceShipRosterItem(soldAllianceId) : undefined;
+    const sellRefund = soldAllianceId
+      ? Math.floor((soldAllianceSpec?.goldPrice || 200_000_000) * 0.5)
+      : 250;
+    const soldShipLabel = soldAllianceSpec?.name || targetShip?.name || 'السفينة';
+
     const liveServices = crewServicesRef.current;
     const liveGold = goldRef.current;
 
@@ -12848,7 +12858,17 @@ export default function App() {
           moving: false,
           assignedCrew: [],
           crewPower: 0,
-          autoFishingPaused: false
+          autoFishingPaused: false,
+          ...(soldAllianceId
+            ? {
+                isAllianceShip: false,
+                allianceShipId: undefined,
+                allianceUpgradeTier: 0,
+                allianceTripCount: 0,
+                isCargoShip: false,
+                customImage: undefined,
+              }
+            : {}),
         };
       }
       return s;
@@ -12867,13 +12887,16 @@ export default function App() {
       police: remainingAssigned.includes('cop') || remainingAssigned.includes('police'),
       thief: remainingAssigned.includes('thief'),
     };
-    const nextGold = liveGold + 250;
+    const nextGold = liveGold + sellRefund;
 
     dispatchOptimisticFinancialTransaction({
-      goldDelta: 250,
+      goldDelta: sellRefund,
       ships: updatedShips,
       crewServices: updatedCrewServices,
-      reason: 'بيع سفينة وإلغاؤها وإخلاء طواقمها (+250 ذهب)',
+      ...(soldAllianceId ? { resetAllianceShipUpgradeId: soldAllianceId } : {}),
+      reason: soldAllianceId
+        ? `بيع وتفكيك سفينة التحالف (${soldShipLabel}) وتصفير ترقيتها وإلغاء ملكيتها`
+        : 'بيع سفينة وإلغاؤها وإخلاء طواقمها (+250 ذهب)',
       onOptimisticApply: () => {
         goldRef.current = nextGold;
         shipsRef.current = updatedShips;
@@ -12883,6 +12906,10 @@ export default function App() {
         setCrewServices(updatedCrewServices);
         setConfirmModal(false);
 
+        if (soldAllianceId) {
+          handleAllianceShipSold(soldAllianceId, { skipUserDocWrite: true });
+        }
+
         if (targetShip) {
           const sx = parseFloat(targetShip.left) || 45;
           const sy = parseFloat(targetShip.top) || 48;
@@ -12890,7 +12917,12 @@ export default function App() {
             detail: { x: sx, y: sy, type: 'destroy', count: 35 }
           }));
         }
-        showToast('💵 تم بيع وتفكيك السفينة وإخلاء كافة طواقمها بنجاح وإضافة 250 🪙 ذهب!', 'success');
+        showToast(
+          soldAllianceId
+            ? `💵 تم بيع سفينة التحالف [${soldShipLabel}] وتصفير ترقيتها وإلغاء ملكيتها وإضافة 🪙 ${sellRefund.toLocaleString('en-US')} ذهب!`
+            : '💵 تم بيع وتفكيك السفينة وإخلاء كافة طواقمها بنجاح وإضافة 250 🪙 ذهب!',
+          'success'
+        );
       }
     });
   };
@@ -25705,18 +25737,34 @@ export default function App() {
       )}
 
       {/* ----------------- CONFIRM SELL MODAL ----------------- */}
-      {confirmModal && (
-        <div id="confirm-modal" className="modal" style={{ display: 'block' }}>
-          <div style={{ fontSize: '24px' }}>⚓</div>
-          <h3>بيع السفينة</h3>
-          <p style={{ fontSize: '11.5px', color: '#ffffff', fontWeight: 'bold' }}>هل أنت متأكد من بيع هذه السفينة لصالح ميناء ملوك الأعماق؟</p>
-          <div style={{ margin: '10px 0', fontWeight: 'bold', color: '#fcd34d' }}>+ 250 ذهب</div>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button onClick={() => setConfirmModal(false)} style={{ flex: 1, padding: '8px', border: 'none', borderRadius: '5px', background: '#444', color: '#fff', cursor: 'pointer', fontSize: '11px' }}>إلغاء</button>
-            <button onClick={confirmSell} style={{ flex: 1, padding: '8px', border: 'none', borderRadius: '5px', background: '#ca8a04', color: '#000', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>تأكيد</button>
+      {confirmModal && (() => {
+        const modalShip = ships.find(s => s.id === currentShipId);
+        const modalIsAlliance = Boolean(modalShip && isAllianceShipRecord(modalShip));
+        const modalAllianceSpec = modalIsAlliance && modalShip?.allianceShipId
+          ? getAllianceShipRosterItem(String(modalShip.allianceShipId))
+          : undefined;
+        const modalRefund = modalIsAlliance
+          ? Math.floor((modalAllianceSpec?.goldPrice || 200_000_000) * 0.5)
+          : 250;
+        return (
+          <div id="confirm-modal" className="modal" style={{ display: 'block' }}>
+            <div style={{ fontSize: '24px' }}>⚓</div>
+            <h3>{modalIsAlliance ? 'بيع سفينة التحالف' : 'بيع السفينة'}</h3>
+            <p style={{ fontSize: '11.5px', color: '#ffffff', fontWeight: 'bold' }}>
+              {modalIsAlliance
+                ? `هل أنت متأكد من بيع [${modalAllianceSpec?.name || modalShip?.name}]؟ سيتم تصفير ترقيتها وإلغاء ملكيتها وستظهر أزرار الشراء من جديد.`
+                : 'هل أنت متأكد من بيع هذه السفينة لصالح ميناء ملوك الأعماق؟'}
+            </p>
+            <div style={{ margin: '10px 0', fontWeight: 'bold', color: '#fcd34d' }}>
+              + {modalRefund.toLocaleString('en-US')} ذهب
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button onClick={() => setConfirmModal(false)} style={{ flex: 1, padding: '8px', border: 'none', borderRadius: '5px', background: '#444', color: '#fff', cursor: 'pointer', fontSize: '11px' }}>إلغاء</button>
+              <button onClick={confirmSell} style={{ flex: 1, padding: '8px', border: 'none', borderRadius: '5px', background: '#ca8a04', color: '#000', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>تأكيد</button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ----------------- REWARD COLLECT MODAL ----------------- */}
       {rewardModal && (
