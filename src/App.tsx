@@ -5335,6 +5335,15 @@ export default function App() {
       if (Array.isArray(normalizedPatch.ships)) {
         normalizedPatch.ships = normalizedPatch.ships.map((s: any) => ({ ...s, moving: false }));
       }
+      if (Array.isArray(normalizedPatch.reservedShips)) {
+        normalizedPatch.reservedShips = normalizedPatch.reservedShips.map((s: any) => ({ ...s, moving: false }));
+        reservedShipsRef.current = normalizedPatch.reservedShips;
+        setReservedShips(normalizedPatch.reservedShips);
+      }
+      if (normalizedPatch.allianceShipUpgrades && typeof normalizedPatch.allianceShipUpgrades === 'object') {
+        allianceShipUpgradesRef.current = normalizedPatch.allianceShipUpgrades;
+        setAllianceShipUpgrades(normalizedPatch.allianceShipUpgrades);
+      }
       lastDbData.current = {
         ...lastDbData.current,
         ...normalizedPatch,
@@ -13508,7 +13517,7 @@ export default function App() {
 
   const handleAllianceShipSold = (
     allianceShipId: string,
-    options?: { removeReservedKey?: string }
+    options?: { removeReservedKey?: string; skipUserDocWrite?: boolean }
   ) => {
     const cleanId = String(allianceShipId || '').trim() as AllianceShipId;
     if (!cleanId) return;
@@ -13553,7 +13562,7 @@ export default function App() {
 
     const uid = String(auth.currentUser?.uid || currentUser?.uid || '').trim();
     const nowIso = new Date().toISOString();
-    if (uid) {
+    if (uid && !options?.skipUserDocWrite) {
       void runSerializedUserDocOp(uid, () =>
         upsertUserDoc(
           uid,
@@ -13692,6 +13701,7 @@ export default function App() {
       const txRes = await executeFinancialTransaction({
         gemsDelta: -nextTierSpec.requiredGems,
         ships: cleanShips,
+        allianceShipUpgrades: nextUpgrades,
         reason: `ترقية سفينة التحالف (${allianceSpec.name}) إلى ${nextTierSpec.label} (${nextTierSpec.colorName})`,
       });
       if (!txRes.success) {
@@ -20133,6 +20143,7 @@ export default function App() {
           reservedShips={reservedShips}
           allianceShipUpgrades={allianceShipUpgrades}
           onUpgradeAllianceShip={handleUpgradeAllianceShip}
+          onResetAllianceShipUpgrade={resetAllianceShipUpgrade}
           onSwapAllianceShipWithActive={handleSwapAllianceShipWithActive}
           onSwapActiveWithReservedShip={handleSwapActiveWithReservedShip}
           weapons={weapons}

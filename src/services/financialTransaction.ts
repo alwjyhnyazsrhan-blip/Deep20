@@ -137,6 +137,12 @@ export interface FinancialTransactionParams {
   shieldInventory?: Record<string, number>;
   /** Updated fish inventory */
   fishInventory?: Record<string, number>;
+  /** Updated alliance ship upgrade tiers map */
+  allianceShipUpgrades?: Record<string, number>;
+  /** Atomically reset a single alliance ship's upgrade tier (and any matching reserved copy) to 0 */
+  resetAllianceShipUpgradeId?: string;
+  /** Atomically remove a specific reserved ship by reserveId/id */
+  removeReservedKey?: string;
   /** Updated fish freshness & freeze state */
   fishFreshnessState?: FishFreshnessState;
   /** Updated ship tower level */
@@ -260,6 +266,51 @@ export const executeFinancialTransaction = async (
 
             if (params.ships !== undefined) committedFields.ships = params.ships;
             if (params.fishInventory !== undefined) committedFields.fishInventory = params.fishInventory;
+            if (params.allianceShipUpgrades !== undefined) {
+              committedFields.allianceShipUpgrades = { ...params.allianceShipUpgrades };
+            }
+            if (params.resetAllianceShipUpgradeId) {
+              const cleanAllianceId = String(params.resetAllianceShipUpgradeId).trim();
+              if (cleanAllianceId) {
+                const baseUpgrades =
+                  committedFields.allianceShipUpgrades && typeof committedFields.allianceShipUpgrades === 'object'
+                    ? { ...committedFields.allianceShipUpgrades }
+                    : data.allianceShipUpgrades && typeof data.allianceShipUpgrades === 'object'
+                    ? { ...data.allianceShipUpgrades }
+                    : {};
+                baseUpgrades[cleanAllianceId] = 0;
+                committedFields.allianceShipUpgrades = baseUpgrades;
+
+                const liveReserved: any[] = Array.isArray(data.reservedShips) ? data.reservedShips : [];
+                committedFields.reservedShips = liveReserved
+                  .filter((rs, idx) => {
+                    if (!rs) return false;
+                    const key = String(rs.reserveId || rs.id || `idx:${idx}`);
+                    if (params.removeReservedKey && key === params.removeReservedKey) return false;
+                    return true;
+                  })
+                  .map((rs) =>
+                    rs && rs.isAllianceShip && rs.allianceShipId === cleanAllianceId
+                      ? {
+                          ...rs,
+                          allianceUpgradeTier: 0,
+                          allianceTripCount: 0,
+                          cargo: 50000,
+                          heart: 50000,
+                          maxHeart: 50000,
+                          durationStr: '46د',
+                        }
+                      : rs
+                  );
+              }
+            } else if (params.removeReservedKey) {
+              const liveReserved: any[] = Array.isArray(data.reservedShips) ? data.reservedShips : [];
+              committedFields.reservedShips = liveReserved.filter((rs, idx) => {
+                if (!rs) return false;
+                const key = String(rs.reserveId || rs.id || `idx:${idx}`);
+                return key !== params.removeReservedKey;
+              });
+            }
             if (params.fishFreshnessState !== undefined) committedFields.fishFreshnessState = params.fishFreshnessState;
             if (typeof params.shipTowerLevel === 'number') {
               committedFields.shipTowerLevel = resolveMonotonicBuildingLevel(

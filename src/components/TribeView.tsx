@@ -941,6 +941,7 @@ interface TribeViewProps {
     allianceShipId: AllianceShipId,
     nextTierSpec: AllianceShipUpgradeSpec
   ) => Promise<boolean> | boolean | void;
+  onResetAllianceShipUpgrade?: (allianceShipId: AllianceShipId, nextTier?: number) => void;
   onSwapAllianceShipWithActive?: (allianceShipId: AllianceShipId, targetActiveShipId: string) => void;
   onSwapActiveWithReservedShip?: (activeShipId: string, reservedKey: string) => void;
   weapons?: Record<string, number>;
@@ -1014,6 +1015,7 @@ export default function TribeView({
   reservedShips = [],
   allianceShipUpgrades = {},
   onUpgradeAllianceShip,
+  onResetAllianceShipUpgrade,
   onSwapAllianceShipWithActive,
   onSwapActiveWithReservedShip,
   weapons = {},
@@ -1951,11 +1953,14 @@ export default function TribeView({
       lastUpdatedAt: nowIso,
     };
 
-    // Instant 0ms optimistic UI update + swap modal open
+    const prevTier = normalizeAllianceUpgradeTier(allianceShipUpgrades?.[shipItem.id]);
+
+    // Instant 0ms optimistic UI update + swap modal open (purchasing an unowned/sold ship always starts at base tier 0)
     const nextGold = currency === 'gold' ? Math.max(0, prevGold - cost) : prevGold;
     const nextGems = currency === 'gems' ? Math.max(0, prevGems - cost) : prevGems;
     setGold(nextGold);
     setGems(nextGems);
+    onResetAllianceShipUpgrade?.(shipItem.id, 0);
     if (setTribes) {
       setTribes((prev) =>
         prev.map((t) =>
@@ -1978,6 +1983,9 @@ export default function TribeView({
     const revertLocal = () => {
       setGold(prevGold);
       setGems(prevGems);
+      if (prevTier > 0) {
+        onResetAllianceShipUpgrade?.(shipItem.id, prevTier);
+      }
       if (setTribes) {
         setTribes((prev) =>
           prev.map((t) =>
@@ -5348,9 +5356,11 @@ export default function TribeView({
                     (s) => s && s.exists !== false && s.isAllianceShip && s.allianceShipId === shipItem.id
                   );
                   const isActiveInHarbor = Boolean(activeAllianceInstance);
-                  const currentTier = normalizeAllianceUpgradeTier(
-                    allianceShipUpgrades?.[shipItem.id] ?? activeAllianceInstance?.allianceUpgradeTier ?? 0
-                  );
+                  const currentTier = isOwned
+                    ? normalizeAllianceUpgradeTier(
+                        allianceShipUpgrades?.[shipItem.id] ?? activeAllianceInstance?.allianceUpgradeTier ?? 0
+                      )
+                    : 0;
                   const tierSpec = getAllianceShipUpgradeSpec(currentTier);
                   const nextTierSpec = getNextAllianceShipUpgradeSpec(currentTier);
                   const isUpgradingThis = upgradingAllianceShipId === shipItem.id;

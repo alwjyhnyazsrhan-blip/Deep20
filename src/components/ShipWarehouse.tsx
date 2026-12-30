@@ -40,7 +40,10 @@ interface ShipWarehouseProps {
   reservedShips?: ShipState[];
   onSwapActiveWithReservedShip?: (activeShipId: string, reservedKey: string) => void;
   onResetAllianceShipUpgrade?: (allianceShipId: string) => void;
-  onAllianceShipSold?: (allianceShipId: string, options?: { removeReservedKey?: string }) => void;
+  onAllianceShipSold?: (
+    allianceShipId: string,
+    options?: { removeReservedKey?: string; skipUserDocWrite?: boolean }
+  ) => void;
   onClose?: () => void;
 }
 
@@ -276,12 +279,17 @@ export default function ShipWarehouse({
       setPendingSellConfirm(null);
       dispatchOptimisticFinancialTransaction({
         goldDelta: refund,
+        resetAllianceShipUpgradeId: options.allianceShipId,
+        removeReservedKey: options.reservedKey,
         reason: `بيع وتفكيك سفينة التحالف الاحتياطية (${shipName})`,
         onOptimisticApply: () => {
           goldRef.current = nextGold;
           setGold(nextGold);
           if (onAllianceShipSold) {
-            onAllianceShipSold(options.allianceShipId!, { removeReservedKey: options.reservedKey });
+            onAllianceShipSold(options.allianceShipId!, {
+              removeReservedKey: options.reservedKey,
+              skipUserDocWrite: true,
+            });
           } else {
             onResetAllianceShipUpgrade?.(options.allianceShipId!);
           }
@@ -357,6 +365,7 @@ export default function ShipWarehouse({
       goldDelta: refund,
       ships: newShips,
       crewServices: updatedCrewServices,
+      ...(dismantledAllianceId ? { resetAllianceShipUpgradeId: dismantledAllianceId } : {}),
       reason: dismantledAllianceId
         ? `بيع وتفكيك سفينة التحالف (${shipName}) وتصفير ترقيتها`
         : `بيع وتفكيك قارب واسترداد الذهب (${shipName}) وإخلاء طواقمها`,
@@ -371,7 +380,7 @@ export default function ShipWarehouse({
         }
         if (dismantledAllianceId) {
           if (onAllianceShipSold) {
-            onAllianceShipSold(dismantledAllianceId);
+            onAllianceShipSold(dismantledAllianceId, { skipUserDocWrite: true });
           } else {
             onResetAllianceShipUpgrade?.(dismantledAllianceId);
           }
