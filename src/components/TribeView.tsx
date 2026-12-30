@@ -1265,7 +1265,7 @@ export default function TribeView({
 
   const currentTribe = useMemo(() => {
     if (!hasJoinedTribe) return null;
-    const found = tribes.find((t) => t.id === tribeId);
+    const found = tribes.find((t) => String(t?.id ?? '').trim() === String(tribeId ?? '').trim());
     if (found) return found;
     return {
       id: tribeId,
@@ -5568,7 +5568,7 @@ export default function TribeView({
                                   boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
                                 }}
                               >
-                                ↩️ استبدال بسفينة مخزنة ({reservedShips.length}/{MAX_RESERVED_SHIPS})
+                                ↩️ استبدال بسفينة مخزنة ({stripRegularFleetShipsFromReserve(reservedShips).length}/{MAX_RESERVED_SHIPS})
                               </button>
                             ) : onSwapAllianceShipWithActive ? (
                               <button

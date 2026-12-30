@@ -1894,6 +1894,83 @@ export async function updateTribeDoc(
   });
 }
 
+export async function setTribeAllianceShipOwnership(
+  tribeId: string,
+  allianceShipId: string,
+  owned: boolean
+): Promise<Record<string, any> | null> {
+  const cleanTid = String(tribeId || '').trim();
+  const cleanShipId = String(allianceShipId || '').trim();
+  if (!cleanTid || !cleanShipId) return null;
+
+  return runSerializedTribeOp(cleanTid, async () => {
+    const dbId = toDbIdValue(cleanTid);
+    const { data: existingRow, error: readErr } = await supabase
+      .from('tribes')
+      .select('*')
+      .eq('id', dbId)
+      .maybeSingle();
+
+    if (readErr && readErr.code !== '22P02') {
+      handleSupabaseError(readErr, OperationType.GET, 'tribes');
+      return null;
+    }
+
+    if (!existingRow) return null;
+
+    const existingData =
+      existingRow.data && typeof existingRow.data === 'object' ? { ...existingRow.data } : {};
+    const currentAllianceShip = normalizeAllianceShip(existingData.allianceShip);
+    const nowIso = new Date().toISOString();
+
+    const nextMeta = { ...(currentAllianceShip.purchasedMeta || {}) };
+    if (!owned) {
+      delete nextMeta[cleanShipId as keyof typeof nextMeta];
+    }
+
+    const nextAllianceShip = normalizeAllianceShip({
+      ...currentAllianceShip,
+      purchasedShips: {
+        barq_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.barq_al_aamaq),
+        eisar_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.eisar_al_aamaq),
+        borkan_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.borkan_al_aamaq),
+        [cleanShipId]: owned,
+      },
+      purchasedMeta: nextMeta,
+      lastUpdatedAt: nowIso,
+    });
+
+    const updatePayload: Record<string, any> = {};
+    if (tribesSupportsDataColumn) {
+      updatePayload.data = {
+        ...existingData,
+        allianceShip: nextAllianceShip,
+        lastUpdated: nowIso,
+      };
+    }
+    if (tribesSupportsUpdatedAtColumn) {
+      updatePayload.updated_at = nowIso;
+    }
+
+    const { data, error } = await safeUpdateTribeRow(dbId, cleanTid, updatePayload);
+    if (error) {
+      handleSupabaseError(error, OperationType.UPDATE, 'tribes');
+      return null;
+    }
+    if (!data) return null;
+
+    const { data: memRows } = await supabase
+      .from('tribe_members')
+      .select('user_id')
+      .eq('tribe_id', toDbIdValue(data.id));
+    const members = Array.isArray(memRows)
+      ? memRows.map((m: any) => String(m.user_id || '').trim()).filter(Boolean)
+      : undefined;
+
+    return rowToTribe(data, members) || null;
+  });
+}
+
 export interface MonsterHitBatchItem {
   attackerId: string;
   attackerName: string;

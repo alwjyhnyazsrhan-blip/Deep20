@@ -14,6 +14,7 @@ import {
   getTribeDoc,
   createTribeDoc,
   updateTribeDoc,
+  setTribeAllianceShipOwnership,
   addTribeMemberInDb,
   removeTribeMemberInDb,
   formatSupabaseError,
@@ -1367,6 +1368,7 @@ export default function App() {
   const [tribes, setTribes] = useState<any[]>([]);
   const tribeIdRef = useRef<string>('');
   const tribesRef = useRef<any[]>([]);
+  const pendingAllianceShipOwnershipRef = useRef<Record<string, { owned: boolean; atMs: number }>>({});
   useEffect(() => {
     tribeIdRef.current = tribeId;
   }, [tribeId]);
@@ -7774,9 +7776,43 @@ export default function App() {
               nextPower
             );
             const nextLevel = Math.max(Number(incoming.level) || 1, getTribeLevelFromPower(nextPower));
+            let resolvedAllianceShip = incoming.allianceShip;
+            const incomingTidStr = String(incoming.id ?? '').trim();
+            const pendingEntries = Object.entries(pendingAllianceShipOwnershipRef.current || {});
+            if (pendingEntries.length > 0 && incomingTidStr) {
+              const incomingShipState = normalizeAllianceShip(incoming.allianceShip);
+              const incomingUpdatedMs = incomingShipState.lastUpdatedAt
+                ? Date.parse(incomingShipState.lastUpdatedAt)
+                : 0;
+              const nowMs = Date.now();
+              let patchedPurchased: Record<string, boolean> | null = null;
+              let patchedMeta: Record<string, any> | null = null;
+              for (const [key, pending] of pendingEntries) {
+                if (!key.startsWith(`${incomingTidStr}:`)) continue;
+                const shipIdKey = key.slice(incomingTidStr.length + 1) as AllianceShipId;
+                const ageMs = nowMs - pending.atMs;
+                const incomingMatches = Boolean(incomingShipState.purchasedShips?.[shipIdKey]) === pending.owned;
+                if (incomingMatches || ageMs > 30_000 || (Number.isFinite(incomingUpdatedMs) && incomingUpdatedMs > pending.atMs)) {
+                  delete pendingAllianceShipOwnershipRef.current[key];
+                } else {
+                  if (!patchedPurchased) patchedPurchased = { ...incomingShipState.purchasedShips };
+                  if (!patchedMeta) patchedMeta = { ...(incomingShipState.purchasedMeta || {}) };
+                  patchedPurchased[shipIdKey] = pending.owned;
+                  if (!pending.owned) delete patchedMeta[shipIdKey];
+                }
+              }
+              if (patchedPurchased) {
+                resolvedAllianceShip = normalizeAllianceShip({
+                  ...incomingShipState,
+                  purchasedShips: patchedPurchased,
+                  purchasedMeta: patchedMeta || incomingShipState.purchasedMeta,
+                });
+              }
+            }
             return {
               ...existing,
               ...incoming,
+              allianceShip: resolvedAllianceShip,
               emblem: incoming.emblem || existing.emblem || '🏴‍☠️',
               statement: incoming.statement !== undefined ? incoming.statement : existing.statement || '',
               description: incoming.description !== undefined ? incoming.description : existing.description || '',
@@ -13557,24 +13593,18 @@ export default function App() {
       ...(allianceShipUpgradesRef.current || {}),
       [cleanId]: 0,
     };
-    const nextReserved = reservedShipsRef.current.filter((s, idx) => {
-      if (!s) return false;
-      const key = String(s.reserveId || s.id || `idx:${idx}`);
-      if (options?.removeReservedKey && key === options.removeReservedKey) {
-        return false;
-      }
-      return true;
-    }).map((s) =>
-      s && isAllianceShipRecord(s) && s.allianceShipId === cleanId
-        ? syncShipMetadata({
-            ...s,
-            allianceUpgradeTier: 0,
-            allianceTripCount: 0,
-            cargo: 50000,
-            heart: 50000,
-            maxHeart: 50000,
-          })
-        : s
+    const nextReserved = stripRegularFleetShipsFromReserve(
+      reservedShipsRef.current.filter((s, idx) => {
+        if (!s) return false;
+        const key = String(s.reserveId || s.id || `idx:${idx}`);
+        if (options?.removeReservedKey && key === options.removeReservedKey) {
+          return false;
+        }
+        if (isAllianceShipRecord(s) && s.allianceShipId === cleanId) {
+          return false;
+        }
+        return true;
+      })
     );
 
     allianceShipUpgradesRef.current = nextUpgrades;
@@ -13592,7 +13622,8 @@ export default function App() {
     }
 
     const uid = String(auth.currentUser?.uid || currentUser?.uid || '').trim();
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     if (uid && !options?.skipUserDocWrite) {
       void runSerializedUserDocOp(uid, () =>
         upsertUserDoc(
@@ -13609,38 +13640,59 @@ export default function App() {
       });
     }
 
-    const activeTribeId = String(tribeIdRef.current || '').trim();
+    const activeTribeId = String(
+      tribeIdRef.current || tribeId || lastDbData.current?.tribeId || ''
+    ).trim();
     if (activeTribeId) {
-      const targetTribe = (tribesRef.current || []).find((t) => t && t.id === activeTribeId);
-      const currentAllianceShip = normalizeAllianceShip(targetTribe?.allianceShip);
-      if (currentAllianceShip.purchasedShips?.[cleanId]) {
-        const nextMeta = { ...(currentAllianceShip.purchasedMeta || {}) };
-        delete nextMeta[cleanId];
-        const nextAllianceShip = {
-          ...currentAllianceShip,
-          purchasedShips: {
-            barq_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.barq_al_aamaq),
-            eisar_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.eisar_al_aamaq),
-            borkan_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.borkan_al_aamaq),
-            [cleanId]: false,
-          },
-          purchasedMeta: nextMeta,
-          lastUpdatedAt: nowIso,
-        };
-        setTribes((prev) =>
-          prev.map((t) =>
-            t && t.id === activeTribeId
-              ? { ...t, allianceShip: nextAllianceShip, lastUpdated: nowIso }
-              : t
-          )
-        );
-        void updateTribeDoc(activeTribeId, {
-          allianceShip: nextAllianceShip,
-          lastUpdated: nowIso,
-        }).catch((err) => {
-          console.error('[Supabase Alliance Ship Sell Tribe Reset Error]:', err);
+      pendingAllianceShipOwnershipRef.current[`${activeTribeId}:${cleanId}`] = {
+        owned: false,
+        atMs: nowMs,
+      };
+
+      const applySoldToTribeList = (list: any[]) =>
+        (list || []).map((t) => {
+          if (!t || String(t.id ?? '').trim() !== activeTribeId) return t;
+          const currentAllianceShip = normalizeAllianceShip(t.allianceShip);
+          const nextMeta = { ...(currentAllianceShip.purchasedMeta || {}) };
+          delete nextMeta[cleanId];
+          const nextAllianceShip = normalizeAllianceShip({
+            ...currentAllianceShip,
+            purchasedShips: {
+              barq_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.barq_al_aamaq),
+              eisar_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.eisar_al_aamaq),
+              borkan_al_aamaq: Boolean(currentAllianceShip.purchasedShips?.borkan_al_aamaq),
+              [cleanId]: false,
+            },
+            purchasedMeta: nextMeta,
+            lastUpdatedAt: nowIso,
+          });
+          return { ...t, allianceShip: nextAllianceShip, lastUpdated: nowIso };
         });
-      }
+
+      tribesRef.current = applySoldToTribeList(tribesRef.current);
+      setTribes((prev) => applySoldToTribeList(prev));
+
+      void (async () => {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const updatedTribe = await setTribeAllianceShipOwnership(activeTribeId, cleanId, false);
+            if (updatedTribe) {
+              tribesRef.current = (tribesRef.current || []).map((t) =>
+                t && String(t.id ?? '').trim() === activeTribeId ? updatedTribe : t
+              );
+              setTribes((prev) =>
+                (prev || []).map((t) =>
+                  t && String(t.id ?? '').trim() === activeTribeId ? updatedTribe : t
+                )
+              );
+              return;
+            }
+          } catch (err) {
+            console.error(`[Supabase Alliance Ship Sell Tribe Reset Error attempt ${attempt + 1}]:`, err);
+          }
+          await new Promise((res) => setTimeout(res, 600 * (attempt + 1)));
+        }
+      })();
     }
   };
 
