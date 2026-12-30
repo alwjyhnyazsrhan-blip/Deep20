@@ -1270,7 +1270,7 @@ export default function ShipWarehouse({
               <span>🔄</span> السفن الاحتياطية ({reservedShips.length} / {MAX_RESERVED_SHIPS})
             </h3>
             <span style={{ color: '#cbd5e1', fontSize: '13.5px', fontWeight: '800' }}>
-              الحد الأقصى {MAX_RESERVED_SHIPS} سفن • الاستبدال كل 24 ساعة • سفن المستوى {MIN_RESERVE_SWAP_SHIP_LEVEL}+
+              الحد الأقصى {MAX_RESERVED_SHIPS} سفن • مخصصة لسفن الشحن والتحالف فقط • الاستبدال كل 24 ساعة
             </span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '14px' }}>
@@ -1412,7 +1412,7 @@ export default function ShipWarehouse({
               🔄 اختر السفينة النشطة لاستبدالها بـ {selectedReserveSwap.name}
             </div>
             <div style={{ fontSize: '13.5px', color: '#cbd5e1', fontWeight: '700' }}>
-              ملاحظة: يمكن الاستبدال بسفن المستوى {MIN_RESERVE_SWAP_SHIP_LEVEL} وما فوق (أو سفن الشحن والتحالف)، وبفاصل 24 ساعة.
+              ملاحظة: خانات الاحتياط مخصصة لسفن الشحن والتحالف فقط (سفن مستودع الأسطول لا تُحفظ في الاحتياط)، وبفاصل 24 ساعة.
             </div>
             {activeShips.map((activeShip) => {
               const isBusyShip = activeShip.status === 'fishing' || Boolean(activeShip.isStealing);

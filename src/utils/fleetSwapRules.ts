@@ -4,6 +4,38 @@ export const MAX_RESERVED_SHIPS = 3;
 export const SHIP_SWAP_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const MIN_RESERVE_SWAP_SHIP_LEVEL = 10;
 
+export function isSpecialFleetShip(
+  ship: Pick<ShipState, 'isAllianceShip' | 'isCargoShip'> | null | undefined
+): boolean {
+  if (!ship) return false;
+  return Boolean(ship.isAllianceShip || ship.isCargoShip);
+}
+
+export function isRegularFleetWarehouseShip(
+  ship: Pick<ShipState, 'isAllianceShip' | 'isCargoShip'> | null | undefined
+): boolean {
+  if (!ship) return false;
+  return !isSpecialFleetShip(ship);
+}
+
+export function hasCargoShipInFleet(
+  activeShips: Array<Pick<ShipState, 'isCargoShip' | 'exists'> | null | undefined> | null | undefined,
+  reservedShips?: Array<Pick<ShipState, 'isCargoShip'> | null | undefined> | null | undefined
+): boolean {
+  const hasActiveCargo = Array.isArray(activeShips)
+    && activeShips.some((s) => Boolean(s && s.exists !== false && s.isCargoShip));
+  if (hasActiveCargo) return true;
+  return Array.isArray(reservedShips)
+    && reservedShips.some((s) => Boolean(s && s.isCargoShip));
+}
+
+export function stripRegularFleetShipsFromReserve<T extends Pick<ShipState, 'isAllianceShip' | 'isCargoShip'>>(
+  reservedShips: T[] | null | undefined
+): T[] {
+  if (!Array.isArray(reservedShips)) return [];
+  return reservedShips.filter((s) => isSpecialFleetShip(s));
+}
+
 export function isShipEligibleForReserveSwap(
   ship: Pick<ShipState, 'isAllianceShip' | 'isCargoShip' | 'level'> | null | undefined
 ): boolean {

@@ -85,6 +85,7 @@ import {
   formatSwapCooldownRemaining,
   getShipSwapCooldownRemainingMs,
   isShipEligibleForReserveSwap,
+  stripRegularFleetShipsFromReserve,
 } from '../utils/fleetSwapRules';
 
 export {
@@ -5885,11 +5886,12 @@ export default function TribeView({
                         activeHarborShips.find((s) => String(s.id) === String(swapModalTarget.activeShipId)) ||
                           matchingActiveAllianceShip
                       );
+                  const visibleReservedShips = stripRegularFleetShipsFromReserve(reservedShips);
                   const isReserveFullForNewDeploy =
                     isDeploy &&
                     !matchingActiveAllianceShip &&
                     !matchingReservedAllianceShip &&
-                    reservedShips.length >= MAX_RESERVED_SHIPS;
+                    visibleReservedShips.length >= MAX_RESERVED_SHIPS;
                   return (
                     <div
                       dir="rtl"
@@ -5932,8 +5934,8 @@ export default function TribeView({
                             </h4>
                             <div style={{ fontSize: '13.5px', color: '#cbd5e1', fontWeight: '700', marginTop: '4px', lineHeight: 1.5 }}>
                               {isDeploy
-                                ? `الحد الأقصى للاحتياط: ${reservedShips.length}/${MAX_RESERVED_SHIPS} • يشترط مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+ لسفن الأسطول • انتظار 24 ساعة بعد الاستبدال.`
-                                : `الاحتياط: ${reservedShips.length}/${MAX_RESERVED_SHIPS} • يشترط مستوى ${MIN_RESERVE_SWAP_SHIP_LEVEL}+ لسفن الأسطول • انتظار 24 ساعة بعد الاستبدال.`}
+                                ? `الحد الأقصى للاحتياط: ${visibleReservedShips.length}/${MAX_RESERVED_SHIPS} • مخصصة لسفن الشحن والتحالف فقط • انتظار 24 ساعة بعد الاستبدال.`
+                                : `الاحتياط: ${visibleReservedShips.length}/${MAX_RESERVED_SHIPS} • مخصصة لسفن الشحن والتحالف فقط • انتظار 24 ساعة بعد الاستبدال.`}
                             </div>
                           </div>
                           <button
@@ -5968,7 +5970,7 @@ export default function TribeView({
                               fontWeight: '800',
                             }}
                           >
-                            ⚠️ السفن الاحتياطية ممتلئة ({reservedShips.length}/{MAX_RESERVED_SHIPS}). لا يمكنك إضافة سفينة جديدة إلى الاحتياط.
+                            ⚠️ السفن الاحتياطية ممتلئة ({visibleReservedShips.length}/{MAX_RESERVED_SHIPS}). لا يمكنك إضافة سفينة جديدة إلى الاحتياط.
                           </div>
                         )}
 
@@ -6090,7 +6092,7 @@ export default function TribeView({
                           </div>
                         ) : (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                            {reservedShips.length === 0 ? (
+                            {visibleReservedShips.length === 0 ? (
                               <div
                                 style={{
                                   padding: '20px',
@@ -6106,7 +6108,7 @@ export default function TribeView({
                                 لا توجد سفن مخزنة في الاحتياط حالياً.
                               </div>
                             ) : (
-                              reservedShips.map((resShip, rIdx) => {
+                              visibleReservedShips.map((resShip, rIdx) => {
                                 const resKey = String(resShip.reserveId || resShip.id || `idx:${rIdx}`);
                                 const isEligibleLevel = isShipEligibleForReserveSwap(resShip);
                                 const resCooldownMs = getShipSwapCooldownRemainingMs(resShip);

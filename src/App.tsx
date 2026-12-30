@@ -56,6 +56,8 @@ import {
   formatSwapCooldownRemaining,
   getShipSwapCooldownRemainingMs,
   isShipEligibleForReserveSwap,
+  isSpecialFleetShip,
+  stripRegularFleetShipsFromReserve,
 } from './utils/fleetSwapRules';
 import {
   createDefaultFishFreshnessState,
@@ -5336,7 +5338,8 @@ export default function App() {
         normalizedPatch.ships = normalizedPatch.ships.map((s: any) => ({ ...s, moving: false }));
       }
       if (Array.isArray(normalizedPatch.reservedShips)) {
-        normalizedPatch.reservedShips = normalizedPatch.reservedShips.map((s: any) => ({ ...s, moving: false }));
+        const mappedReserved = normalizedPatch.reservedShips.map((s: any) => ({ ...s, moving: false }));
+        normalizedPatch.reservedShips = stripRegularFleetShipsFromReserve(mappedReserved);
         reservedShipsRef.current = normalizedPatch.reservedShips;
         setReservedShips(normalizedPatch.reservedShips);
       }
@@ -6304,11 +6307,30 @@ export default function App() {
     }
 
     if (Array.isArray(data.reservedShips)) {
-      const syncedReserved = data.reservedShips.map((s: any) =>
+      const rawSyncedReserved: ShipState[] = data.reservedShips.map((s: any) =>
         syncShipMetadata({ ...s, moving: false, status: 'docked' })
       );
+      const syncedReserved = stripRegularFleetShipsFromReserve(rawSyncedReserved);
       reservedShipsRef.current = syncedReserved;
       setReservedShips(syncedReserved);
+      if (syncedReserved.length !== rawSyncedReserved.length) {
+        const cleanReserved = syncedReserved.map((s: ShipState) => ({ ...s, moving: false }));
+        if (lastDbData.current) {
+          lastDbData.current = { ...lastDbData.current, reservedShips: cleanReserved };
+        }
+        const cleanupUid = String(auth.currentUser?.uid || '').trim();
+        if (cleanupUid) {
+          void runSerializedUserDocOp(cleanupUid, () =>
+            upsertUserDoc(
+              cleanupUid,
+              { reservedShips: cleanReserved, updatedAt: new Date().toISOString() },
+              { mustExist: true }
+            )
+          ).catch((err) => {
+            console.error('[Supabase Clean Regular Reserved Ships Error]:', err);
+          });
+        }
+      }
     } else if (isInitial) {
       reservedShipsRef.current = [];
       setReservedShips([]);
@@ -13365,11 +13387,13 @@ export default function App() {
       return;
     }
 
-    const reservedMatchIdx = liveReserved.findIndex(
+    const effectiveReserved = stripRegularFleetShipsFromReserve(liveReserved);
+    const shouldArchiveTarget = isSpecialFleetShip(targetShip);
+    const reservedMatchIdx = effectiveReserved.findIndex(
       (s) => s && isAllianceShipRecord(s) && s.allianceShipId === allianceShipId
     );
     if (reservedMatchIdx >= 0) {
-      const reservedCooldownMs = getShipSwapCooldownRemainingMs(liveReserved[reservedMatchIdx], nowTs);
+      const reservedCooldownMs = getShipSwapCooldownRemainingMs(effectiveReserved[reservedMatchIdx], nowTs);
       if (reservedCooldownMs > 0) {
         showToast(
           `⏳ سفينة [${allianceSpec.name}] في الاحتياط ولا يمكن إرجاعها الآن! متاحة بعد ${formatSwapCooldownRemaining(reservedCooldownMs)}.`,
@@ -13377,7 +13401,7 @@ export default function App() {
         );
         return;
       }
-    } else if (liveReserved.length >= MAX_RESERVED_SHIPS) {
+    } else if (shouldArchiveTarget && effectiveReserved.length >= MAX_RESERVED_SHIPS) {
       showToast(
         `⚠️ وصلت للحد الأقصى للسفن الاحتياطية (${MAX_RESERVED_SHIPS} / ${MAX_RESERVED_SHIPS})! لا يمكن تخزين أكثر من ${MAX_RESERVED_SHIPS} سفن احتياطية.`,
         'warning'
@@ -13388,18 +13412,18 @@ export default function App() {
     const baseFishList = allianceSpec.fishTypes.map((f) => f.marketKey);
     const savedTier = normalizeAllianceUpgradeTier(
       allianceShipUpgradesRef.current?.[allianceSpec.id] ??
-      (reservedMatchIdx >= 0 ? liveReserved[reservedMatchIdx]?.allianceUpgradeTier : 0)
+      (reservedMatchIdx >= 0 ? effectiveReserved[reservedMatchIdx]?.allianceUpgradeTier : 0)
     );
     const savedTierSpec = getAllianceShipUpgradeSpec(savedTier);
     const baseCargo = savedTierSpec.baseCargo;
     const restoredOrNewAlliance: ShipState =
       reservedMatchIdx >= 0
         ? syncShipMetadata({
-            ...liveReserved[reservedMatchIdx],
+            ...effectiveReserved[reservedMatchIdx],
             id: targetShip.id,
             allianceUpgradeTier: savedTier,
             cargo: baseCargo,
-            heart: Math.min(baseCargo, Math.max(Number(liveReserved[reservedMatchIdx]?.heart) || baseCargo, baseCargo)),
+            heart: Math.min(baseCargo, Math.max(Number(effectiveReserved[reservedMatchIdx]?.heart) || baseCargo, baseCargo)),
             maxHeart: baseCargo,
             exists: true,
             status: 'docked',
@@ -13450,15 +13474,22 @@ export default function App() {
             swapCooldownUntil,
           });
 
-    const archivedActive = sanitizeShipForReserve(targetShip, swapCooldownUntil);
-    const nextReserved =
+    const baseReserved =
       reservedMatchIdx >= 0
-        ? [...liveReserved.filter((_, idx) => idx !== reservedMatchIdx), archivedActive]
-        : [...liveReserved, archivedActive];
+        ? effectiveReserved.filter((_, idx) => idx !== reservedMatchIdx)
+        : effectiveReserved;
+    const nextReserved = shouldArchiveTarget
+      ? [...baseReserved, sanitizeShipForReserve(targetShip, swapCooldownUntil)]
+      : baseReserved;
     const nextShips = liveShips.map((s, idx) => (idx === targetIdx ? { ...restoredOrNewAlliance, swapCooldownUntil } : s));
     const nextServices = computeCrewServicesFromShips(nextShips, crewServicesRef.current);
     persistFleetSwap(nextShips, nextReserved, nextServices);
-    showToast(`⚓ تم إنزال [${allianceSpec.name}] في الميناء وحفظ [${targetShip.name}] في الاحتياط! (الاستبدال القادم بعد 24 ساعة)`, 'success');
+    showToast(
+      shouldArchiveTarget
+        ? `⚓ تم إنزال [${allianceSpec.name}] في الميناء وحفظ [${targetShip.name}] في الاحتياط! (الاستبدال القادم بعد 24 ساعة)`
+        : `⚓ تم إنزال [${allianceSpec.name}] في الميناء دون إبقاء [${targetShip.name}] في خانات الاحتياط!`,
+      'success'
+    );
   };
 
   const resetAllianceShipUpgrade = (allianceShipId: string, nextTier = 0) => {
@@ -13816,12 +13847,22 @@ export default function App() {
       autoFishingPaused: false,
       swapCooldownUntil,
     });
+    const shouldArchiveActive = isSpecialFleetShip(activeShip);
     const archivedActive = sanitizeShipForReserve(activeShip, swapCooldownUntil);
     const nextShips = liveShips.map((s, idx) => (idx === activeIdx ? incomingShip : s));
-    const nextReserved = liveReserved.map((s, idx) => (idx === reservedIdx ? archivedActive : s));
+    const nextReserved = shouldArchiveActive
+      ? stripRegularFleetShipsFromReserve(
+          liveReserved.map((s, idx) => (idx === reservedIdx ? archivedActive : s))
+        )
+      : stripRegularFleetShipsFromReserve(liveReserved.filter((_, idx) => idx !== reservedIdx));
     const nextServices = computeCrewServicesFromShips(nextShips, crewServicesRef.current);
     persistFleetSwap(nextShips, nextReserved, nextServices);
-    showToast(`🔄 تم استبدال [${activeShip.name}] بـ [${incomingShip.name}] وحفظ السابقة في الاحتياط! (الاستبدال القادم بعد 24 ساعة)`, 'success');
+    showToast(
+      shouldArchiveActive
+        ? `🔄 تم استبدال [${activeShip.name}] بـ [${incomingShip.name}] وحفظ السابقة في الاحتياط! (الاستبدال القادم بعد 24 ساعة)`
+        : `🔄 تم استبدال [${activeShip.name}] بـ [${incomingShip.name}] دون إبقاء [${activeShip.name}] في خانات الاحتياط!`,
+      'success'
+    );
   };
 
   const handleUpgradeSubmarine = async (shipId: string, _currentLevel: number) => {

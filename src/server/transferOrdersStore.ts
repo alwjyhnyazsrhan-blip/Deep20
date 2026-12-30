@@ -899,6 +899,7 @@ async function creditPackageRewardsToPlayerInSupabase(
       { id: "s3", left: "29%", top: "65%" },
     ];
     const baseShips = Array.isArray(existingData.ships) ? [...existingData.ships] : [];
+    const displacedAllianceShips: any[] = [];
     pkg.givesCargoShips.forEach((cargoSpec, idx) => {
       const slotIdx = typeof cargoSpec.slotIndex === "number" ? cargoSpec.slotIndex : idx;
       const slotDefaults = defaultSlots[slotIdx] || {
@@ -907,6 +908,21 @@ async function creditPackageRewardsToPlayerInSupabase(
         top: "55%",
       };
       const existingShip = baseShips[slotIdx] || {};
+      if (existingShip && existingShip.isAllianceShip) {
+        displacedAllianceShips.push({
+          ...existingShip,
+          status: "docked",
+          moving: false,
+          isStealing: false,
+          progress: 0,
+          fishingStartTime: undefined,
+          fishingEndTime: undefined,
+          fishingDurationMs: undefined,
+          reserveId:
+            existingShip.reserveId ||
+            `res_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        });
+      }
       const cargoCap = Number(cargoSpec.cargo) || 30000;
       baseShips[slotIdx] = {
         ...existingShip,
@@ -940,10 +956,34 @@ async function creditPackageRewardsToPlayerInSupabase(
         fishingDurationMs: undefined,
         imgEmoji: "🚢",
         isCargoShip: true,
+        isAllianceShip: false,
+        allianceShipId: undefined,
+        allianceUpgradeTier: undefined,
+        allianceTripCount: undefined,
         customImage: cargoSpec.image,
       };
     });
     existingData.ships = baseShips;
+
+    // Remove regular fleet warehouse ships from reserved slots once cargo ships are purchased,
+    // while keeping alliance/cargo ships (including any alliance ships moved from active docks).
+    const existingReserved = Array.isArray(existingData.reservedShips)
+      ? existingData.reservedShips.filter(
+          (s: any) => s && (Boolean(s.isAllianceShip) || Boolean(s.isCargoShip))
+        )
+      : [];
+    const mergedReserved = [...existingReserved];
+    for (const displaced of displacedAllianceShips) {
+      const existsAlready =
+        displaced.allianceShipId &&
+        mergedReserved.some(
+          (r: any) => r && r.isAllianceShip && r.allianceShipId === displaced.allianceShipId
+        );
+      if (!existsAlready && mergedReserved.length < 3) {
+        mergedReserved.push(displaced);
+      }
+    }
+    existingData.reservedShips = mergedReserved;
   }
 
   const nowIso = new Date().toISOString();
