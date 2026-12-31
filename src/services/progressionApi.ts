@@ -179,3 +179,69 @@ export async function callServerShipPurchase(params: {
     return { handled: false, success: false };
   }
 }
+
+export interface ServerGlobalChatResult {
+  handled: boolean;
+  success: boolean;
+  banned?: boolean;
+  chatBan?: any;
+  message?: any;
+  error?: string;
+}
+
+export async function sendGlobalChatMessageViaServer(params: {
+  userId?: string | null;
+  email?: string | null;
+  name?: string | null;
+  userName: string;
+  userAvatar: string;
+  message: string;
+}): Promise<ServerGlobalChatResult> {
+  const token = await getAuthenticatedPlayerToken(params);
+  if (!token) {
+    return { handled: false, success: false };
+  }
+
+  try {
+    const resp = await fetch('/api/chat/global', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        userName: params.userName,
+        userAvatar: params.userAvatar,
+        message: params.message,
+      }),
+    });
+
+    const data = await resp.json().catch(() => null);
+    if (resp.status === 503 && data?.code === 'SUPABASE_NOT_CONFIGURED') {
+      return { handled: false, success: false };
+    }
+    if (!data || typeof data !== 'object') {
+      return { handled: false, success: false };
+    }
+
+    if (resp.status === 403 && data.code === 'CHAT_BANNED') {
+      return {
+        handled: true,
+        success: false,
+        banned: true,
+        chatBan: data.chatBan || null,
+        error: typeof data.error === 'string' ? data.error : 'تم منعك من الكتابة في الشات العام.',
+      };
+    }
+
+    return {
+      handled: true,
+      success: Boolean(resp.ok && data.success),
+      message: data.message,
+      error: typeof data.error === 'string' ? data.error : undefined,
+    };
+  } catch {
+    return { handled: false, success: false };
+  }
+}
+

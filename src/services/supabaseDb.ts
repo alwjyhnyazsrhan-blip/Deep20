@@ -423,12 +423,22 @@ export async function upsertUserDoc(
   }
 
   const nowIso = patch.updatedAt || new Date().toISOString();
+  const safePatch: Record<string, any> = { ...patch };
+  delete safePatch.chatBan;
+  delete safePatch.chatBanHistory;
+
   const merged: Record<string, any> = {
     ...existingDoc,
-    ...patch,
+    ...safePatch,
     userId: uid,
     updatedAt: nowIso,
   };
+  if (Object.prototype.hasOwnProperty.call(existingDoc, 'chatBan')) {
+    merged.chatBan = existingDoc.chatBan;
+  }
+  if (Object.prototype.hasOwnProperty.call(existingDoc, 'chatBanHistory')) {
+    merged.chatBanHistory = existingDoc.chatBanHistory;
+  }
 
   // Monotonic high-water mark: never allow any stale/conflicting save to lower building levels
   if (existingDoc.shipTowerLevel !== undefined || patch.shipTowerLevel !== undefined) {

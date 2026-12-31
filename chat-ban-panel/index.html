@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+    <title>إدارة حظر الشات العام — ملوك الأعماق</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- شاشة تسجيل دخول الإدارة -->
+    <main id="authView" class="auth-shell">
+      <section class="auth-card" aria-labelledby="authTitle">
+        <div class="auth-brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+            </svg>
+          </div>
+          <div>
+            <p class="brand-kicker">ملوك الأعماق • نظام مستقل</p>
+            <h1 id="authTitle" class="auth-title">إدارة حظر الشات العام</h1>
+          </div>
+        </div>
+
+        <p class="auth-subtitle">
+          لوحة مخصّصة للإدارة فقط للتحكم في حظر اللاعبين من الشات العام (ساعة واحدة، 24 ساعة، أو دائم)،
+          مع توثيق سبب الحظر واسم الإداري ووقت الانتهاء.
+        </p>
+
+        <form id="loginForm" class="auth-form" novalidate>
+          <div class="field-group">
+            <label for="apiBaseInput" class="field-label">رابط خادم اللعبة</label>
+            <input
+              id="apiBaseInput"
+              type="url"
+              class="input-control mono-input"
+              dir="ltr"
+              placeholder="https://your-game-domain.vercel.app"
+              autocomplete="url"
+            />
+            <span class="field-hint">
+              يمكنك تثبيته داخل ملف <code>config.js</code> قبل الرفع على الاستضافة.
+            </span>
+          </div>
+
+          <div class="field-group">
+            <label for="adminDisplayNameInput" class="field-label">اسم الإداري (اختياري)</label>
+            <input
+              id="adminDisplayNameInput"
+              type="text"
+              class="input-control"
+              maxlength="80"
+              placeholder="مثال: المشرف أحمد / إدارة ملوك الأعماق"
+              autocomplete="name"
+            />
+            <span class="field-hint">سيُستخدم تلقائياً كاسم منفّذ قرار الحظر ويمكن تعديله لاحقاً.</span>
+          </div>
+
+          <div class="field-group">
+            <label for="passcodeInput" class="field-label">رمز الدخول الإداري *</label>
+            <input
+              id="passcodeInput"
+              type="password"
+              class="input-control"
+              placeholder="أدخل رمز الإدارة السري"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <div id="authErrorBox" class="alert-box alert-error hidden" role="alert"></div>
+
+          <button id="loginSubmitBtn" type="submit" class="btn btn-primary btn-full">
+            دخول إلى لوحة حظر الشات
+          </button>
+        </form>
+      </section>
+    </main>
+
+    <!-- الواجهة الرئيسية -->
+    <div id="appView" class="app-wrapper hidden">
+      <header class="topbar">
+        <div class="topbar-brand">
+          <div class="brand-mark brand-mark-sm" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+            </svg>
+          </div>
+          <div>
+            <h2 class="topbar-title">إدارة حظر الشات العام — ملوك الأعماق</h2>
+            <p class="topbar-subtitle">
+              متصل بـ: <span id="connectedOriginLabel" class="mono-inline" dir="ltr">—</span>
+              • آخر تحديث: <span id="lastUpdatedLabel">—</span>
+            </p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="refreshBtn" type="button" class="btn btn-secondary btn-sm">تحديث</button>
+          <button id="logoutBtn" type="button" class="btn btn-ghost btn-sm">تسجيل خروج</button>
+        </div>
+      </header>
+
+      <main class="container">
+        <div id="toastBox" class="alert-box hidden" role="status" aria-live="polite"></div>
+
+        <!-- ملخص سريع -->
+        <section class="kpi-grid" aria-label="ملخص حالة الحظر">
+          <div class="kpi-card">
+            <span class="kpi-label">إجمالي اللاعبين المفحوصين</span>
+            <strong id="kpiScanned" class="kpi-value tabular-nums">0</strong>
+            <span class="kpi-note">من قاعدة البيانات</span>
+          </div>
+          <div class="kpi-card is-danger-card">
+            <span class="kpi-label">المحظورون حالياً من الشات</span>
+            <strong id="kpiBanned" class="kpi-value kpi-red tabular-nums">0</strong>
+            <span class="kpi-note">حظر نشط الآن</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">نتائج البحث الحالية</span>
+            <strong id="kpiMatched" class="kpi-value kpi-emerald tabular-nums">0</strong>
+            <span class="kpi-note">مطابقة للفلتر والبحث</span>
+          </div>
+        </section>
+
+        <!-- شريط البحث والفلترة -->
+        <section class="toolbar-panel" aria-label="بحث وفلترة اللاعبين">
+          <form id="searchForm" class="search-form">
+            <input
+              id="searchInput"
+              type="search"
+              class="input-control search-input"
+              placeholder="ابحث باسم اللاعب أو المعرّف (ID) أو البريد الإلكتروني..."
+            />
+            <button id="searchBtn" type="submit" class="btn btn-primary btn-sm">بحث</button>
+            <button id="clearSearchBtn" type="button" class="btn btn-ghost btn-sm">مسح</button>
+          </form>
+
+          <div class="segmented-filters" role="group" aria-label="تصفية حسب حالة الحظر">
+            <button type="button" class="seg-btn active" data-ban-filter="all">الكل</button>
+            <button type="button" class="seg-btn" data-ban-filter="banned">المحظورون فقط</button>
+            <button type="button" class="seg-btn" data-ban-filter="unbanned">غير المحظورين</button>
+          </div>
+        </section>
+
+        <!-- قائمة اللاعبين + لوحة إدارة الحظر -->
+        <section class="main-layout">
+          <aside class="players-panel" aria-label="قائمة اللاعبين">
+            <div class="players-panel-head">
+              <strong>اللاعبون</strong>
+              <span id="playersCountMeta" class="muted-meta tabular-nums">0</span>
+            </div>
+            <div id="playersList" class="players-list"></div>
+          </aside>
+
+          <section id="detailPanel" class="detail-panel" aria-live="polite">
+            <div class="empty-state">
+              اختر لاعباً من القائمة أو ابحث عنه لعرض حالة الحظر، تنفيذ حظر جديد، تعديله، أو رفعه.
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <!-- نافذة حظر اللاعب / تعديل الحظر -->
+    <div
+      id="banModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="banModalTitle"
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h3 id="banModalTitle" class="modal-title">حظر اللاعب من الشات العام</h3>
+            <p class="modal-subtitle">
+              الإدارة فقط تستطيع تنفيذ الحظر أو تعديله أو رفعه.
+            </p>
+          </div>
+          <button id="banModalCloseBtn" type="button" class="btn btn-ghost btn-sm">إغلاق</button>
+        </div>
+
+        <form id="banForm" class="modal-body" novalidate>
+          <div class="target-box">
+            <span class="meta-label">اللاعب المستهدف</span>
+            <div class="target-row">
+              <strong id="banTargetName">—</strong>
+              <code id="banTargetId" class="ref-code" dir="ltr">—</code>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">اختر مدة الحظر *</span>
+            <div class="duration-options">
+              <label class="duration-option">
+                <input type="radio" name="banDuration" value="1h" checked />
+                <div>
+                  <strong>حظر ساعة واحدة</strong>
+                  <span>منع اللاعب من الكتابة في الشات العام لمدة ساعة واحدة.</span>
+                </div>
+              </label>
+
+              <label class="duration-option">
+                <input type="radio" name="banDuration" value="24h" />
+                <div>
+                  <strong>حظر 24 ساعة</strong>
+                  <span>منع اللاعب من الكتابة في الشات العام لمدة 24 ساعة.</span>
+                </div>
+              </label>
+
+              <label class="duration-option is-permanent">
+                <input type="radio" name="banDuration" value="permanent" />
+                <div>
+                  <strong>حظر دائم</strong>
+                  <span>منع اللاعب من الكتابة في الشات العام بشكل دائم حتى تقوم الإدارة برفع الحظر.</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="banAdminNameInput" class="field-label">اسم الإداري الذي نفّذ القرار *</label>
+            <input
+              id="banAdminNameInput"
+              type="text"
+              class="input-control"
+              maxlength="80"
+              placeholder="مثال: إدارة ملوك الأعماق / اسم المشرف"
+              required
+            />
+          </div>
+
+          <div class="field-group">
+            <label for="banReasonInput" class="field-label">سبب الحظر *</label>
+            <textarea
+              id="banReasonInput"
+              class="input-control"
+              rows="3"
+              maxlength="300"
+              placeholder="اكتب سبب الحظر بوضوح ليظهر للاعب داخل الشات العام..."
+              required
+            ></textarea>
+            <span class="field-hint">الحد الأقصى 300 حرف.</span>
+          </div>
+
+          <div id="banModalError" class="alert-box alert-error hidden" role="alert"></div>
+
+          <div class="modal-actions">
+            <button id="banCancelBtn" type="button" class="btn btn-secondary">إلغاء</button>
+            <button id="banSubmitBtn" type="submit" class="btn btn-danger">تنفيذ الحظر</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="./config.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

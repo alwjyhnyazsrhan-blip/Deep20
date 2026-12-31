@@ -26,8 +26,14 @@ import {
 import { notifyNewTransferOrder } from "./orderNotifications";
 import {
   getPlayerDetailForAdmin,
+  liftPlayerChatBan,
   searchPlayersForAdmin,
+  setPlayerChatBan,
 } from "./adminPlayersStore";
+import {
+  buildChatBanBlockedMessageAr,
+  normalizeChatBan,
+} from "../shared/chatBan";
 import { createRateLimiter, getClientIp } from "./rateLimiter";
 import {
   MAX_BUILDING_LEVEL,
@@ -66,6 +72,8 @@ const PROTECTED_USER_DATA_FIELDS = new Set([
   "currentDeviceId",
   "sessionStatus",
   "push_subscription",
+  "chatBan",
+  "chatBanHistory",
 ]);
 
 function safeJsonForScript(value: unknown): string {
@@ -306,7 +314,7 @@ export function createApiApp(): express.Express {
       res.setHeader("Vary", "Origin");
     }
 
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-admin-token");
     res.setHeader("Access-Control-Max-Age", "86400");
 
@@ -829,12 +837,14 @@ export function createApiApp(): express.Express {
         query: req.query.q,
         sort: req.query.sort,
         limit: req.query.limit,
+        banFilter: req.query.banFilter,
       });
 
       return res.json({
         success: true,
         players: result.players,
         totalMatched: result.totalMatched,
+        bannedTotal: result.bannedTotal,
         scannedCount: result.scannedCount,
         sort: result.sort,
         truncatedScan: result.truncatedScan,
@@ -872,6 +882,195 @@ export function createApiApp(): express.Express {
       return res.status(status).json({
         success: false,
         error: error?.message || "تعذر جلب ملف اللاعب من قاعدة البيانات.",
+      });
+    }
+  });
+
+  // Admin-only: ban or edit a player's global chat ban (1h | 24h | permanent)
+  app.post("/api/admin/players/:playerId/ban", requireAdmin, async (req: AdminAuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    try {
+      const result = await setPlayerChatBan(supabase, {
+        playerId: req.params.playerId,
+        duration: req.body?.duration,
+        reason: req.body?.reason,
+        adminName: req.body?.adminName,
+        adminIdentity: req.adminIdentity || "admin",
+      });
+
+      if (!result.ok) {
+        return res.status(result.status).json({
+          success: false,
+          error: result.error,
+        });
+      }
+
+      return res.json({
+        success: true,
+        playerId: result.playerId,
+        chatBan: result.chatBan,
+        chatBanHistory: result.chatBanHistory,
+        action: result.action,
+      });
+    } catch (error: any) {
+      console.error("[POST /api/admin/players/:playerId/ban] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "تعذر تنفيذ قرار الحظر.",
+      });
+    }
+  });
+
+  const handleAdminUnbanPlayer = async (req: AdminAuthRequest, res: express.Response) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    try {
+      const result = await liftPlayerChatBan(supabase, {
+        playerId: req.params.playerId,
+        adminName: req.body?.adminName,
+        adminIdentity: req.adminIdentity || "admin",
+      });
+
+      if (!result.ok) {
+        return res.status(result.status).json({
+          success: false,
+          error: result.error,
+        });
+      }
+
+      return res.json({
+        success: true,
+        playerId: result.playerId,
+        chatBan: null,
+        previousBan: result.previousBan,
+        chatBanHistory: result.chatBanHistory,
+      });
+    } catch (error: any) {
+      console.error("[UNBAN /api/admin/players/:playerId/ban] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "تعذر رفع الحظر عن اللاعب.",
+      });
+    }
+  };
+
+  // Admin-only: lift a player's global chat ban
+  app.post("/api/admin/players/:playerId/unban", requireAdmin, handleAdminUnbanPlayer);
+  app.delete("/api/admin/players/:playerId/ban", requireAdmin, handleAdminUnbanPlayer);
+
+  const globalChatSendLimiter = createRateLimiter({
+    keyPrefix: "global_chat_send",
+    windowMs: 60 * 1000,
+    max: 30,
+    keyGenerator: (req) => `chat:${(req as AuthRequest).user?.uid || getClientIp(req)}`,
+    message: "أرسلت عدداً كبيراً من الرسائل بسرعة. يرجى الانتظار قليلاً.",
+  });
+
+  // Server-enforced global chat send endpoint (blocks banned players before inserting into public.chats)
+  app.post("/api/chat/global", requireAuth, globalChatSendLimiter, async (req: AuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        return res.status(401).json({ success: false, error: "غير مصرح: معرّف اللاعب مفقود." });
+      }
+
+      const rawMessage = typeof req.body?.message === "string" ? req.body.message : "";
+      const cleanMessage = rawMessage.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, 1000);
+      if (!cleanMessage) {
+        return res.status(400).json({
+          success: false,
+          error: "نص الرسالة فارغ.",
+        });
+      }
+
+      const { data: userRow, error: userErr } = await supabase
+        .from("users")
+        .select("id, name, avatar, data")
+        .eq("id", uid)
+        .maybeSingle();
+
+      if (userErr) {
+        console.error("[POST /api/chat/global] User lookup error:", userErr);
+        return res.status(500).json({
+          success: false,
+          error: "تعذر التحقق من حالة حسابك قبل إرسال الرسالة.",
+        });
+      }
+
+      if (!userRow) {
+        return res.status(404).json({
+          success: false,
+          error: "لم يتم العثور على حسابك في قاعدة البيانات.",
+        });
+      }
+
+      const rowData = userRow.data && typeof userRow.data === "object" ? userRow.data : {};
+      const activeBan = normalizeChatBan(rowData.chatBan, Date.now());
+      if (activeBan) {
+        return res.status(403).json({
+          success: false,
+          code: "CHAT_BANNED",
+          chatBan: activeBan,
+          error: buildChatBanBlockedMessageAr(activeBan),
+        });
+      }
+
+      const rawUserName = typeof req.body?.userName === "string" ? req.body.userName : "";
+      const cleanUserName = (
+        rawUserName.replace(/[\u0000-\u001f\u007f]/g, "").trim() ||
+        String(rowData.username || userRow.name || req.user?.name || "قبطان").trim()
+      ).slice(0, 64);
+
+      const rawAvatar = typeof req.body?.userAvatar === "string" ? req.body.userAvatar.trim() : "";
+      let safeAvatar = String(rowData.avatar || userRow.avatar || "⚓").trim();
+      if (rawAvatar && rawAvatar.length <= 500 && !rawAvatar.toLowerCase().startsWith("javascript:")) {
+        safeAvatar = rawAvatar;
+      }
+      if (safeAvatar.length > 500 || safeAvatar.toLowerCase().startsWith("javascript:")) {
+        safeAvatar = "⚓";
+      }
+
+      const nowIso = new Date().toISOString();
+      const chatId = crypto.randomUUID();
+      const { data: inserted, error: insertErr } = await supabase
+        .from("chats")
+        .insert([
+          {
+            id: chatId,
+            user_id: uid,
+            user_name: cleanUserName,
+            user_avatar: safeAvatar,
+            message: cleanMessage,
+            channel: "global",
+            created_at: nowIso,
+          },
+        ])
+        .select()
+        .single();
+
+      if (insertErr) {
+        console.error("[POST /api/chat/global] Supabase insert error:", insertErr);
+        return res.status(500).json({
+          success: false,
+          error: insertErr.message || "تعذر حفظ الرسالة في الشات العام.",
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: inserted,
+      });
+    } catch (error: any) {
+      console.error("[POST /api/chat/global] unexpected error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "حدث خطأ غير متوقع أثناء إرسال الرسالة.",
       });
     }
   });
@@ -957,12 +1156,14 @@ export function createApiApp(): express.Express {
         req.body?.level !== undefined ||
         req.body?.role !== undefined ||
         req.body?.isAdmin !== undefined ||
-        req.body?.fulfilledPaymentIds !== undefined
+        req.body?.fulfilledPaymentIds !== undefined ||
+        req.body?.chatBan !== undefined ||
+        req.body?.chatBanHistory !== undefined
       ) {
         return res.status(403).json({
           success: false,
           code: "PROTECTED_FIELDS_REJECTED",
-          error: "لا يُسمح بتعديل الذهب أو الجواهر أو المستوى أو الصلاحيات مباشرة من الواجهة.",
+          error: "لا يُسمح بتعديل الذهب أو الجواهر أو المستوى أو الصلاحيات أو حالة الحظر مباشرة من الواجهة.",
         });
       }
 

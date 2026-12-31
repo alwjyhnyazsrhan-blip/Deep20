@@ -239,7 +239,13 @@ import {
 import {
   callServerBuildingUpgrade,
   callServerShipPurchase,
+  sendGlobalChatMessageViaServer,
 } from './services/progressionApi';
+import {
+  buildChatBanBlockedMessageAr,
+  normalizeChatBan,
+  type ChatBanState,
+} from './shared/chatBan';
 import {
   MAX_OWNED_PER_SHIP_TYPE,
   countOwnedShipsBySpec,
@@ -2122,19 +2128,45 @@ export default function App() {
     // Only genuine player-typed messages are allowed in General Chat; block all automated notices
     if (shouldHideFromGeneralChat(sender, text)) return;
 
+    const activeBan = normalizeChatBan(chatBanRef.current, Date.now());
+    if (activeBan) {
+      showToast(buildChatBanBlockedMessageAr(activeBan), 'error');
+      return;
+    }
+
     const activeUser = auth.currentUser || currentUser;
     if (!activeUser) return;
     const now = new Date();
-    const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
     const rawAvatar = String(avatarIcon || '⚓');
     const safeAvatar = rawAvatar.length <= 500 ? rawAvatar : '⚓';
+    const safeSender = String(sender || getEffectiveUsername() || '').slice(0, 64);
+    const safeText = String(text || '').slice(0, 1000);
 
     try {
+      const serverResp = await sendGlobalChatMessageViaServer({
+        userId: activeUser.uid,
+        email: activeUser.email,
+        name: safeSender,
+        userName: safeSender,
+        userAvatar: safeAvatar,
+        message: safeText,
+      });
+
+      if (serverResp.handled) {
+        if (serverResp.banned) {
+          const nextBan = normalizeChatBan(serverResp.chatBan, Date.now());
+          chatBanRef.current = nextBan;
+          setChatBan(nextBan);
+          showToast(serverResp.error || 'تم منعك من الكتابة في الشات العام.', 'error');
+        }
+        return;
+      }
+
       await insertChatMessage({
         userId: activeUser.uid,
-        userName: String(sender || getEffectiveUsername() || '').slice(0, 64),
+        userName: safeSender,
         userAvatar: safeAvatar,
-        message: String(text || '').slice(0, 1000),
+        message: safeText,
         channel: 'global',
         createdAt: now.toISOString(),
       });
@@ -5064,6 +5096,8 @@ export default function App() {
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [privateChatMessages, setPrivateChatMessages] = useState<ChatMessage[]>([]);
+  const [chatBan, setChatBan] = useState<ChatBanState | null>(null);
+  const chatBanRef = useRef<ChatBanState | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
   // --- Selection and Overlay states ---
@@ -6548,6 +6582,12 @@ export default function App() {
     } else if (isInitial) {
       blackDeathHitsRef.current = 0;
       setBlackDeathHits(0);
+    }
+
+    if (data.chatBan !== undefined || isInitial) {
+      const normalizedBan = normalizeChatBan(data.chatBan, Date.now());
+      chatBanRef.current = normalizedBan;
+      setChatBan(normalizedBan);
     }
 
     if (data.activeAd !== undefined) {
@@ -15718,6 +15758,14 @@ export default function App() {
     const msgText = chatInput.trim().slice(0, 1000);
     if (!msgText) return;
 
+    const localActiveBan = normalizeChatBan(chatBanRef.current, Date.now());
+    if (localActiveBan) {
+      chatBanRef.current = localActiveBan;
+      setChatBan(localActiveBan);
+      showToast(buildChatBanBlockedMessageAr(localActiveBan), 'error');
+      return;
+    }
+
     const authUser = auth.currentUser;
     const activeUid = authUser?.uid || '';
     if (!activeUid) {
@@ -15750,16 +15798,41 @@ export default function App() {
     setChatMessages(prev => [...prev, optimisticMsg]);
     setChatInput('');
 
-    // 2. Persist directly to Supabase 'chats' table
+    // 2. Persist via server-enforced global chat endpoint (checks admin chatBan before insert)
     try {
-      const data = await insertChatMessage({
+      const serverResp = await sendGlobalChatMessageViaServer({
         userId: activeUid,
+        email: authUser?.email || '',
+        name: myDisplayName,
         userName: myDisplayName,
         userAvatar: safeAvatarForDb,
         message: msgText,
-        channel: 'global',
-        createdAt: createdAtIso
       });
+
+      let data: any = null;
+      if (serverResp.handled) {
+        if (serverResp.banned) {
+          const nextBan = normalizeChatBan(serverResp.chatBan, Date.now());
+          chatBanRef.current = nextBan;
+          setChatBan(nextBan);
+          setChatMessages(prev => prev.filter(m => m.id !== tempId));
+          showToast(serverResp.error || 'تم منعك من الكتابة في الشات العام.', 'error');
+          return;
+        }
+        if (!serverResp.success) {
+          throw new Error(serverResp.error || 'تعذر إرسال الرسالة عبر الخادم.');
+        }
+        data = serverResp.message;
+      } else {
+        data = await insertChatMessage({
+          userId: activeUid,
+          userName: myDisplayName,
+          userAvatar: safeAvatarForDb,
+          message: msgText,
+          channel: 'global',
+          createdAt: createdAtIso
+        });
+      }
 
       const realId = data?.id ? String(data.id) : ('msg_' + Date.now());
       setChatMessages(prev => {
@@ -20405,6 +20478,7 @@ export default function App() {
           unreadPrivateCount={unreadPrivateCount}
           onPrivateTabViewed={handlePrivateTabViewed}
           resolveCanonicalUid={resolveCanonicalUid}
+          chatBan={chatBan}
           />
       )}
 

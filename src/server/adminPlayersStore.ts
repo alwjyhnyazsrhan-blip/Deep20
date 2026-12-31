@@ -1,5 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listTransferOrdersForUser, type ManualTransferOrder } from "./transferOrdersStore";
+import {
+  CHAT_BAN_MAX_ADMIN_NAME_LENGTH,
+  CHAT_BAN_MAX_REASON_LENGTH,
+  computeChatBanExpiryIso,
+  isValidChatBanDuration,
+  normalizeChatBan,
+  sanitizeChatBanText,
+  type ChatBanHistoryEntry,
+  type ChatBanState,
+} from "../shared/chatBan";
 
 export type AdminPlayerSort = "gold" | "gems" | "profits" | "assets" | "recent";
 
@@ -72,6 +82,7 @@ export interface AdminPlayerSummary {
   storedFishTotal: number;
   updatedAt: string | null;
   lastActiveAt: string | null;
+  chatBan: ChatBanState | null;
 }
 
 export interface AdminPlayerDetail extends AdminPlayerSummary {
@@ -101,6 +112,7 @@ export interface AdminPlayerDetail extends AdminPlayerSummary {
   approvedTransfersSar: number;
   approvedTransfersGems: number;
   pendingTransfersCount: number;
+  chatBanHistory: ChatBanHistoryEntry[];
 }
 
 const MAX_SCAN_ROWS = 1000;
@@ -561,6 +573,7 @@ function computePlayerStats(row: Record<string, any>, nowMs: number) {
     storedFishTotal,
     updatedAt,
     lastActiveAt,
+    chatBan: normalizeChatBan(data.chatBan, nowMs),
   };
 
   return {
@@ -612,12 +625,50 @@ function comparePlayers(a: AdminPlayerSummary, b: AdminPlayerSummary, sort: Admi
   return bMs - aMs || b.gold - a.gold;
 }
 
+export type AdminPlayerBanFilter = "all" | "banned" | "unbanned";
+
+function normalizeBanFilter(raw: unknown): AdminPlayerBanFilter {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "banned") return "banned";
+  if (s === "unbanned" || s === "active") return "unbanned";
+  return "all";
+}
+
+function sanitizeBanHistory(raw: unknown): ChatBanHistoryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ChatBanHistoryEntry[] = [];
+  for (const item of raw.slice(0, MAX_BAN_HISTORY_ENTRIES)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const action = obj.action === "edit" || obj.action === "unban" ? obj.action : "ban";
+    const type =
+      obj.type === "1h" || obj.type === "24h" || obj.type === "permanent" ? obj.type : null;
+    const atRaw = typeof obj.at === "string" ? obj.at : "";
+    const at = Number.isFinite(Date.parse(atRaw)) ? new Date(Date.parse(atRaw)).toISOString() : "";
+    if (!at) continue;
+    const expRaw = typeof obj.expiresAt === "string" ? obj.expiresAt : "";
+    const expiresAt =
+      expRaw && Number.isFinite(Date.parse(expRaw)) ? new Date(Date.parse(expRaw)).toISOString() : null;
+    out.push({
+      action,
+      type,
+      reason: sanitizeChatBanText(obj.reason, CHAT_BAN_MAX_REASON_LENGTH),
+      adminName: sanitizeChatBanText(obj.adminName, CHAT_BAN_MAX_ADMIN_NAME_LENGTH) || "الإدارة",
+      adminIdentity: sanitizeChatBanText(obj.adminIdentity, 120) || "admin",
+      at,
+      expiresAt,
+    });
+  }
+  return out;
+}
+
 export async function searchPlayersForAdmin(
   supabase: SupabaseClient,
-  options: { query?: unknown; sort?: unknown; limit?: unknown }
+  options: { query?: unknown; sort?: unknown; limit?: unknown; banFilter?: unknown }
 ): Promise<{
   players: AdminPlayerSummary[];
   totalMatched: number;
+  bannedTotal: number;
   scannedCount: number;
   sort: AdminPlayerSort;
   truncatedScan: boolean;
@@ -625,6 +676,7 @@ export async function searchPlayersForAdmin(
   const query = normalizeSearchQuery(options.query);
   const sort = normalizePlayerSort(options.sort);
   const limit = normalizePlayerLimit(options.limit);
+  const banFilter = normalizeBanFilter(options.banFilter);
   const nowMs = Date.now();
 
   const { data: rows, error } = await supabase
@@ -664,9 +716,13 @@ export async function searchPlayersForAdmin(
     }
   }
 
+  let bannedTotal = 0;
   const summaries: AdminPlayerSummary[] = [];
   for (const row of combinedRows) {
     const { summary } = computePlayerStats(row, nowMs);
+    if (summary.chatBan) bannedTotal += 1;
+    if (banFilter === "banned" && !summary.chatBan) continue;
+    if (banFilter === "unbanned" && summary.chatBan) continue;
     if (lowerQ) {
       const idMatch = summary.id.toLowerCase().includes(lowerQ);
       const nameMatch = summary.name.toLowerCase().includes(lowerQ);
@@ -681,6 +737,7 @@ export async function searchPlayersForAdmin(
   return {
     players: summaries.slice(0, limit),
     totalMatched: summaries.length,
+    bannedTotal,
     scannedCount: combinedRows.length,
     sort,
     truncatedScan: rawRows.length >= MAX_SCAN_ROWS,
@@ -749,6 +806,237 @@ export async function getPlayerDetailForAdmin(
       approvedTransfersSar,
       approvedTransfersGems,
       pendingTransfersCount: pendingOrders.length,
+      chatBanHistory: sanitizeBanHistory(toSafeRecord(row.data).chatBanHistory),
     },
   };
 }
+
+const MAX_BAN_HISTORY_ENTRIES = 20;
+
+export async function setPlayerChatBan(
+  supabase: SupabaseClient,
+  params: {
+    playerId: unknown;
+    duration: unknown;
+    reason: unknown;
+    adminName: unknown;
+    adminIdentity: string;
+  }
+): Promise<
+  | {
+      ok: true;
+      playerId: string;
+      chatBan: ChatBanState;
+      chatBanHistory: ChatBanHistoryEntry[];
+      action: "ban" | "edit";
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const playerId = normalizePlayerIdParam(params.playerId);
+  if (!playerId) {
+    return { ok: false, status: 400, error: "معرّف اللاعب غير صالح." };
+  }
+
+  if (!isValidChatBanDuration(params.duration)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "مدة الحظر غير صالحة. الخيارات المتاحة: ساعة واحدة أو 24 ساعة أو دائم.",
+    };
+  }
+
+  const reason = sanitizeChatBanText(params.reason, CHAT_BAN_MAX_REASON_LENGTH);
+  if (reason.length < 2) {
+    return { ok: false, status: 400, error: "يرجى كتابة سبب واضح للحظر (حرفين على الأقل)." };
+  }
+
+  const fallbackAdminName =
+    sanitizeChatBanText(params.adminIdentity, CHAT_BAN_MAX_ADMIN_NAME_LENGTH) || "الإدارة";
+  const adminName =
+    sanitizeChatBanText(params.adminName, CHAT_BAN_MAX_ADMIN_NAME_LENGTH) || fallbackAdminName;
+  const safeIdentity =
+    sanitizeChatBanText(params.adminIdentity, 120) || "admin";
+
+  const { data: row, error: readErr } = await supabase
+    .from("users")
+    .select("id, data")
+    .eq("id", playerId)
+    .maybeSingle();
+
+  if (readErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `تعذر قراءة حساب اللاعب من Supabase (${readErr.message}).`,
+    };
+  }
+  if (!row) {
+    return {
+      ok: false,
+      status: 404,
+      error: "لم يتم العثور على لاعب بهذا المعرّف في قاعدة البيانات.",
+    };
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const existingData = row.data && typeof row.data === "object" ? { ...row.data } : {};
+  const previousActiveBan = normalizeChatBan(existingData.chatBan, nowMs);
+  const action: "ban" | "edit" = previousActiveBan ? "edit" : "ban";
+  const expiresAt = computeChatBanExpiryIso(params.duration, nowMs);
+
+  const nextBan: ChatBanState = {
+    active: true,
+    type: params.duration,
+    reason,
+    bannedBy: adminName,
+    bannedAt: previousActiveBan ? previousActiveBan.bannedAt : nowIso,
+    expiresAt,
+    updatedAt: nowIso,
+    updatedBy: adminName,
+  };
+
+  const prevHistory = Array.isArray(existingData.chatBanHistory)
+    ? (existingData.chatBanHistory as ChatBanHistoryEntry[])
+    : [];
+  const nextHistory: ChatBanHistoryEntry[] = [
+    {
+      action,
+      type: params.duration,
+      reason,
+      adminName,
+      adminIdentity: safeIdentity,
+      at: nowIso,
+      expiresAt,
+    },
+    ...prevHistory,
+  ].slice(0, MAX_BAN_HISTORY_ENTRIES);
+
+  const updatedData = {
+    ...existingData,
+    chatBan: nextBan,
+    chatBanHistory: nextHistory,
+    updatedAt: nowIso,
+  };
+
+  const { error: writeErr } = await supabase
+    .from("users")
+    .update({ data: updatedData, updated_at: nowIso })
+    .eq("id", playerId);
+
+  if (writeErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `تعذر حفظ قرار الحظر في قاعدة البيانات (${writeErr.message}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    playerId,
+    chatBan: nextBan,
+    chatBanHistory: nextHistory,
+    action,
+  };
+}
+
+export async function liftPlayerChatBan(
+  supabase: SupabaseClient,
+  params: {
+    playerId: unknown;
+    adminName?: unknown;
+    adminIdentity: string;
+  }
+): Promise<
+  | {
+      ok: true;
+      playerId: string;
+      previousBan: ChatBanState | null;
+      chatBanHistory: ChatBanHistoryEntry[];
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const playerId = normalizePlayerIdParam(params.playerId);
+  if (!playerId) {
+    return { ok: false, status: 400, error: "معرّف اللاعب غير صالح." };
+  }
+
+  const fallbackAdminName =
+    sanitizeChatBanText(params.adminIdentity, CHAT_BAN_MAX_ADMIN_NAME_LENGTH) || "الإدارة";
+  const adminName =
+    sanitizeChatBanText(params.adminName, CHAT_BAN_MAX_ADMIN_NAME_LENGTH) || fallbackAdminName;
+  const safeIdentity =
+    sanitizeChatBanText(params.adminIdentity, 120) || "admin";
+
+  const { data: row, error: readErr } = await supabase
+    .from("users")
+    .select("id, data")
+    .eq("id", playerId)
+    .maybeSingle();
+
+  if (readErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `تعذر قراءة حساب اللاعب من Supabase (${readErr.message}).`,
+    };
+  }
+  if (!row) {
+    return {
+      ok: false,
+      status: 404,
+      error: "لم يتم العثور على لاعب بهذا المعرّف في قاعدة البيانات.",
+    };
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const existingData = row.data && typeof row.data === "object" ? { ...row.data } : {};
+  const previousBan = normalizeChatBan(existingData.chatBan, nowMs);
+
+  const prevHistory = Array.isArray(existingData.chatBanHistory)
+    ? (existingData.chatBanHistory as ChatBanHistoryEntry[])
+    : [];
+  const unbanEntry: ChatBanHistoryEntry = {
+    action: "unban",
+    type: null,
+    reason: previousBan ? `رفع الحظر السابق (${previousBan.reason})` : "رفع الحظر من الإدارة",
+    adminName,
+    adminIdentity: safeIdentity,
+    at: nowIso,
+    expiresAt: null,
+  };
+  const nextHistory: ChatBanHistoryEntry[] = [unbanEntry, ...prevHistory].slice(
+    0,
+    MAX_BAN_HISTORY_ENTRIES
+  );
+
+  const updatedData = {
+    ...existingData,
+    chatBan: null,
+    chatBanHistory: nextHistory,
+    updatedAt: nowIso,
+  };
+
+  const { error: writeErr } = await supabase
+    .from("users")
+    .update({ data: updatedData, updated_at: nowIso })
+    .eq("id", playerId);
+
+  if (writeErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `تعذر رفع الحظر في قاعدة البيانات (${writeErr.message}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    playerId,
+    previousBan,
+    chatBanHistory: nextHistory,
+  };
+}
+

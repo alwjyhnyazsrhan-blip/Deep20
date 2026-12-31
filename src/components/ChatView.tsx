@@ -23,6 +23,14 @@ import {
   Gift 
 } from 'lucide-react';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel } from '../utils/chatFilter';
+import {
+  CHAT_BAN_DURATION_LABELS,
+  buildChatBanBlockedMessageAr,
+  formatChatBanExpiryAr,
+  formatChatBanRemainingAr,
+  normalizeChatBan,
+  type ChatBanState,
+} from '../shared/chatBan';
 
 export interface ChatMessage {
   id: string;
@@ -75,6 +83,7 @@ interface ChatViewProps {
   unreadPrivateCount?: number;
   onPrivateTabViewed?: () => void;
   resolveCanonicalUid?: (rawUid?: string) => string;
+  chatBan?: ChatBanState | null;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -104,9 +113,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
   unreadPrivateCount = 0,
   onPrivateTabViewed,
   resolveCanonicalUid,
+  chatBan = null,
 }) => {
   // 3 Top Tabs: العام | الخاص | الأصدقاء
   const [activeTab, setActiveTab] = useState<'general' | 'private' | 'friends'>(initialTab);
+  const [banTickNow, setBanTickNow] = useState<number>(() => Date.now());
+  const activeGlobalBan = useMemo(
+    () => normalizeChatBan(chatBan, banTickNow),
+    [chatBan, banTickNow]
+  );
+
+  useEffect(() => {
+    const initialActive = normalizeChatBan(chatBan, Date.now());
+    setBanTickNow(Date.now());
+    if (!initialActive || initialActive.type === 'permanent' || !initialActive.expiresAt) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setBanTickNow(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [chatBan]);
   const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showActionMenu, setShowActionMenu] = useState(false);
@@ -553,6 +580,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
       if (sendPrivateChatMessage) {
         void sendPrivateChatMessage(selectedWhisperTarget.uid, selectedWhisperTarget.name, trimmed);
       }
+      return;
+    }
+    if (activeGlobalBan) {
+      e.preventDefault();
+      showToast?.(buildChatBanBlockedMessageAr(activeGlobalBan, Date.now()), 'error');
       return;
     }
     sendChatMessage(e);
@@ -1857,8 +1889,80 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         )}
 
-        {/* ===================== BOTTOM DOCK BAR (Left: Emoji + Gift/Actions | Center: Input | Right: Golden Send) ===================== */}
-        {activeTab !== 'friends' && (
+        {/* ===================== BOTTOM DOCK BAR (or Global Chat Ban Notice) ===================== */}
+        {activeTab === 'general' && activeGlobalBan && (
+          <div
+            role="alert"
+            dir="rtl"
+            style={{
+              marginTop: '6px',
+              padding: '14px 16px',
+              paddingBottom: 'max(14px, env(safe-area-inset-bottom, 14px))',
+              background: 'linear-gradient(180deg, rgba(69, 10, 10, 0.96) 0%, rgba(28, 12, 16, 0.98) 100%)',
+              border: '2px solid #ef4444',
+              borderRadius: '14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              flexShrink: 0,
+              position: 'relative',
+              zIndex: 10,
+              boxShadow: 'inset 0 0 18px rgba(239, 68, 68, 0.2), 0 4px 16px rgba(0,0,0,0.65)',
+              color: '#fee2e2',
+              fontFamily: "'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif",
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '21px', fontWeight: 900, color: '#fca5a5' }}>
+                <Ban style={{ width: '24px', height: '24px', color: '#ef4444', flexShrink: 0 }} />
+                <span>أنت محظور من الكتابة في الشات العام</span>
+              </div>
+              <span
+                style={{
+                  background: 'rgba(239, 68, 68, 0.22)',
+                  border: '1px solid rgba(248, 113, 113, 0.6)',
+                  color: '#fecaca',
+                  padding: '3px 10px',
+                  borderRadius: '8px',
+                  fontSize: '16px',
+                  fontWeight: 800,
+                }}
+              >
+                {CHAT_BAN_DURATION_LABELS[activeGlobalBan.type]}
+              </span>
+            </div>
+
+            <div style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.5, color: '#ffffff' }}>
+              <span style={{ color: '#fca5a5', fontWeight: 900 }}>السبب: </span>
+              {activeGlobalBan.reason}
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 18px', fontSize: '16px', fontWeight: 700, color: '#fecaca' }}>
+              <span>
+                <strong style={{ color: '#fca5a5' }}>الإداري: </strong>
+                {activeGlobalBan.bannedBy}
+              </span>
+              {activeGlobalBan.type === 'permanent' || !activeGlobalBan.expiresAt ? (
+                <span>
+                  <strong style={{ color: '#fca5a5' }}>المدة: </strong>
+                  حظر دائم حتى تقوم الإدارة برفعه
+                </span>
+              ) : (
+                <>
+                  <span>
+                    <strong style={{ color: '#fca5a5' }}>ينتهي في: </strong>
+                    {formatChatBanExpiryAr(activeGlobalBan.expiresAt)}
+                  </span>
+                  <span style={{ direction: 'ltr', unicodeBidi: 'isolate', color: '#fde047', fontWeight: 900 }}>
+                    {formatChatBanRemainingAr(activeGlobalBan.expiresAt, banTickNow)}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab !== 'friends' && !(activeTab === 'general' && activeGlobalBan) && (
         <div
           style={{
             marginTop: '6px',
