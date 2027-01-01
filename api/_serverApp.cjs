@@ -2343,6 +2343,245 @@ async function liftPlayerChatBan(supabase, params) {
     chatBanHistory: nextHistory
   };
 }
+var MAX_RESET_HISTORY_ENTRIES = 10;
+function normalizeResetMode(raw) {
+  return String(raw || "").trim().toLowerCase() === "keep_weapons_crew" ? "keep_weapons_crew" : "full";
+}
+function sanitizeResetReason(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 240);
+}
+function buildStarterShips() {
+  return [
+    {
+      id: "s1",
+      name: "\u0642\u0627\u0631\u0628",
+      status: "docked",
+      left: "26%",
+      top: "32%",
+      scaleX: 1,
+      moving: false,
+      exists: true,
+      crewPower: 0,
+      hasNetUpgrade: false,
+      hasEngineUpgrade: false,
+      level: 1,
+      hook: 50,
+      cargo: 500,
+      heart: 500,
+      maxHeart: 500,
+      energySyncedToCargo: true,
+      durationStr: "4\u062F",
+      power: 10,
+      armor: 10,
+      fishTypes: ["\u0647\u0627\u0645\u0648\u0631"],
+      imgEmoji: "\u{1F6F6}"
+    },
+    {
+      id: "s2",
+      name: "\u0642\u0627\u0631\u0628",
+      status: "docked",
+      left: "24%",
+      top: "47%",
+      scaleX: 1,
+      moving: false,
+      exists: false,
+      crewPower: 0,
+      hasNetUpgrade: false,
+      hasEngineUpgrade: false,
+      level: 1,
+      hook: 50,
+      cargo: 500,
+      heart: 500,
+      maxHeart: 500,
+      energySyncedToCargo: true,
+      durationStr: "4\u062F",
+      power: 10,
+      armor: 10,
+      fishTypes: ["\u0647\u0627\u0645\u0648\u0631"],
+      imgEmoji: "\u{1F6F6}"
+    },
+    {
+      id: "s3",
+      name: "\u0642\u0627\u0631\u0628",
+      status: "docked",
+      left: "23%",
+      top: "62%",
+      scaleX: 1,
+      moving: false,
+      exists: false,
+      crewPower: 0,
+      hasNetUpgrade: false,
+      hasEngineUpgrade: false,
+      level: 1,
+      hook: 50,
+      cargo: 500,
+      heart: 500,
+      maxHeart: 500,
+      energySyncedToCargo: true,
+      durationStr: "4\u062F",
+      power: 10,
+      armor: 10,
+      fishTypes: ["\u0647\u0627\u0645\u0648\u0631"],
+      imgEmoji: "\u{1F6F6}"
+    }
+  ];
+}
+function buildStarterQuests() {
+  return [
+    { id: "q1", title: "\u0635\u064A\u0627\u062F \u0627\u0644\u0623\u0646\u0634\u0648\u062C\u0629 \u0627\u0644\u0646\u0634\u064A\u0637", target: "\u0623\u0631\u0633\u0644 \u0627\u0644\u0633\u0641\u0646 \u0644\u0644\u0635\u064A\u062F 3 \u0645\u0631\u0627\u062A", progress: 0, max: 3, rewardGold: 100, rewardGems: 2, completed: false, claimed: false },
+    { id: "q2", title: "\u062A\u0648\u0633\u064A\u0639 \u0637\u0627\u0642\u0645 \u0627\u0644\u0642\u064A\u0627\u062F\u0629", target: "\u0642\u0645 \u0628\u062A\u0639\u064A\u064A\u0646 \u0628\u062D\u0627\u0631 \u0648\u0627\u062D\u062F \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644", progress: 0, max: 1, rewardGold: 150, rewardGems: 5, completed: false, claimed: false },
+    { id: "q3", title: "\u062F\u0639\u0645 \u0627\u0644\u062A\u062D\u0627\u0644\u0641 \u0627\u0644\u062D\u0644\u064A\u0641", target: "\u062A\u0628\u0631\u0639 \u0644\u0644\u062A\u062D\u0627\u0644\u0641 \u0628\u0640 50 \u0630\u0647\u0628", progress: 0, max: 50, rewardGold: 80, rewardGems: 1, completed: false, claimed: false }
+  ];
+}
+async function resetPlayerAccountForAdmin(supabase, params) {
+  const playerId = normalizePlayerIdParam(params.playerId);
+  if (!playerId) {
+    return { ok: false, status: 400, error: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0644\u0627\u0639\u0628 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D." };
+  }
+  const mode = normalizeResetMode(params.mode);
+  const reason = sanitizeResetReason(params.reason);
+  const safeAdmin = sanitizeResetReason(params.adminIdentity).slice(0, 120) || "admin";
+  const { data: row, error: readErr } = await supabase.from("users").select("id, name, email, avatar, tribe_id, data").eq("id", playerId).maybeSingle();
+  if (readErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `\u062A\u0639\u0630\u0631 \u0642\u0631\u0627\u0621\u0629 \u062D\u0633\u0627\u0628 \u0627\u0644\u0644\u0627\u0639\u0628 \u0645\u0646 Supabase (${readErr.message}).`
+    };
+  }
+  if (!row) {
+    return {
+      ok: false,
+      status: 404,
+      error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0644\u0627\u0639\u0628 \u0628\u0647\u0630\u0627 \u0627\u0644\u0645\u0639\u0631\u0651\u0641 \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A."
+    };
+  }
+  const existingData = toSafeRecord(row.data);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const preservedWeapons = mode === "keep_weapons_crew" ? toSafeRecord(existingData.weapons) : {
+    smallRocket: 0,
+    mediumRocket: 0,
+    largeRocket: 0,
+    adBomb: 0,
+    atomicBomb: 0
+  };
+  const preservedCrewInventory = mode === "keep_weapons_crew" ? toSafeRecord(existingData.crewInventory) : {};
+  const preservedCrewServices = mode === "keep_weapons_crew" ? toSafeRecord(existingData.crewServices) : {};
+  const prevResetHistory = Array.isArray(existingData.adminResetHistory) ? existingData.adminResetHistory : [];
+  const nextResetHistory = [
+    {
+      mode,
+      reason: reason || (mode === "keep_weapons_crew" ? "\u062A\u0635\u0641\u064A\u0631 \u0645\u0639 \u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0627\u0644\u0623\u0633\u0644\u062D\u0629 \u0648\u0627\u0644\u0637\u0648\u0627\u0642\u0645" : "\u062A\u0635\u0641\u064A\u0631 \u0643\u0627\u0645\u0644 \u0644\u0644\u062D\u0633\u0627\u0628"),
+      adminIdentity: safeAdmin,
+      at: nowIso
+    },
+    ...prevResetHistory
+  ].slice(0, MAX_RESET_HISTORY_ENTRIES);
+  const playerName = String(existingData.username || row.name || "\u0642\u0628\u0637\u0627\u0646 \u0628\u062F\u0648\u0646 \u0627\u0633\u0645").trim();
+  const nextData = {
+    // Identity & auth fields preserved so the player can keep logging in cleanly
+    userId: playerId,
+    ...existingData.googleUid !== void 0 ? { googleUid: existingData.googleUid } : {},
+    ...existingData.authProvider !== void 0 ? { authProvider: existingData.authProvider } : {},
+    ...existingData.migratedFromUid !== void 0 ? { migratedFromUid: existingData.migratedFromUid } : {},
+    ...existingData.email || row.email ? { email: existingData.email || row.email } : {},
+    ...existingData.username ? { username: existingData.username } : {},
+    ...row.name ? { name: row.name } : {},
+    avatar: existingData.avatar || row.avatar || "\u2693",
+    ...existingData.photoURL !== void 0 ? { photoURL: existingData.photoURL } : {},
+    ...existingData.server !== void 0 ? { server: existingData.server } : {},
+    ...existingData.country !== void 0 ? { country: existingData.country } : {},
+    ...existingData.countryFlag !== void 0 ? { countryFlag: existingData.countryFlag } : {},
+    ...existingData.countryName !== void 0 ? { countryName: existingData.countryName } : {},
+    ...existingData.role !== void 0 ? { role: existingData.role } : {},
+    ...existingData.isAdmin !== void 0 ? { isAdmin: existingData.isAdmin } : {},
+    ...existingData.currentSessionId !== void 0 ? { currentSessionId: existingData.currentSessionId } : {},
+    ...existingData.currentDeviceId !== void 0 ? { currentDeviceId: existingData.currentDeviceId } : {},
+    ...existingData.sessionStatus !== void 0 ? { sessionStatus: existingData.sessionStatus } : {},
+    ...existingData.lastLoginAt !== void 0 ? { lastLoginAt: existingData.lastLoginAt } : {},
+    ...existingData.lastLoginDevice !== void 0 ? { lastLoginDevice: existingData.lastLoginDevice } : {},
+    ...existingData.push_subscription !== void 0 ? { push_subscription: existingData.push_subscription } : {},
+    // Keep payment dedup list and moderation history intact
+    ...Array.isArray(existingData.fulfilledPaymentIds) ? { fulfilledPaymentIds: existingData.fulfilledPaymentIds } : {},
+    ...existingData.chatBan !== void 0 ? { chatBan: existingData.chatBan } : {},
+    ...Array.isArray(existingData.chatBanHistory) ? { chatBanHistory: existingData.chatBanHistory } : {},
+    // Reset progression, currencies, buildings, ships, fish, cards, tribe & logs
+    gold: 0,
+    gems: 0,
+    redGems: 0,
+    exp: 0,
+    level: 1,
+    totalProfits: 0,
+    totalEarnings: 0,
+    totalGoldEarned: 0,
+    lifetimeEarnings: 0,
+    fishStorageLevel: 1,
+    fishMarketLevel: 1,
+    marketLevel: 1,
+    shipTowerLevel: 1,
+    shipTowerUpgrade: null,
+    fishStorageUpgrade: null,
+    ships: buildStarterShips(),
+    reservedShips: [],
+    fishInventory: {},
+    discoveredFish: {},
+    fishFreshnessState: null,
+    shieldInventory: {},
+    activeAd: null,
+    quests: buildStarterQuests(),
+    weapons: preservedWeapons,
+    crewInventory: preservedCrewInventory,
+    crewServices: preservedCrewServices,
+    crewExpirations: {},
+    tribeId: null,
+    tribeName: "",
+    tribeDonations: 0,
+    donations: 0,
+    allianceShipStones: {},
+    lastTribeMonsterByTribe: {},
+    lastGoldDonateByTribe: {},
+    stealCooldowns: {},
+    battleReports: [],
+    attackLogs: [],
+    friends: [],
+    portDestroyed: false,
+    blackDeathHits: 0,
+    // Force connected clients to immediately accept the server reset without auto-saving stale state
+    lastActiveTime: nowMs,
+    lastServerGrantAt: nowIso,
+    lastAdminResetAt: nowIso,
+    adminResetHistory: nextResetHistory,
+    updatedAt: nowIso
+  };
+  const { error: writeErr } = await supabase.from("users").update({
+    gold: 0,
+    gems: 0,
+    level: 1,
+    tribe_id: null,
+    data: nextData,
+    updated_at: nowIso
+  }).eq("id", playerId);
+  if (writeErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `\u062A\u0639\u0630\u0631 \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062D\u0633\u0627\u0628 \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A (${writeErr.message}).`
+    };
+  }
+  try {
+    await supabase.from("tribe_members").delete().eq("user_id", playerId);
+  } catch {
+  }
+  return {
+    ok: true,
+    playerId,
+    mode,
+    resetAt: nowIso,
+    playerName
+  };
+}
 
 // src/server/rateLimiter.ts
 var MAX_STORE_ENTRIES = 1e4;
@@ -3383,6 +3622,44 @@ function createApiApp() {
   };
   app2.post("/api/admin/players/:playerId/unban", requireAdmin, handleAdminUnbanPlayer);
   app2.delete("/api/admin/players/:playerId/ban", requireAdmin, handleAdminUnbanPlayer);
+  app2.post("/api/admin/players/:playerId/reset", requireAdmin, async (req, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+    try {
+      const confirmation = typeof req.body?.confirmation === "string" ? req.body.confirmation.trim() : "";
+      if (confirmation !== "\u062A\u0635\u0641\u064A\u0631") {
+        return res.status(400).json({
+          success: false,
+          error: "\u064A\u0631\u062C\u0649 \u0643\u062A\u0627\u0628\u0629 \u0643\u0644\u0645\u0629 \xAB\u062A\u0635\u0641\u064A\u0631\xBB \u0644\u062A\u0623\u0643\u064A\u062F \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0639\u0645\u0644\u064A\u0629."
+        });
+      }
+      const result = await resetPlayerAccountForAdmin(supabase, {
+        playerId: req.params.playerId,
+        mode: req.body?.mode,
+        reason: req.body?.reason,
+        adminIdentity: req.adminIdentity || "admin"
+      });
+      if (!result.ok) {
+        return res.status(result.status).json({
+          success: false,
+          error: result.error
+        });
+      }
+      return res.json({
+        success: true,
+        playerId: result.playerId,
+        mode: result.mode,
+        resetAt: result.resetAt,
+        message: result.mode === "keep_weapons_crew" ? `\u062A\u0645 \u062A\u0635\u0641\u064A\u0631 \u062D\u0633\u0627\u0628 \xAB${result.playerName}\xBB \u0645\u0639 \u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0627\u0644\u0623\u0633\u0644\u062D\u0629 \u0648\u0627\u0644\u0637\u0648\u0627\u0642\u0645 \u0628\u0646\u062C\u0627\u062D.` : `\u062A\u0645 \u062A\u0635\u0641\u064A\u0631 \u062D\u0633\u0627\u0628 \xAB${result.playerName}\xBB \u0628\u0627\u0644\u0643\u0627\u0645\u0644 \u0628\u0646\u062C\u0627\u062D.`
+      });
+    } catch (error) {
+      console.error("[POST /api/admin/players/:playerId/reset] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "\u062A\u0639\u0630\u0631 \u062A\u0635\u0641\u064A\u0631 \u0627\u0644\u062D\u0633\u0627\u0628."
+      });
+    }
+  });
   const globalChatSendLimiter = createRateLimiter({
     keyPrefix: "global_chat_send",
     windowMs: 60 * 1e3,

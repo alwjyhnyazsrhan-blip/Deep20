@@ -452,6 +452,77 @@ ORDER_ALERT_WEBHOOK_URL=https://...</pre>
       </div>
     </div>
 
+    <!-- نافذة تأكيد تصفير الحساب -->
+    <div id="resetAccountModal" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+      <div class="reset-modal-card">
+        <div class="lightbox-header">
+          <h3 id="resetModalTitle" class="lightbox-title reset-modal-title">تصفير حساب لاعب</h3>
+          <button id="resetModalCloseBtn" type="button" class="btn btn-ghost btn-sm">إغلاق</button>
+        </div>
+        <form id="resetAccountForm" class="reset-modal-body" novalidate>
+          <div class="reset-target-box">
+            <strong id="resetTargetName">—</strong>
+            <code id="resetTargetId" dir="ltr" class="ref-code">—</code>
+            <p id="resetTargetSummary" class="reset-target-summary">—</p>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">اختر نوع التصفير</span>
+            <label class="reset-mode-option">
+              <input type="radio" name="resetMode" value="full" checked />
+              <div>
+                <strong>تصفير كامل للحساب</strong>
+                <span>تصفير الذهب، الجواهر، المستوى، السفن (العودة لقارب البداية)، المخازن، الأسماك، الأسلحة، الطواقم، البطاقات، القبيلة، والسجلات.</span>
+              </div>
+            </label>
+            <label class="reset-mode-option">
+              <input type="radio" name="resetMode" value="keep_weapons_crew" />
+              <div>
+                <strong>تصفير مع الاحتفاظ بالأسلحة والطواقم</strong>
+                <span>تصفير كل بيانات الحساب (الذهب، الجواهر، السفن، المستوى، القبيلة، الأسماك، البطاقات) مع إبقاء الأسلحة والطواقم كما هي.</span>
+              </div>
+            </label>
+          </div>
+
+          <div class="field-group">
+            <label for="resetReasonInput" class="field-label">سبب أو ملاحظة التصفير (اختياري)</label>
+            <input
+              id="resetReasonInput"
+              type="text"
+              class="input-control"
+              maxlength="240"
+              placeholder="مثال: طلب اللاعب / إعادة ضبط الحساب"
+            />
+          </div>
+
+          <div class="field-group">
+            <label for="resetConfirmInput" class="field-label">
+              للتأكيد، اكتب كلمة <strong>تصفير</strong> في الحقل التالي:
+            </label>
+            <input
+              id="resetConfirmInput"
+              type="text"
+              class="input-control"
+              autocomplete="off"
+              placeholder="تصفير"
+              required
+            />
+          </div>
+
+          <div id="resetErrorBox" class="alert-box alert-error hidden" role="alert"></div>
+
+          <div class="reset-modal-actions">
+            <button id="resetSubmitBtn" type="submit" class="btn btn-danger-solid">
+              تأكيد تصفير الحساب
+            </button>
+            <button id="resetCancelBtn" type="button" class="btn btn-secondary">
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <script src="./config.js"></script>
     <script src="./app.js"></script>
   </body>

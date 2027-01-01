@@ -125,6 +125,18 @@
     lightboxOpenLink: document.getElementById("lightboxOpenLink"),
     lightboxCloseBtn: document.getElementById("lightboxCloseBtn"),
     lightboxImage: document.getElementById("lightboxImage"),
+
+    resetAccountModal: document.getElementById("resetAccountModal"),
+    resetAccountForm: document.getElementById("resetAccountForm"),
+    resetModalCloseBtn: document.getElementById("resetModalCloseBtn"),
+    resetCancelBtn: document.getElementById("resetCancelBtn"),
+    resetTargetName: document.getElementById("resetTargetName"),
+    resetTargetId: document.getElementById("resetTargetId"),
+    resetTargetSummary: document.getElementById("resetTargetSummary"),
+    resetReasonInput: document.getElementById("resetReasonInput"),
+    resetConfirmInput: document.getElementById("resetConfirmInput"),
+    resetErrorBox: document.getElementById("resetErrorBox"),
+    resetSubmitBtn: document.getElementById("resetSubmitBtn"),
   };
 
   function loadBoolPref(key, fallback) {
@@ -471,6 +483,7 @@
     if (els.playerDetailContainer) els.playerDetailContainer.textContent = "";
     if (els.playersResultMeta) els.playersResultMeta.textContent = "—";
 
+    closeResetAccountModal();
     els.passcodeInput.value = "";
     els.newOrderBanner.classList.add("hidden");
     els.dashboardView.classList.add("hidden");
@@ -1323,6 +1336,13 @@
     reloadDetailBtn.addEventListener("click", () => fetchPlayerDetail(p.id));
     statusBadges.appendChild(reloadDetailBtn);
 
+    const resetAccountBtn = document.createElement("button");
+    resetAccountBtn.type = "button";
+    resetAccountBtn.className = "btn btn-danger-outline btn-sm";
+    resetAccountBtn.textContent = "تصفير الحساب";
+    resetAccountBtn.addEventListener("click", () => openResetAccountModal(p));
+    statusBadges.appendChild(resetAccountBtn);
+
     headerTop.append(hero, statusBadges);
 
     const metaRow = document.createElement("div");
@@ -1738,6 +1758,83 @@
     fetchPlayerDetail(playerId);
   }
 
+  let resetTargetPlayer = null;
+
+  function openResetAccountModal(player) {
+    if (!player || !player.id || !els.resetAccountModal) return;
+    resetTargetPlayer = player;
+    els.resetTargetName.textContent = player.name || "قبطان بدون اسم";
+    els.resetTargetId.textContent = player.id;
+    els.resetTargetSummary.textContent = `المستوى: ${formatNumber(player.level)} • الذهب: ${formatNumber(player.gold)} • الجواهر: ${formatNumber(player.gems)} • السفن: ${formatNumber(player.shipsCount)} • الأسلحة: ${formatNumber(player.weaponsTotal)}`;
+    els.resetReasonInput.value = "";
+    els.resetConfirmInput.value = "";
+    els.resetErrorBox.textContent = "";
+    els.resetErrorBox.classList.add("hidden");
+    const defaultRadio = els.resetAccountForm.querySelector('input[name="resetMode"][value="full"]');
+    if (defaultRadio) defaultRadio.checked = true;
+    els.resetSubmitBtn.disabled = false;
+    els.resetSubmitBtn.textContent = "تأكيد تصفير الحساب";
+    els.resetAccountModal.classList.remove("hidden");
+    setTimeout(() => {
+      try {
+        els.resetConfirmInput.focus();
+      } catch {
+        // ignore focus errors
+      }
+    }, 50);
+  }
+
+  function closeResetAccountModal() {
+    resetTargetPlayer = null;
+    if (!els.resetAccountModal) return;
+    els.resetAccountModal.classList.add("hidden");
+    els.resetErrorBox.textContent = "";
+    els.resetErrorBox.classList.add("hidden");
+    els.resetConfirmInput.value = "";
+    els.resetReasonInput.value = "";
+  }
+
+  async function handleResetAccountSubmit(event) {
+    event.preventDefault();
+    if (!resetTargetPlayer || !resetTargetPlayer.id) return;
+
+    const confirmation = String(els.resetConfirmInput.value || "").trim();
+    if (confirmation !== "تصفير") {
+      els.resetErrorBox.textContent = "يرجى كتابة كلمة «تصفير» بشكل مطابق لتأكيد العملية.";
+      els.resetErrorBox.classList.remove("hidden");
+      return;
+    }
+
+    const selectedModeRadio = els.resetAccountForm.querySelector('input[name="resetMode"]:checked');
+    const mode = selectedModeRadio ? selectedModeRadio.value : "full";
+    const reason = String(els.resetReasonInput.value || "").trim();
+    const targetId = resetTargetPlayer.id;
+
+    els.resetErrorBox.classList.add("hidden");
+    els.resetSubmitBtn.disabled = true;
+    els.resetSubmitBtn.textContent = "جاري التصفير...";
+
+    try {
+      const data = await apiFetch(`/api/admin/players/${encodeURIComponent(targetId)}/reset`, {
+        method: "POST",
+        body: JSON.stringify({
+          mode,
+          reason,
+          confirmation,
+        }),
+      });
+      closeResetAccountModal();
+      showToast(data.message || "تم تصفير الحساب بنجاح.");
+      await Promise.all([fetchPlayerDetail(targetId), fetchPlayers()]);
+    } catch (err) {
+      els.resetErrorBox.textContent = err.message || "تعذر تصفير الحساب.";
+      els.resetErrorBox.classList.remove("hidden");
+    } finally {
+      els.resetSubmitBtn.disabled = false;
+      els.resetSubmitBtn.textContent = "تأكيد تصفير الحساب";
+    }
+  }
+
   async function handleLoginSubmit(event) {
     event.preventDefault();
     clearAuthError();
@@ -1922,6 +2019,23 @@
     els.transferConfigForm.addEventListener("submit", handleSaveTransferConfig);
     els.reloadConfigBtn.addEventListener("click", loadTransferConfig);
 
+    if (els.resetAccountForm) {
+      els.resetAccountForm.addEventListener("submit", handleResetAccountSubmit);
+    }
+    if (els.resetModalCloseBtn) {
+      els.resetModalCloseBtn.addEventListener("click", closeResetAccountModal);
+    }
+    if (els.resetCancelBtn) {
+      els.resetCancelBtn.addEventListener("click", closeResetAccountModal);
+    }
+    if (els.resetAccountModal) {
+      els.resetAccountModal.addEventListener("click", (e) => {
+        if (e.target === els.resetAccountModal) {
+          closeResetAccountModal();
+        }
+      });
+    }
+
     els.lightboxCloseBtn.addEventListener("click", closeReceiptLightbox);
     els.receiptLightbox.addEventListener("click", (e) => {
       if (e.target === els.receiptLightbox) {
@@ -1929,8 +2043,12 @@
       }
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !els.receiptLightbox.classList.contains("hidden")) {
-        closeReceiptLightbox();
+      if (e.key === "Escape") {
+        if (els.resetAccountModal && !els.resetAccountModal.classList.contains("hidden")) {
+          closeResetAccountModal();
+        } else if (!els.receiptLightbox.classList.contains("hidden")) {
+          closeReceiptLightbox();
+        }
       }
     });
 

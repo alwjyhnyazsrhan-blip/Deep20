@@ -442,8 +442,33 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       <div
         className={`w-full ${
           activeCategory === 'tribes' ? 'max-w-[1060px]' : 'max-w-[960px]'
-        } px-3.5 sm:px-6 pt-5 pb-28 flex flex-col gap-5 relative z-10`}
+        } px-3.5 sm:px-6 pt-4 pb-16 flex flex-col gap-5 relative z-10`}
       >
+
+        {/* TOP RETURN TO HARBOR BUTTON */}
+        <div className="w-full flex justify-center">
+          {activeCategory === 'tribes' ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab('harbor')}
+              className="w-full max-w-[440px] h-[74px] sm:h-[86px] px-9 rounded-2xl font-black text-[26px] sm:text-[38px] text-[#f3cf76] border-2 border-[#d4a84f] shadow-[0_8px_24px_rgba(0,0,0,0.65)] hover:brightness-110 transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-3"
+              style={{
+                background: 'linear-gradient(180deg, #243045 0%, #111826 100%)',
+              }}
+            >
+              <span>{isEn ? 'Back' : 'عودة'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActiveTab('harbor')}
+              className="w-full py-5 sm:py-6 px-7 rounded-2xl font-black text-2xl sm:text-3xl text-white border-2 border-sky-400/60 bg-[#132033]/95 hover:bg-[#1a2c46] transition-all active:scale-[0.99] cursor-pointer flex items-center justify-center gap-3.5 shadow-2xl"
+            >
+              <Anchor className="w-8 h-8 sm:w-9 sm:h-9 text-sky-400 shrink-0" />
+              <span>{isEn ? 'Close & Return to Harbor' : 'إغلاق والعودة للميناء'}</span>
+            </button>
+          )}
+        </div>
 
         {/* 1. TOP HEADER BAR (Title + Live Gold & Gems Balances) */}
         <div
@@ -1234,31 +1259,6 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         </div>
         </>
         )}
-
-        {/* 6. BOTTOM RETURN TO HARBOR BUTTON */}
-        <div className="w-full pt-2 flex justify-center">
-          {activeCategory === 'tribes' ? (
-            <button
-              type="button"
-              onClick={() => setActiveTab('harbor')}
-              className="w-full max-w-[380px] h-16 sm:h-[76px] px-8 rounded-2xl font-black text-2xl sm:text-[34px] text-[#f3cf76] border-2 border-[#d4a84f] shadow-[0_8px_24px_rgba(0,0,0,0.65)] hover:brightness-110 transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center"
-              style={{
-                background: 'linear-gradient(180deg, #243045 0%, #111826 100%)',
-              }}
-            >
-              {isEn ? 'Back' : 'عودة'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveTab('harbor')}
-              className="w-full py-4 sm:py-5 px-6 rounded-2xl font-black text-xl sm:text-2xl text-white border-2 border-sky-400/55 bg-[#132033]/95 hover:bg-[#1a2c46] transition-all active:scale-[0.99] cursor-pointer flex items-center justify-center gap-3 shadow-2xl"
-            >
-              <Anchor className="w-7 h-7 sm:w-8 sm:h-8 text-sky-400" />
-              <span>{isEn ? 'Close & Return to Harbor' : 'إغلاق والعودة للميناء'}</span>
-            </button>
-          )}
-        </div>
       </div>
 
       {/* 7. FULL-SCREEN TRIBE DETAILS VIEW (بيانات القبيلة + الأعضاء قبل الانضمام) */}

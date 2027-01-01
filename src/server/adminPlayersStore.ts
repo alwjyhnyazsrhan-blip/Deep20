@@ -1040,3 +1040,305 @@ export async function liftPlayerChatBan(
   };
 }
 
+export type AdminResetMode = "full" | "keep_weapons_crew";
+
+export interface AdminResetHistoryEntry {
+  mode: AdminResetMode;
+  reason: string;
+  adminIdentity: string;
+  at: string;
+}
+
+const MAX_RESET_HISTORY_ENTRIES = 10;
+
+function normalizeResetMode(raw: unknown): AdminResetMode {
+  return String(raw || "").trim().toLowerCase() === "keep_weapons_crew"
+    ? "keep_weapons_crew"
+    : "full";
+}
+
+function sanitizeResetReason(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 240);
+}
+
+function buildStarterShips() {
+  return [
+    {
+      id: "s1",
+      name: "قارب",
+      status: "docked",
+      left: "26%",
+      top: "32%",
+      scaleX: 1,
+      moving: false,
+      exists: true,
+      crewPower: 0,
+      hasNetUpgrade: false,
+      hasEngineUpgrade: false,
+      level: 1,
+      hook: 50,
+      cargo: 500,
+      heart: 500,
+      maxHeart: 500,
+      energySyncedToCargo: true,
+      durationStr: "4د",
+      power: 10,
+      armor: 10,
+      fishTypes: ["هامور"],
+      imgEmoji: "🛶",
+    },
+    {
+      id: "s2",
+      name: "قارب",
+      status: "docked",
+      left: "24%",
+      top: "47%",
+      scaleX: 1,
+      moving: false,
+      exists: false,
+      crewPower: 0,
+      hasNetUpgrade: false,
+      hasEngineUpgrade: false,
+      level: 1,
+      hook: 50,
+      cargo: 500,
+      heart: 500,
+      maxHeart: 500,
+      energySyncedToCargo: true,
+      durationStr: "4د",
+      power: 10,
+      armor: 10,
+      fishTypes: ["هامور"],
+      imgEmoji: "🛶",
+    },
+    {
+      id: "s3",
+      name: "قارب",
+      status: "docked",
+      left: "23%",
+      top: "62%",
+      scaleX: 1,
+      moving: false,
+      exists: false,
+      crewPower: 0,
+      hasNetUpgrade: false,
+      hasEngineUpgrade: false,
+      level: 1,
+      hook: 50,
+      cargo: 500,
+      heart: 500,
+      maxHeart: 500,
+      energySyncedToCargo: true,
+      durationStr: "4د",
+      power: 10,
+      armor: 10,
+      fishTypes: ["هامور"],
+      imgEmoji: "🛶",
+    },
+  ];
+}
+
+function buildStarterQuests() {
+  return [
+    { id: "q1", title: "صياد الأنشوجة النشيط", target: "أرسل السفن للصيد 3 مرات", progress: 0, max: 3, rewardGold: 100, rewardGems: 2, completed: false, claimed: false },
+    { id: "q2", title: "توسيع طاقم القيادة", target: "قم بتعيين بحار واحد على الأقل", progress: 0, max: 1, rewardGold: 150, rewardGems: 5, completed: false, claimed: false },
+    { id: "q3", title: "دعم التحالف الحليف", target: "تبرع للتحالف بـ 50 ذهب", progress: 0, max: 50, rewardGold: 80, rewardGems: 1, completed: false, claimed: false },
+  ];
+}
+
+export async function resetPlayerAccountForAdmin(
+  supabase: SupabaseClient,
+  params: {
+    playerId: unknown;
+    mode?: unknown;
+    reason?: unknown;
+    adminIdentity: string;
+  }
+): Promise<
+  | {
+      ok: true;
+      playerId: string;
+      mode: AdminResetMode;
+      resetAt: string;
+      playerName: string;
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const playerId = normalizePlayerIdParam(params.playerId);
+  if (!playerId) {
+    return { ok: false, status: 400, error: "معرّف اللاعب غير صالح." };
+  }
+
+  const mode = normalizeResetMode(params.mode);
+  const reason = sanitizeResetReason(params.reason);
+  const safeAdmin = sanitizeResetReason(params.adminIdentity).slice(0, 120) || "admin";
+
+  const { data: row, error: readErr } = await supabase
+    .from("users")
+    .select("id, name, email, avatar, tribe_id, data")
+    .eq("id", playerId)
+    .maybeSingle();
+
+  if (readErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `تعذر قراءة حساب اللاعب من Supabase (${readErr.message}).`,
+    };
+  }
+  if (!row) {
+    return {
+      ok: false,
+      status: 404,
+      error: "لم يتم العثور على لاعب بهذا المعرّف في قاعدة البيانات.",
+    };
+  }
+
+  const existingData = toSafeRecord(row.data);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const preservedWeapons =
+    mode === "keep_weapons_crew" ? toSafeRecord(existingData.weapons) : {
+      smallRocket: 0,
+      mediumRocket: 0,
+      largeRocket: 0,
+      adBomb: 0,
+      atomicBomb: 0,
+    };
+  const preservedCrewInventory =
+    mode === "keep_weapons_crew" ? toSafeRecord(existingData.crewInventory) : {};
+  const preservedCrewServices =
+    mode === "keep_weapons_crew" ? toSafeRecord(existingData.crewServices) : {};
+
+  const prevResetHistory = Array.isArray(existingData.adminResetHistory)
+    ? (existingData.adminResetHistory as AdminResetHistoryEntry[])
+    : [];
+  const nextResetHistory: AdminResetHistoryEntry[] = [
+    {
+      mode,
+      reason: reason || (mode === "keep_weapons_crew" ? "تصفير مع الاحتفاظ بالأسلحة والطواقم" : "تصفير كامل للحساب"),
+      adminIdentity: safeAdmin,
+      at: nowIso,
+    },
+    ...prevResetHistory,
+  ].slice(0, MAX_RESET_HISTORY_ENTRIES);
+
+  const playerName = String(existingData.username || row.name || "قبطان بدون اسم").trim();
+
+  const nextData: Record<string, any> = {
+    // Identity & auth fields preserved so the player can keep logging in cleanly
+    userId: playerId,
+    ...(existingData.googleUid !== undefined ? { googleUid: existingData.googleUid } : {}),
+    ...(existingData.authProvider !== undefined ? { authProvider: existingData.authProvider } : {}),
+    ...(existingData.migratedFromUid !== undefined ? { migratedFromUid: existingData.migratedFromUid } : {}),
+    ...(existingData.email || row.email ? { email: existingData.email || row.email } : {}),
+    ...(existingData.username ? { username: existingData.username } : {}),
+    ...(row.name ? { name: row.name } : {}),
+    avatar: existingData.avatar || row.avatar || "⚓",
+    ...(existingData.photoURL !== undefined ? { photoURL: existingData.photoURL } : {}),
+    ...(existingData.server !== undefined ? { server: existingData.server } : {}),
+    ...(existingData.country !== undefined ? { country: existingData.country } : {}),
+    ...(existingData.countryFlag !== undefined ? { countryFlag: existingData.countryFlag } : {}),
+    ...(existingData.countryName !== undefined ? { countryName: existingData.countryName } : {}),
+    ...(existingData.role !== undefined ? { role: existingData.role } : {}),
+    ...(existingData.isAdmin !== undefined ? { isAdmin: existingData.isAdmin } : {}),
+    ...(existingData.currentSessionId !== undefined ? { currentSessionId: existingData.currentSessionId } : {}),
+    ...(existingData.currentDeviceId !== undefined ? { currentDeviceId: existingData.currentDeviceId } : {}),
+    ...(existingData.sessionStatus !== undefined ? { sessionStatus: existingData.sessionStatus } : {}),
+    ...(existingData.lastLoginAt !== undefined ? { lastLoginAt: existingData.lastLoginAt } : {}),
+    ...(existingData.lastLoginDevice !== undefined ? { lastLoginDevice: existingData.lastLoginDevice } : {}),
+    ...(existingData.push_subscription !== undefined ? { push_subscription: existingData.push_subscription } : {}),
+    // Keep payment dedup list and moderation history intact
+    ...(Array.isArray(existingData.fulfilledPaymentIds)
+      ? { fulfilledPaymentIds: existingData.fulfilledPaymentIds }
+      : {}),
+    ...(existingData.chatBan !== undefined ? { chatBan: existingData.chatBan } : {}),
+    ...(Array.isArray(existingData.chatBanHistory) ? { chatBanHistory: existingData.chatBanHistory } : {}),
+
+    // Reset progression, currencies, buildings, ships, fish, cards, tribe & logs
+    gold: 0,
+    gems: 0,
+    redGems: 0,
+    exp: 0,
+    level: 1,
+    totalProfits: 0,
+    totalEarnings: 0,
+    totalGoldEarned: 0,
+    lifetimeEarnings: 0,
+    fishStorageLevel: 1,
+    fishMarketLevel: 1,
+    marketLevel: 1,
+    shipTowerLevel: 1,
+    shipTowerUpgrade: null,
+    fishStorageUpgrade: null,
+    ships: buildStarterShips(),
+    reservedShips: [],
+    fishInventory: {},
+    discoveredFish: {},
+    fishFreshnessState: null,
+    shieldInventory: {},
+    activeAd: null,
+    quests: buildStarterQuests(),
+    weapons: preservedWeapons,
+    crewInventory: preservedCrewInventory,
+    crewServices: preservedCrewServices,
+    crewExpirations: {},
+    tribeId: null,
+    tribeName: "",
+    tribeDonations: 0,
+    donations: 0,
+    allianceShipStones: {},
+    lastTribeMonsterByTribe: {},
+    lastGoldDonateByTribe: {},
+    stealCooldowns: {},
+    battleReports: [],
+    attackLogs: [],
+    friends: [],
+    portDestroyed: false,
+    blackDeathHits: 0,
+
+    // Force connected clients to immediately accept the server reset without auto-saving stale state
+    lastActiveTime: nowMs,
+    lastServerGrantAt: nowIso,
+    lastAdminResetAt: nowIso,
+    adminResetHistory: nextResetHistory,
+    updatedAt: nowIso,
+  };
+
+  const { error: writeErr } = await supabase
+    .from("users")
+    .update({
+      gold: 0,
+      gems: 0,
+      level: 1,
+      tribe_id: null,
+      data: nextData,
+      updated_at: nowIso,
+    })
+    .eq("id", playerId);
+
+  if (writeErr) {
+    return {
+      ok: false,
+      status: 500,
+      error: `تعذر تصفير الحساب في قاعدة البيانات (${writeErr.message}).`,
+    };
+  }
+
+  // Clean up tribe membership row if table exists
+  try {
+    await supabase.from("tribe_members").delete().eq("user_id", playerId);
+  } catch {
+    // ignore missing table or cleanup warnings
+  }
+
+  return {
+    ok: true,
+    playerId,
+    mode,
+    resetAt: nowIso,
+    playerName,
+  };
+}

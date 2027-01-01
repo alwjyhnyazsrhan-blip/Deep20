@@ -27,6 +27,7 @@ import { notifyNewTransferOrder } from "./orderNotifications";
 import {
   getPlayerDetailForAdmin,
   liftPlayerChatBan,
+  resetPlayerAccountForAdmin,
   searchPlayersForAdmin,
   setPlayerChatBan,
 } from "./adminPlayersStore";
@@ -974,6 +975,53 @@ export function createApiApp(): express.Express {
   // Admin-only: lift a player's global chat ban
   app.post("/api/admin/players/:playerId/unban", requireAdmin, handleAdminUnbanPlayer);
   app.delete("/api/admin/players/:playerId/ban", requireAdmin, handleAdminUnbanPlayer);
+
+  // Admin-only: reset a player account (full or preserving weapons & crew)
+  app.post("/api/admin/players/:playerId/reset", requireAdmin, async (req: AdminAuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    try {
+      const confirmation = typeof req.body?.confirmation === "string" ? req.body.confirmation.trim() : "";
+      if (confirmation !== "تصفير") {
+        return res.status(400).json({
+          success: false,
+          error: "يرجى كتابة كلمة «تصفير» لتأكيد تنفيذ العملية.",
+        });
+      }
+
+      const result = await resetPlayerAccountForAdmin(supabase, {
+        playerId: req.params.playerId,
+        mode: req.body?.mode,
+        reason: req.body?.reason,
+        adminIdentity: req.adminIdentity || "admin",
+      });
+
+      if (!result.ok) {
+        return res.status(result.status).json({
+          success: false,
+          error: result.error,
+        });
+      }
+
+      return res.json({
+        success: true,
+        playerId: result.playerId,
+        mode: result.mode,
+        resetAt: result.resetAt,
+        message:
+          result.mode === "keep_weapons_crew"
+            ? `تم تصفير حساب «${result.playerName}» مع الاحتفاظ بالأسلحة والطواقم بنجاح.`
+            : `تم تصفير حساب «${result.playerName}» بالكامل بنجاح.`,
+      });
+    } catch (error: any) {
+      console.error("[POST /api/admin/players/:playerId/reset] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "تعذر تصفير الحساب.",
+      });
+    }
+  });
 
   const globalChatSendLimiter = createRateLimiter({
     keyPrefix: "global_chat_send",
