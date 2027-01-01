@@ -892,14 +892,37 @@ async function creditPackageRewardsToPlayerInSupabase(
   }
 
   // Credit Cargo Ships bundle (3 cargo ships)
+  const nowIso = new Date().toISOString();
   if (Array.isArray(pkg.givesCargoShips) && pkg.givesCargoShips.length > 0) {
     const defaultSlots = [
       { id: "s1", left: "27%", top: "41%" },
       { id: "s2", left: "26%", top: "53%" },
       { id: "s3", left: "29%", top: "65%" },
     ];
-    const baseShips = Array.isArray(existingData.ships) ? [...existingData.ships] : [];
+    const existingShipsRaw: any[] = Array.isArray(existingData.ships)
+      ? existingData.ships.filter((s: any) => s && typeof s === "object")
+      : [];
+
+    // Preserve extra ships (e.g. s4, s5) and match slots strictly by canonical ID (avoid duplicate IDs)
+    const targetSlotIds = new Set(
+      pkg.givesCargoShips.map((cargoSpec, idx) => {
+        const slotIdx = typeof cargoSpec.slotIndex === "number" ? cargoSpec.slotIndex : idx;
+        return defaultSlots[slotIdx]?.id || `s${slotIdx + 1}`;
+      })
+    );
+    const existingById = new Map<string, any>();
+    const extraShips: any[] = [];
+    for (const ship of existingShipsRaw) {
+      const sid = typeof ship?.id === "string" ? ship.id.trim() : "";
+      if (sid && targetSlotIds.has(sid) && !existingById.has(sid)) {
+        existingById.set(sid, ship);
+      } else {
+        extraShips.push(ship);
+      }
+    }
+
     const displacedAllianceShips: any[] = [];
+    const cargoShips: any[] = [];
     pkg.givesCargoShips.forEach((cargoSpec, idx) => {
       const slotIdx = typeof cargoSpec.slotIndex === "number" ? cargoSpec.slotIndex : idx;
       const slotDefaults = defaultSlots[slotIdx] || {
@@ -907,30 +930,31 @@ async function creditPackageRewardsToPlayerInSupabase(
         left: "27%",
         top: "55%",
       };
-      const existingShip = baseShips[slotIdx] || {};
+      const existingShip = existingById.get(slotDefaults.id) || {};
       if (existingShip && existingShip.isAllianceShip) {
-        displacedAllianceShips.push({
+        const displaced: Record<string, any> = {
           ...existingShip,
           status: "docked",
           moving: false,
           isStealing: false,
           progress: 0,
-          fishingStartTime: undefined,
-          fishingEndTime: undefined,
-          fishingDurationMs: undefined,
           reserveId:
             existingShip.reserveId ||
             `res_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-        });
+        };
+        delete displaced.fishingStartTime;
+        delete displaced.fishingEndTime;
+        delete displaced.fishingDurationMs;
+        displacedAllianceShips.push(displaced);
       }
       const cargoCap = Number(cargoSpec.cargo) || 30000;
-      baseShips[slotIdx] = {
+      const nextCargoShip: Record<string, any> = {
         ...existingShip,
-        id: existingShip.id || slotDefaults.id,
+        id: slotDefaults.id,
         name: cargoSpec.name || `سفينة الشحن ${slotIdx + 1}`,
         status: "docked",
-        left: existingShip.left || slotDefaults.left,
-        top: existingShip.top || slotDefaults.top,
+        left: slotDefaults.left,
+        top: slotDefaults.top,
         scaleX: existingShip.scaleX ?? 1,
         moving: false,
         exists: true,
@@ -951,19 +975,46 @@ async function creditPackageRewardsToPlayerInSupabase(
             ? cargoSpec.fishTypes
             : [CARGO_SHIP_FISH.name],
         expectedFish: CARGO_SHIP_FISH.name,
-        fishingStartTime: undefined,
-        fishingEndTime: undefined,
-        fishingDurationMs: undefined,
         imgEmoji: "🚢",
         isCargoShip: true,
         isAllianceShip: false,
-        allianceShipId: undefined,
-        allianceUpgradeTier: undefined,
-        allianceTripCount: undefined,
         customImage: cargoSpec.image,
       };
+      delete nextCargoShip.fishingStartTime;
+      delete nextCargoShip.fishingEndTime;
+      delete nextCargoShip.fishingDurationMs;
+      delete nextCargoShip.allianceShipId;
+      delete nextCargoShip.allianceUpgradeTier;
+      delete nextCargoShip.allianceTripCount;
+      cargoShips.push(nextCargoShip);
     });
-    existingData.ships = baseShips;
+
+    // Guarantee unique IDs for any preserved extra ships (never collide with s1..s3)
+    const usedIds = new Set<string>(cargoShips.map((s) => s.id));
+    const finalExtraShips = extraShips
+      .filter((s) => s && typeof s === "object" && !s.isCargoShip)
+      .filter((s) => {
+        const sid = typeof s.id === "string" ? s.id.trim() : "";
+        if (!sid || usedIds.has(sid)) {
+          if (s.isAllianceShip) {
+            displacedAllianceShips.push({
+              ...s,
+              status: "docked",
+              moving: false,
+              isStealing: false,
+              progress: 0,
+              reserveId:
+                s.reserveId ||
+                `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            });
+          }
+          return false;
+        }
+        usedIds.add(sid);
+        return true;
+      });
+
+    existingData.ships = [...cargoShips, ...finalExtraShips].slice(0, 5);
 
     // Remove regular fleet warehouse ships from reserved slots once cargo ships are purchased,
     // while keeping alliance/cargo ships (including any alliance ships moved from active docks).
@@ -984,9 +1035,10 @@ async function creditPackageRewardsToPlayerInSupabase(
       }
     }
     existingData.reservedShips = mergedReserved;
+    existingData.lastCargoGrantOrderId = orderId;
   }
 
-  const nowIso = new Date().toISOString();
+  existingData.lastServerGrantAt = nowIso;
   existingData.fulfilledPaymentIds = [...existingFulfilled, fulfillmentKey].slice(-200);
   existingData.updatedAt = nowIso;
 

@@ -689,6 +689,9 @@ export default function App() {
   const isDeletingAccount = useRef(false);
   const unsubUserSnapshot = useRef<(() => void) | null>(null);
   const lastDbData = useRef<any>(null);
+  const lastDbUpdatedAtRef = useRef<string>('');
+  const pendingRealtimeUserDocRef = useRef<any>(null);
+  const pendingRealtimeRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const justLoadedFromFirestore = useRef(false);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -5425,14 +5428,23 @@ export default function App() {
       }
     };
 
+    const handleServerUserDocSynced = (e: any) => {
+      const uid = e?.detail?.uid;
+      const userDoc = e?.detail?.userDoc;
+      if (!uid || !userDoc || auth.currentUser?.uid !== uid) return;
+      applyFirestoreUserDataRef.current?.(userDoc, { isInitialLoad: false, force: true });
+    };
+
     window.addEventListener('financial-transaction-committed', handleFinancialCommitted);
     window.addEventListener('financial-transaction-error', handleFinancialError);
     window.addEventListener('financial-transaction-rollback', handleFinancialRollback);
+    window.addEventListener('server-user-doc-synced', handleServerUserDocSynced);
     window.addEventListener('app-toast', handleAppToast);
     return () => {
       window.removeEventListener('financial-transaction-committed', handleFinancialCommitted);
       window.removeEventListener('financial-transaction-error', handleFinancialError);
       window.removeEventListener('financial-transaction-rollback', handleFinancialRollback);
+      window.removeEventListener('server-user-doc-synced', handleServerUserDocSynced);
       window.removeEventListener('app-toast', handleAppToast);
     };
   }, [showToast]);
@@ -6230,6 +6242,9 @@ export default function App() {
     }
 
     lastDbData.current = data;
+    if (typeof data.updatedAt === 'string' && data.updatedAt) {
+      lastDbUpdatedAtRef.current = data.updatedAt;
+    }
     justLoadedFromFirestore.current = true;
 
     if (typeof data.lastActiveTime === 'number' && data.lastActiveTime > 0) {
@@ -6789,11 +6804,37 @@ export default function App() {
             setLocalSessionId(serverSessionId);
           }
 
-          if (isLoadedFromFirebase.current && isUserDocBusy(user.uid)) {
+          const incomingGrantMs = data.lastServerGrantAt ? Date.parse(String(data.lastServerGrantAt)) : 0;
+          const localGrantMs = lastDbData.current?.lastServerGrantAt ? Date.parse(String(lastDbData.current.lastServerGrantAt)) : 0;
+          const hasNewServerGrant = incomingGrantMs > 0 && incomingGrantMs > localGrantMs;
+
+          if (isLoadedFromFirebase.current && isUserDocBusy(user.uid) && !hasNewServerGrant) {
+            pendingRealtimeUserDocRef.current = data;
+            if (!pendingRealtimeRetryTimerRef.current) {
+              pendingRealtimeRetryTimerRef.current = setTimeout(() => {
+                pendingRealtimeRetryTimerRef.current = null;
+                const queued = pendingRealtimeUserDocRef.current;
+                if (!queued || isDeletingAccount.current || auth.currentUser?.uid !== user.uid) return;
+                if (isUserDocBusy(user.uid)) {
+                  pendingRealtimeRetryTimerRef.current = setTimeout(() => {
+                    pendingRealtimeRetryTimerRef.current = null;
+                    const q2 = pendingRealtimeUserDocRef.current;
+                    if (q2 && !isDeletingAccount.current && !isUserDocBusy(user.uid) && auth.currentUser?.uid === user.uid) {
+                      pendingRealtimeUserDocRef.current = null;
+                      applyFirestoreUserDataRef.current?.(q2, { isInitialLoad: false, force: true });
+                    }
+                  }, 1000);
+                  return;
+                }
+                pendingRealtimeUserDocRef.current = null;
+                applyFirestoreUserDataRef.current?.(queued, { isInitialLoad: false, force: true });
+              }, 600);
+            }
             return;
           }
 
-          applyFirestoreUserData(data, { isInitialLoad: !isLoadedFromFirebase.current });
+          pendingRealtimeUserDocRef.current = null;
+          applyFirestoreUserData(data, { isInitialLoad: !isLoadedFromFirebase.current, force: hasNewServerGrant });
           activeAuthUidRef.current = user.uid;
           isLoadedFromFirebase.current = true;
           setUserDocReadyUid(user.uid);
@@ -7115,11 +7156,17 @@ export default function App() {
             return;
           }
 
-          if (isUserDocBusy(targetUid)) {
+          const incomingGrantMs = snapData.lastServerGrantAt ? Date.parse(String(snapData.lastServerGrantAt)) : 0;
+          const localGrantMs = lastDbData.current?.lastServerGrantAt ? Date.parse(String(lastDbData.current.lastServerGrantAt)) : 0;
+          const hasNewServerGrant = incomingGrantMs > 0 && incomingGrantMs > localGrantMs;
+
+          if (isUserDocBusy(targetUid) && !hasNewServerGrant) {
+            pendingRealtimeUserDocRef.current = snapData;
             return;
           }
 
-          applyFirestoreUserData(snapData, { isInitialLoad: false });
+          pendingRealtimeUserDocRef.current = null;
+          applyFirestoreUserData(snapData, { isInitialLoad: false, force: hasNewServerGrant });
         },
         (err) => {
           if (isTransientRealtimeError(err)) {
@@ -7372,12 +7419,29 @@ export default function App() {
           if (lastDbData.current && areFieldsEqual(lastDbData.current, currentData)) {
             return;
           }
-          await upsertUserDoc(activeUid, {
-            userId: activeUid,
-            ...currentData,
-            updatedAt: new Date().toISOString()
-          }, { mustExist: true });
-          lastDbData.current = currentData;
+          const saveUpdatedAt = new Date().toISOString();
+          let abortedForNewerServerDoc = false;
+          await upsertUserDoc(
+            activeUid,
+            {
+              userId: activeUid,
+              ...currentData,
+              updatedAt: saveUpdatedAt,
+            },
+            {
+              mustExist: true,
+              isAutoSave: true,
+              baseUpdatedAt: lastDbUpdatedAtRef.current || undefined,
+              onStaleServerDoc: (freshDoc) => {
+                abortedForNewerServerDoc = true;
+                applyFirestoreUserDataRef.current?.(freshDoc, { isInitialLoad: false, force: true });
+              },
+            }
+          );
+          if (!abortedForNewerServerDoc) {
+            lastDbData.current = { ...currentData, updatedAt: saveUpdatedAt };
+            lastDbUpdatedAtRef.current = saveUpdatedAt;
+          }
         });
       } catch (error: any) {
         if (
@@ -7403,8 +7467,12 @@ export default function App() {
       }
     };
 
+    if (typeof document !== 'undefined' && document.hidden) {
+      return;
+    }
+
     const elapsedSinceLastSave = Date.now() - (lastAutoSaveTimeRef.current || 0);
-    const delayMs = elapsedSinceLastSave < 5000 ? Math.max(2000, 5000 - elapsedSinceLastSave) : 2000;
+    const delayMs = elapsedSinceLastSave < 10000 ? Math.max(4000, 10000 - elapsedSinceLastSave) : 4000;
 
     saveTimeoutRef.current = setTimeout(() => {
       lastAutoSaveTimeRef.current = Date.now();

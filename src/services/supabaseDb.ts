@@ -343,25 +343,114 @@ export async function findUsersByUsername(username: string, max = 5): Promise<Re
 }
 
 let inFlightListAllUsers: Promise<Record<string, any>[]> | null = null;
+let cachedAllUsers: Record<string, any>[] | null = null;
+let cachedAllUsersAt = 0;
+const LIST_ALL_USERS_CACHE_TTL_MS = 15000;
 
-export async function listAllUsers(): Promise<Record<string, any>[]> {
+const LIGHTWEIGHT_USERS_SELECT = [
+  'id',
+  'name',
+  'email',
+  'avatar',
+  'gold',
+  'gems',
+  'level',
+  'tribe_id',
+  'updated_at',
+  'd_userId:data->userId',
+  'd_migratedFromUid:data->migratedFromUid',
+  'd_username:data->username',
+  'd_displayName:data->displayName',
+  'd_redGems:data->redGems',
+  'd_exp:data->exp',
+  'd_tribeDonations:data->tribeDonations',
+  'd_donations:data->donations',
+  'd_photoURL:data->photoURL',
+  'd_boomPoints:data->boomPoints',
+  'd_country:data->country',
+  'd_ships:data->ships',
+  'd_crew:data->crew',
+  'd_weapons:data->weapons',
+  'd_fishInventory:data->fishInventory',
+  'd_shipTowerLevel:data->shipTowerLevel',
+  'd_fishStorageLevel:data->fishStorageLevel',
+  'd_portDestroyed:data->portDestroyed',
+  'd_blackDeathHits:data->blackDeathHits',
+  'd_activeAd:data->activeAd',
+  'd_harborSign:data->harborSign',
+  'd_bgTheme:data->bgTheme',
+  'd_crewServices:data->crewServices',
+  'd_crewExpirations:data->crewExpirations',
+  'd_pirateClass:data->pirateClass',
+  'd_server:data->server',
+  'd_tribeId:data->tribeId',
+  'd_tribeName:data->tribeName',
+  'd_friends:data->friends',
+  'd_friendRequests:data->friendRequests',
+  'd_updatedAt:data->updatedAt',
+].join(',');
+
+function projectedRowToUserDoc(row: any): Record<string, any> | null {
+  if (!row) return null;
+  if (row.data && typeof row.data === 'object') {
+    return rowToUserDoc(row);
+  }
+  const reconstructedData: Record<string, any> = {};
+  for (const key of Object.keys(row)) {
+    if (key.startsWith('d_') && row[key] !== null && row[key] !== undefined) {
+      reconstructedData[key.slice(2)] = row[key];
+    }
+  }
+  return rowToUserDoc({
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    avatar: row.avatar,
+    gold: row.gold,
+    gems: row.gems,
+    level: row.level,
+    tribe_id: row.tribe_id,
+    updated_at: row.updated_at,
+    data: reconstructedData,
+  });
+}
+
+export async function listAllUsers(options?: { force?: boolean }): Promise<Record<string, any>[]> {
+  if (
+    !options?.force &&
+    cachedAllUsers &&
+    Date.now() - cachedAllUsersAt < LIST_ALL_USERS_CACHE_TTL_MS
+  ) {
+    return cachedAllUsers;
+  }
   if (inFlightListAllUsers) return inFlightListAllUsers;
 
   const req = (async () => {
     try {
       const data = await withNetworkRetry(
         async () => {
-          const res = await supabase
+          const projected = await supabase
+            .from('users')
+            .select(LIGHTWEIGHT_USERS_SELECT)
+            .order('gold', { ascending: false });
+          if (!projected.error) return projected.data;
+          // Fallback cleanly if PostgREST rejects JSON path aliases in an older deployment
+          const fallback = await supabase
             .from('users')
             .select('*')
             .order('gold', { ascending: false });
-          if (res.error) throw res.error;
-          return res.data;
+          if (fallback.error) throw fallback.error;
+          return fallback.data;
         },
         2,
         150
       );
-      return (data || []).map((r) => rowToUserDoc(r)).filter(Boolean) as Record<string, any>[];
+      const parsed = (data || [])
+        .map((r) => projectedRowToUserDoc(r))
+        .filter(Boolean) as Record<string, any>[];
+      cachedAllUsers = parsed;
+      cachedAllUsersAt = Date.now();
+      return parsed;
     } catch (error) {
       handleSupabaseError(error, OperationType.LIST, 'users');
       throw error;
@@ -388,6 +477,9 @@ export async function upsertUserDoc(
     mustExist?: boolean;
     allowCreate?: boolean;
     existingDoc?: Record<string, any>;
+    isAutoSave?: boolean;
+    baseUpdatedAt?: string;
+    onStaleServerDoc?: (freshDoc: Record<string, any>) => void;
   }
 ): Promise<Record<string, any>> {
   if (!uid) throw new Error('Missing uid for upsertUserDoc');
@@ -422,10 +514,26 @@ export async function upsertUserDoc(
     }
   }
 
+  // Prevent stale client auto-saves from overwriting newer server grants (cargo ships, gems, crew, admin edits)
+  if (options?.isAutoSave && existingDoc && Object.keys(existingDoc).length > 0) {
+    const baseMs = options.baseUpdatedAt ? Date.parse(options.baseUpdatedAt) : 0;
+    const serverGrantMs = existingDoc.lastServerGrantAt ? Date.parse(String(existingDoc.lastServerGrantAt)) : 0;
+    const serverUpdatedMs = existingDoc.updatedAt ? Date.parse(String(existingDoc.updatedAt)) : 0;
+    const serverIsNewer =
+      (serverGrantMs > 0 && (!baseMs || serverGrantMs > baseMs)) ||
+      (baseMs > 0 && serverUpdatedMs > baseMs + 1000 && !isOwnUserWriteEcho(uid, String(existingDoc.updatedAt || '')));
+    if (serverIsNewer) {
+      options.onStaleServerDoc?.(existingDoc);
+      return existingDoc;
+    }
+  }
+
   const nowIso = patch.updatedAt || new Date().toISOString();
   const safePatch: Record<string, any> = { ...patch };
   delete safePatch.chatBan;
   delete safePatch.chatBanHistory;
+  delete safePatch.lastServerGrantAt;
+  delete safePatch.lastCargoGrantOrderId;
 
   const merged: Record<string, any> = {
     ...existingDoc,
@@ -438,6 +546,27 @@ export async function upsertUserDoc(
   }
   if (Object.prototype.hasOwnProperty.call(existingDoc, 'chatBanHistory')) {
     merged.chatBanHistory = existingDoc.chatBanHistory;
+  }
+  if (Object.prototype.hasOwnProperty.call(existingDoc, 'lastServerGrantAt')) {
+    merged.lastServerGrantAt = existingDoc.lastServerGrantAt;
+  }
+  if (Object.prototype.hasOwnProperty.call(existingDoc, 'lastCargoGrantOrderId')) {
+    merged.lastCargoGrantOrderId = existingDoc.lastCargoGrantOrderId;
+  }
+  // Never drop previously fulfilled payment IDs when merging a stale client snapshot
+  if (Array.isArray(existingDoc.fulfilledPaymentIds) || Array.isArray(safePatch.fulfilledPaymentIds)) {
+    const unionIds = new Set<string>();
+    if (Array.isArray(existingDoc.fulfilledPaymentIds)) {
+      for (const id of existingDoc.fulfilledPaymentIds) {
+        if (typeof id === 'string' && id) unionIds.add(id);
+      }
+    }
+    if (Array.isArray(safePatch.fulfilledPaymentIds)) {
+      for (const id of safePatch.fulfilledPaymentIds) {
+        if (typeof id === 'string' && id) unionIds.add(id);
+      }
+    }
+    merged.fulfilledPaymentIds = Array.from(unionIds).slice(-200);
   }
 
   // Monotonic high-water mark: never allow any stale/conflicting save to lower building levels
@@ -466,6 +595,7 @@ export async function upsertUserDoc(
 
   markOwnUserWrite(uid, nowIso);
   const row = userDocToRow(uid, merged);
+  const returnCols = options?.isAutoSave ? 'id, updated_at' : '*';
 
   let savedRow: any = null;
   let writeErr: any = null;
@@ -478,12 +608,12 @@ export async function upsertUserDoc(
           .from('users')
           .update(updatePayload)
           .eq('id', uid)
-          .select('*')
+          .select(returnCols)
           .maybeSingle();
         if (q.error) throw q.error;
         return q.data;
       }
-      const q = await supabase.from('users').upsert(row, { onConflict: 'id' }).select('*').single();
+      const q = await supabase.from('users').upsert(row, { onConflict: 'id' }).select(returnCols).single();
       if (q.error) throw q.error;
       return q.data;
     });
@@ -506,6 +636,9 @@ export async function upsertUserDoc(
     throw createUserDeletedError(uid);
   }
 
+  if (options?.isAutoSave) {
+    return merged;
+  }
   return rowToUserDoc(savedRow) || merged;
 }
 
@@ -629,7 +762,7 @@ export function subscribeToAllUsers(
     onList(Array.from(usersMap.values()));
   };
 
-  const scheduleEmit = (delayMs = 50) => {
+  const scheduleEmit = (delayMs = 1200) => {
     if (!isMounted) return;
     if (typeof document !== 'undefined' && document.hidden) {
       pendingHiddenEmit = true;
@@ -643,9 +776,9 @@ export function subscribeToAllUsers(
     }, delayMs);
   };
 
-  const loadInitial = async () => {
+  const loadInitial = async (force = false) => {
     try {
-      const list = await listAllUsers();
+      const list = await listAllUsers({ force });
       if (!isMounted) return;
       usersMap.clear();
       list.forEach((u) => {
@@ -662,15 +795,17 @@ export function subscribeToAllUsers(
       if (isTransientNetworkError(err) && !retryTimer) {
         retryTimer = setTimeout(() => {
           retryTimer = null;
-          if (isMounted) void loadInitial();
-        }, 1200);
+          if (isMounted) void loadInitial(true);
+        }, 1500);
       }
       if (onError) onError(err);
     }
   };
 
   const handleOnline = () => {
-    if (isMounted) void loadInitial();
+    if (isMounted && Date.now() - cachedAllUsersAt >= LIST_ALL_USERS_CACHE_TTL_MS) {
+      void loadInitial(true);
+    }
   };
   const handleVisibilityChange = () => {
     if (isMounted && !document.hidden && pendingHiddenEmit) {
@@ -686,7 +821,7 @@ export function subscribeToAllUsers(
   }
 
   if (!options?.skipInitialFetch) {
-    void loadInitial();
+    void loadInitial(false);
   }
 
   const channel = supabase
@@ -701,13 +836,17 @@ export function subscribeToAllUsers(
             onUserDeleted(String(oldId));
           }
         }
-        scheduleEmit(30);
+        scheduleEmit(300);
         return;
       }
       const parsed = rowToUserDoc(payload.new);
       if (parsed) {
         usersMap.set(parsed.id, parsed);
-        scheduleEmit(50);
+        // Keep memory cache fresh in place without forcing a full-table refetch
+        if (cachedAllUsers) {
+          cachedAllUsers = Array.from(usersMap.values());
+        }
+        scheduleEmit(1200);
       }
     })
     .subscribe((status, err) => {
@@ -1390,87 +1529,111 @@ function applyResolvedTribeMonsterAndLock(
   return parsed;
 }
 
-export async function listTribes(): Promise<Record<string, any>[]> {
-  let tribesRes: any;
-  let membersRes: any;
-  let monstersRes: any;
-  try {
-    [tribesRes, membersRes, monstersRes] = await withNetworkRetry(
-      async () => {
-        const results = await Promise.all([
-          supabase.from('tribes').select('*'),
-          supabase.from('tribe_members').select('*'),
-          supabase.from('harbor_events').select('target_id, data, created_at').eq('type', 'TRIBE_MONSTER_STATE'),
-        ]);
-        if (results[0].error && isTransientNetworkError(results[0].error)) {
-          throw results[0].error;
-        }
-        return results;
-      },
-      2,
-      150
-    );
-  } catch (err) {
-    handleSupabaseError(err, OperationType.LIST, 'tribes');
-    throw err;
+let inFlightListTribes: Promise<Record<string, any>[]> | null = null;
+let cachedTribes: Record<string, any>[] | null = null;
+let cachedTribesAt = 0;
+const LIST_TRIBES_CACHE_TTL_MS = 5000;
+
+export async function listTribes(options?: { force?: boolean }): Promise<Record<string, any>[]> {
+  if (
+    !options?.force &&
+    cachedTribes &&
+    Date.now() - cachedTribesAt < LIST_TRIBES_CACHE_TTL_MS
+  ) {
+    return cachedTribes;
   }
+  if (inFlightListTribes) return inFlightListTribes;
 
-  if (tribesRes.error) {
-    handleSupabaseError(tribesRes.error, OperationType.LIST, 'tribes');
-    throw tribesRes.error;
-  }
+  const req = (async () => {
+    let tribesRes: any;
+    let membersRes: any;
+    let monstersRes: any;
+    try {
+      [tribesRes, membersRes, monstersRes] = await withNetworkRetry(
+        async () => {
+          const results = await Promise.all([
+            supabase.from('tribes').select('*'),
+            supabase.from('tribe_members').select('tribe_id, user_id'),
+            supabase.from('harbor_events').select('target_id, data, created_at').eq('type', 'TRIBE_MONSTER_STATE'),
+          ]);
+          if (results[0].error && isTransientNetworkError(results[0].error)) {
+            throw results[0].error;
+          }
+          return results;
+        },
+        2,
+        150
+      );
+    } catch (err) {
+      handleSupabaseError(err, OperationType.LIST, 'tribes');
+      throw err;
+    }
 
-  const membersByTribe = new Map<string, string[]>();
-  let useLeaderFallback = false;
+    if (tribesRes.error) {
+      handleSupabaseError(tribesRes.error, OperationType.LIST, 'tribes');
+      throw tribesRes.error;
+    }
 
-  if (membersRes.error) {
-    if (isMissingTableError(membersRes.error)) {
-      warnMissingTribeMembersOnce(membersRes.error);
-      useLeaderFallback = true;
+    const membersByTribe = new Map<string, string[]>();
+    let useLeaderFallback = false;
+
+    if (membersRes.error) {
+      if (isMissingTableError(membersRes.error)) {
+        warnMissingTribeMembersOnce(membersRes.error);
+        useLeaderFallback = true;
+      } else {
+        handleSupabaseError(membersRes.error, OperationType.LIST, 'tribe_members');
+        throw membersRes.error;
+      }
     } else {
-      handleSupabaseError(membersRes.error, OperationType.LIST, 'tribe_members');
-      throw membersRes.error;
-    }
-  } else {
-    for (const m of membersRes.data || []) {
-      const tid = String(m.tribe_id ?? '').trim();
-      const uid = String(m.user_id ?? '').trim();
-      if (tid && uid) {
-        const list = membersByTribe.get(tid) || [];
-        if (!list.includes(uid)) list.push(uid);
-        membersByTribe.set(tid, list);
+      for (const m of membersRes.data || []) {
+        const tid = String(m.tribe_id ?? '').trim();
+        const uid = String(m.user_id ?? '').trim();
+        if (tid && uid) {
+          const list = membersByTribe.get(tid) || [];
+          if (!list.includes(uid)) list.push(uid);
+          membersByTribe.set(tid, list);
+        }
       }
     }
-  }
 
-  const monsterRowByTribe = new Map<string, any>();
-  if (Array.isArray(monstersRes.data)) {
-    for (const row of monstersRes.data) {
-      const tid = String(row.target_id || '').trim();
-      if (tid && row.data?.monster) {
-        monsterRowByTribe.set(tid, row);
+    const monsterRowByTribe = new Map<string, any>();
+    if (Array.isArray(monstersRes.data)) {
+      for (const row of monstersRes.data) {
+        const tid = String(row.target_id || '').trim();
+        if (tid && row.data?.monster) {
+          monsterRowByTribe.set(tid, row);
+        }
       }
     }
-  }
 
-  const list: Record<string, any>[] = [];
-  for (const r of tribesRes.data || []) {
-    const tid = String(r.id ?? '').trim();
-    if (!tid) continue;
-    const fallbackMembers = r.leader_id ? [String(r.leader_id).trim()] : [];
-    const members = useLeaderFallback ? fallbackMembers : (membersByTribe.get(tid) || []);
-    const parsed = applyResolvedTribeMonsterAndLock(
-      rowToTribe(r, members),
-      r,
-      monsterRowByTribe.get(tid),
-      tid
-    );
-    if (parsed) {
-      list.push(parsed);
+    const list: Record<string, any>[] = [];
+    for (const r of tribesRes.data || []) {
+      const tid = String(r.id ?? '').trim();
+      if (!tid) continue;
+      const fallbackMembers = r.leader_id ? [String(r.leader_id).trim()] : [];
+      const members = useLeaderFallback ? fallbackMembers : (membersByTribe.get(tid) || []);
+      const parsed = applyResolvedTribeMonsterAndLock(
+        rowToTribe(r, members),
+        r,
+        monsterRowByTribe.get(tid),
+        tid
+      );
+      if (parsed) {
+        list.push(parsed);
+      }
     }
-  }
 
-  return list.sort((a, b) => (b.power || 0) - (a.power || 0));
+    const sorted = list.sort((a, b) => (b.power || 0) - (a.power || 0));
+    cachedTribes = sorted;
+    cachedTribesAt = Date.now();
+    return sorted;
+  })().finally(() => {
+    inFlightListTribes = null;
+  });
+
+  inFlightListTribes = req;
+  return req;
 }
 
 export async function getTribeDoc(tribeId: string): Promise<Record<string, any> | null> {
@@ -2462,9 +2625,9 @@ export function subscribeToTribes(
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingHiddenRefresh = false;
 
-  const emitList = async () => {
+  const emitList = async (force = false) => {
     try {
-      const list = await listTribes();
+      const list = await listTribes({ force });
       if (!isMounted) return;
       onList(list);
     } catch (err) {
@@ -2472,14 +2635,14 @@ export function subscribeToTribes(
       if (isTransientNetworkError(err) && !retryTimer) {
         retryTimer = setTimeout(() => {
           retryTimer = null;
-          if (isMounted) void emitList();
-        }, 1200);
+          if (isMounted) void emitList(true);
+        }, 1500);
       }
       if (onError) onError(err);
     }
   };
 
-  const scheduleEmit = (delayMs = 50) => {
+  const scheduleEmit = (delayMs = 800) => {
     if (!isMounted) return;
     if (typeof document !== 'undefined' && document.hidden) {
       pendingHiddenRefresh = true;
@@ -2489,14 +2652,14 @@ export function subscribeToTribes(
     emitTimer = setTimeout(() => {
       emitTimer = null;
       pendingHiddenRefresh = false;
-      void emitList();
+      void emitList(true);
     }, delayMs);
   };
 
   const handleVisibilityChange = () => {
     if (isMounted && !document.hidden && pendingHiddenRefresh) {
       pendingHiddenRefresh = false;
-      void emitList();
+      void emitList(true);
     }
   };
   if (typeof document !== 'undefined') {
@@ -2504,23 +2667,23 @@ export function subscribeToTribes(
   }
 
   if (!options?.skipInitialFetch) {
-    void emitList();
+    void emitList(false);
   }
 
   const channel = supabase
     .channel(`public-tribes-feed-${Math.random().toString(36).slice(2, 8)}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tribes' }, () => {
-      scheduleEmit(50);
+      scheduleEmit(800);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tribe_members' }, () => {
-      scheduleEmit(50);
+      scheduleEmit(800);
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'harbor_events' }, (payload) => {
       const row = (payload.new || payload.old) as any;
       const rowType = String(row?.type || '');
       const rowId = String(row?.id || '');
       if (rowType === 'TRIBE_MONSTER_STATE' || rowId.startsWith('tribe_monster_')) {
-        scheduleEmit(50);
+        scheduleEmit(800);
       }
     })
     .subscribe((status, err) => {

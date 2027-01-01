@@ -575,6 +575,13 @@ export default function PirateShop({
         return { synced: false };
       }
       const userObj = data.user;
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('server-user-doc-synced', {
+            detail: { uid: playerId.trim(), userDoc: userObj },
+          })
+        );
+      }
       if (typeof userObj.gems === 'number') {
         setGems(userObj.gems);
       }
@@ -588,7 +595,7 @@ export default function PirateShop({
           setCrewServices(pd.crewServices);
         }
         if (Array.isArray(pd.ships) && pd.ships.length > 0) {
-          setShips(pd.ships);
+          setShips(pd.ships.map((s: any) => ({ ...s, moving: false })));
         }
       }
       return {
