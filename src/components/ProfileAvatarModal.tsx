@@ -344,8 +344,14 @@ export const ProfileAvatarModal: React.FC<ProfileAvatarModalProps> = ({
                     type="text"
                     value={nameDraft}
                     onChange={(e) => setNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !isSavingName) {
+                        e.preventDefault();
+                        void handleSaveName();
+                      }
+                    }}
                     placeholder="اكتب اسمك الحقيقي..."
-                    maxLength={40}
+                    maxLength={30}
                     style={{
                       flex: 1,
                       minWidth: 0,

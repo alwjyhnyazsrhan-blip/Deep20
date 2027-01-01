@@ -967,7 +967,7 @@ async function creditPackageRewardsToPlayerInSupabase(
         heart: cargoCap,
         maxHeart: cargoCap,
         energySyncedToCargo: true,
-        durationStr: cargoSpec.durationStr || "1س",
+        durationStr: cargoSpec.durationStr || "50د",
         power: Number(cargoSpec.power) || 1200,
         armor: Number(cargoSpec.armor) || 1200,
         fishTypes:

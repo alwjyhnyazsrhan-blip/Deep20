@@ -1528,6 +1528,17 @@ export default function PirateShop({
                     >
                       مع الحظ: 60,000 سمكة
                     </div>
+                    <div
+                      style={{
+                        background: 'rgba(88, 28, 135, 0.45)',
+                        border: '1.5px solid rgba(192, 132, 252, 0.5)',
+                        borderRadius: '10px',
+                        padding: '7px 10px',
+                        color: '#e9d5ff',
+                      }}
+                    >
+                      ⏱️ بدون بحار: 50د • مع البحار: 25د
+                    </div>
                   </div>
                 </div>
               ))}

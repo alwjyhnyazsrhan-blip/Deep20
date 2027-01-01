@@ -5,6 +5,7 @@ import {
   getUserDoc,
   findUsersByEmail,
   findUsersByUsername,
+  invalidateUsersCache,
   upsertUserDoc,
   flushUserDocKeepalive,
   deleteUserDoc,
@@ -239,8 +240,18 @@ import {
 import {
   callServerBuildingUpgrade,
   callServerShipPurchase,
+  checkTribeMonsterRaidOnServer,
+  lockTribeMonsterOnServer,
   sendGlobalChatMessageViaServer,
 } from './services/progressionApi';
+import {
+  applyServerTimestampSample,
+  ensureServerTimeSynced,
+  getServerNowMs,
+  initServerTimeSync,
+  isServerTimeSynced,
+  subscribeServerTimeSync,
+} from './utils/serverTime';
 import {
   buildChatBanBlockedMessageAr,
   normalizeChatBan,
@@ -387,7 +398,7 @@ const syncShipMetadata = (s: any) => {
       customImage: s.customImage ? normalizeLocalImageUrl(s.customImage) : cargoSpec?.image,
       level: safeCargoLvl,
       cargo: cargoCap,
-      durationStr: cargoSpec?.durationStr || '1س',
+      durationStr: cargoSpec?.durationStr || '50د',
       power: Math.max(Number(s.power) || 0, cargoSpec?.power || 1200),
       armor: Math.max(Number(s.armor) || 0, cargoSpec?.armor || 1200),
       fishTypes: [CARGO_SHIP_FISH.name],
@@ -3010,9 +3021,9 @@ export default function App() {
 
   const formatCooldownRemaining = (lastAt: number) => {
     if (!lastAt || lastAt <= 0) return null;
-    const elapsedMs = Date.now() - lastAt;
+    const elapsedMs = getServerNowMs() - lastAt;
     if (elapsedMs >= MONSTER_DAILY_COOLDOWN_MS) return null;
-    const remainingMs = MONSTER_DAILY_COOLDOWN_MS - elapsedMs;
+    const remainingMs = Math.min(MONSTER_DAILY_COOLDOWN_MS, Math.max(0, MONSTER_DAILY_COOLDOWN_MS - elapsedMs));
     const hours = Math.floor(remainingMs / (60 * 60 * 1000));
     const mins = Math.ceil((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
     return { remainingMs, hours, mins };
@@ -3062,7 +3073,7 @@ export default function App() {
     const now =
       params.lockOverride?.raidAt && params.lockOverride.raidAt > 0
         ? params.lockOverride.raidAt
-        : Date.now();
+        : getServerNowMs();
     const lockId =
       params.lockOverride?.raidId ||
       `tribe_lock_${params.reason}_${now}_${Math.random().toString(36).slice(2, 6)}`;
@@ -3107,16 +3118,59 @@ export default function App() {
     }
 
     if (!params.skipTribeDocUpdate) {
-      void updateTribeDoc(activeTribeId, {
-        lastTribeMonsterRaidAt: now,
-        lastTribeMonsterRaidLeader: actorDisplay,
-        activeTribeMonsterRaidId: lockId,
-        lastTribeMonsterLockReason: params.reason,
+      const authUid = auth.currentUser?.uid || activeAuthUidRef.current || '';
+      void lockTribeMonsterOnServer({
+        userId: authUid,
+        email: auth.currentUser?.email,
+        name: actorDisplay,
+        tribeId: activeTribeId,
+        actorName: actorDisplay,
+        reason: params.reason,
       })
-        .then(() => {
-          if ((pendingMonsterHitsByTribeRef.current[activeTribeId] || []).length === 0) {
-            dirtyTribeStateRef.current.delete(activeTribeId);
+        .then((serverLockRes) => {
+          if (typeof serverLockRes.serverNowMs === 'number') {
+            applyServerTimestampSample(serverLockRes.serverNowMs);
           }
+          if (serverLockRes.handled && serverLockRes.success && serverLockRes.lockInfo) {
+            const authLock = serverLockRes.lockInfo;
+            const authLockAt = Math.max(0, Number(authLock.raidAt) || 0);
+            if (authLockAt > 0) {
+              const updatedByTribe = {
+                ...lastTribeMonsterByTribeRef.current,
+                [activeTribeId]: Math.max(Number(lastTribeMonsterByTribeRef.current[activeTribeId] || 0), authLockAt),
+              };
+              lastTribeMonsterByTribeRef.current = updatedByTribe;
+              cacheTribeLockSnapshot(activeTribeId, authLock, activeTribe?.createdAt);
+              const patchAuthLock = (list: any[]) =>
+                list.map((t) =>
+                  t.id === activeTribeId
+                    ? {
+                        ...t,
+                        lastTribeMonsterRaidAt: authLockAt,
+                        lastTribeMonsterRaidLeader: authLock.raidLeader || actorDisplay,
+                        activeTribeMonsterRaidId: authLock.raidId || lockId,
+                        lastTribeMonsterLockReason: authLock.lockReason || params.reason,
+                      }
+                    : t
+                );
+              tribesRef.current = patchAuthLock(tribesRef.current || []);
+              setTribes((prev) => patchAuthLock(prev));
+              if ((pendingMonsterHitsByTribeRef.current[activeTribeId] || []).length === 0) {
+                dirtyTribeStateRef.current.delete(activeTribeId);
+              }
+            }
+            return;
+          }
+          return updateTribeDoc(activeTribeId, {
+            lastTribeMonsterRaidAt: now,
+            lastTribeMonsterRaidLeader: actorDisplay,
+            activeTribeMonsterRaidId: lockId,
+            lastTribeMonsterLockReason: params.reason,
+          }).then(() => {
+            if ((pendingMonsterHitsByTribeRef.current[activeTribeId] || []).length === 0) {
+              dirtyTribeStateRef.current.delete(activeTribeId);
+            }
+          });
         })
         .catch((err) => {
           console.error('[Supabase Tribe Monster Lock Tribe Save Error]:', err);
@@ -3217,6 +3271,10 @@ export default function App() {
       showToast('⚠️ لا يمكن دخول ميناء وحش القبيلة إلا إذا كنت منضماً إلى قبيلة!', 'warning');
       return;
     }
+    if (!isNetworkOnline() && !isServerTimeSynced()) {
+      showToast('⚠️ يجب الاتصال بالإنترنت للتحقق من الوقت الفعلي قبل مهاجمة وحش القبيلة.', 'warning');
+      return;
+    }
     const tribeCooldown = getTribeMonsterRaidCooldownRemaining(activeTribeId);
     if (tribeCooldown) {
       showToast(
@@ -3268,7 +3326,7 @@ export default function App() {
     setActiveTab('harbor');
 
     // Notify ALL tribe members immediately when starting a Tribe Monster confrontation
-    const nowStartMs = Date.now();
+    const nowStartMs = getServerNowMs();
     if (
       myUid &&
       (nowStartMs - lastBattleStartBroadcastRef.current.at > 8000 ||
@@ -3339,6 +3397,19 @@ export default function App() {
     harborMonsterContribQueueRef.current = harborMonsterContribQueueRef.current
       .catch(() => undefined)
       .then(async () => {
+        // Server-authoritative cooldown check (immune to phone date/time manipulation)
+        const serverCheck = await checkTribeMonsterRaidOnServer({
+          userId: myUid,
+          email: auth.currentUser?.email,
+          name: getEffectiveUsername() || username || '',
+          tribeId: activeTribeId,
+        });
+        if (typeof serverCheck.serverNowMs === 'number') {
+          applyServerTimestampSample(serverCheck.serverNowMs);
+        }
+        if (serverCheck.handled && !serverCheck.allowed) {
+          return { serverBlocked: true as const, serverCheck, freshTribe: null as any };
+        }
         if (myUid && !committedShipId) {
           await commitTribeMonsterMemberShipInDb({
             tribeId: activeTribeId,
@@ -3347,9 +3418,52 @@ export default function App() {
             expectedMonsterLevel: expectedLevel,
           });
         }
-        return getTribeDoc(activeTribeId);
+        const freshTribe = await getTribeDoc(activeTribeId);
+        return { serverBlocked: false as const, serverCheck, freshTribe };
       })
-      .then((freshTribe) => {
+      .then(({ serverBlocked, serverCheck, freshTribe }) => {
+        if (serverBlocked) {
+          const remMs = Math.max(1000, serverCheck.remainingMs || 0);
+          const hours = Math.floor(remMs / (60 * 60 * 1000));
+          const mins = Math.ceil((remMs % (60 * 60 * 1000)) / (60 * 1000));
+          if (serverCheck.lastRaidAt > 0) {
+            const authLock: TribeMonsterLockInfo = {
+              raidAt: serverCheck.lastRaidAt,
+              raidLeader: String(serverCheck.lockLeader || '').trim(),
+              raidId: String(serverCheck.raidId || '').trim(),
+              lockReason: String(serverCheck.lockReason || 'solo_victory').trim(),
+            };
+            lastTribeMonsterByTribeRef.current = {
+              ...lastTribeMonsterByTribeRef.current,
+              [activeTribeId]: Math.max(
+                Number(lastTribeMonsterByTribeRef.current[activeTribeId] || 0),
+                authLock.raidAt
+              ),
+            };
+            cacheTribeLockSnapshot(activeTribeId, authLock, activeTribe?.createdAt);
+            const patchLocked = (list: any[]) =>
+              list.map((t) =>
+                t.id === activeTribeId
+                  ? {
+                      ...t,
+                      lastTribeMonsterRaidAt: authLock.raidAt,
+                      lastTribeMonsterRaidLeader: authLock.raidLeader,
+                      activeTribeMonsterRaidId: authLock.raidId,
+                      lastTribeMonsterLockReason: authLock.lockReason,
+                    }
+                  : t
+              );
+            tribesRef.current = patchLocked(tribesRef.current || []);
+            setTribes((prev) => patchLocked(prev));
+          }
+          setIsTribeMonsterSoloOpen(false);
+          setTribeMonsterSoloShipId('');
+          showToast(
+            `🔒 وحش القبيلة مقفل حالياً على قبيلتك [${String(serverCheck.tribeName || tribeName || 'القبيلة')}]! المتبقي: ${hours} ساعة و ${mins} دقيقة`,
+            'warning'
+          );
+          return;
+        }
         if (!freshTribe) return;
         setTribes((prev) =>
           prev.map((t) => {
@@ -3556,7 +3670,7 @@ export default function App() {
     const existingLockFromKill: TribeMonsterLockInfo | null =
       latestTribe?.lastTribeMonsterRaidAt &&
       latestTribe?.lastTribeMonsterLockReason === 'solo_victory' &&
-      Date.now() - Number(latestTribe.lastTribeMonsterRaidAt) < 10_000
+      getServerNowMs() - Number(latestTribe.lastTribeMonsterRaidAt) < 10_000
         ? {
             raidAt: Number(latestTribe.lastTribeMonsterRaidAt),
             raidLeader: String(latestTribe.lastTribeMonsterRaidLeader || actorName).trim(),
@@ -5077,7 +5191,7 @@ export default function App() {
           hook: s.hook || spec.hook,
           cargo: isCargo ? (typeof s.cargo === 'number' && s.cargo >= 30000 ? s.cargo : (cargoSpec?.cargo || 30000)) : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.cargo : (s.cargo || getShipCapacity(shipLevel))),
           heart: s.heart !== undefined ? s.heart : (isCargo ? (cargoSpec?.cargo || 30000) : spec.heart),
-          durationStr: isCargo ? (cargoSpec?.durationStr || '1س') : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.durationStr : (s.durationStr || spec.durationStr)),
+          durationStr: isCargo ? (cargoSpec?.durationStr || '50د') : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.durationStr : (s.durationStr || spec.durationStr)),
           power: isCargo ? Math.max(Number(s.power) || 0, cargoSpec?.power || 1200) : (s.power || spec.power),
           armor: isCargo ? Math.max(Number(s.armor) || 0, cargoSpec?.armor || 1200) : (s.armor || spec.armor),
           fishTypes: isCargo ? [CARGO_SHIP_FISH.name] : (((shipLevel >= 1 && shipLevel <= 30) || (shipLevel >= 32 && shipLevel <= 37)) ? spec.fishTypes : (s.fishTypes || spec.fishTypes)),
@@ -5122,7 +5236,7 @@ export default function App() {
   const [confirmModal, setConfirmModal] = useState(false);
   const [repairModalShip, setRepairModalShip] = useState<ShipState | null>(null);
   const shipMenuRef = useRef<HTMLDivElement>(null);
-  const [timerNow, setTimerNow] = useState<number>(() => Date.now());
+  const [timerNow, setTimerNow] = useState<number>(() => getServerNowMs());
   const lastTimerNowUpdateRef = useRef<number>(0);
   const lastAutoSaveTimeRef = useRef<number>(0);
   const syncTimerNow = useCallback((now: number, force = false) => {
@@ -5132,6 +5246,13 @@ export default function App() {
       setTimerNow(now);
     }
   }, []);
+  useEffect(() => {
+    initServerTimeSync();
+    const unsubscribe = subscribeServerTimeSync((serverNowMs) => {
+      syncTimerNow(serverNowMs, true);
+    });
+    return () => unsubscribe();
+  }, [syncTimerNow]);
   const notifiedReadyShipsRef = useRef<Set<string>>(new Set());
   const returningShipsRef = useRef<Set<string>>(new Set());
   const [rewardModal, setRewardModal] = useState(false);
@@ -5148,7 +5269,7 @@ export default function App() {
   stealControlShipIdRef.current = stealControlShipId;
   useEffect(() => {
     if (activeTab === 'harbor' || activeTab === 'inventory' || activeTab === 'shop' || crewModal || Boolean(shipDetailsModalShipId) || Boolean(stealControlShipId)) {
-      syncTimerNow(Date.now());
+      syncTimerNow(getServerNowMs());
     }
   }, [activeTab, crewModal, shipDetailsModalShipId, stealControlShipId, syncTimerNow]);
   const [crewTab, setCrewTab] = useState<'sailors' | 'special'>('sailors');
@@ -5886,7 +6007,7 @@ export default function App() {
             pendingMonsterHitsByTribeRef.current[cleanTid] = [];
             dirtyTribeStateRef.current.delete(cleanTid);
 
-            const dbRaidAt = Number(updatedTribe.lastTribeMonsterRaidAt || 0) || Date.now();
+            const dbRaidAt = Number(updatedTribe.lastTribeMonsterRaidAt || 0) || getServerNowMs();
             const dbLockInfo: TribeMonsterLockInfo = {
               raidAt: dbRaidAt,
               raidLeader: String(updatedTribe.lastTribeMonsterRaidLeader || '').trim(),
@@ -6248,7 +6369,11 @@ export default function App() {
     justLoadedFromFirestore.current = true;
 
     if (typeof data.lastActiveTime === 'number' && data.lastActiveTime > 0) {
-      lastActiveTimeRef.current = data.lastActiveTime;
+      const serverNow = getServerNowMs();
+      lastActiveTimeRef.current =
+        isServerTimeSynced() && data.lastActiveTime > serverNow + 60_000
+          ? serverNow
+          : data.lastActiveTime;
     }
     if (data.stealCooldowns && typeof data.stealCooldowns === 'object') {
       const sanitized: Record<string, number> = {};
@@ -10728,46 +10853,90 @@ export default function App() {
   };
 
   const handleUpdateUsername = async (nextName: string): Promise<{ ok: boolean; error?: string }> => {
-    const cleanName = String(nextName || '').trim();
+    const cleanName = String(nextName || '').replace(/\s+/g, ' ').trim();
     if (cleanName.length < 2 || cleanName.length > 30) {
       return { ok: false, error: 'يجب أن يكون الاسم بين حرفين و30 حرفاً.' };
     }
     if (isDisallowedDefaultUsername(cleanName)) {
       return { ok: false, error: 'يرجى اختيار اسم حقيقي خاص بك وعدم استخدام الأسماء الافتراضية.' };
     }
+    if (!isNetworkOnline()) {
+      return { ok: false, error: 'لا يوجد اتصال بالإنترنت حالياً. يرجى المحاولة لاحقاً.' };
+    }
     const currentAuthUser = auth.currentUser;
-    if (!currentAuthUser) {
+    const targetUid = String(currentAuthUser?.uid || activeAuthUidRef.current || '').trim();
+    if (!targetUid) {
       return { ok: false, error: 'يجب تسجيل الدخول أولاً لتعديل الاسم.' };
     }
     try {
-      const matchedDupes = await findUsersByUsername(cleanName, 3);
-      const myAllowedIds = new Set([currentAuthUser.uid, ...myAliasUids]);
-      const takenByOther = matchedDupes.some((dData) => {
-        const dId = String(dData.id || dData.userId || '');
-        const dUid = String(dData.userId || dId);
-        return !myAllowedIds.has(dId) && !myAllowedIds.has(dUid);
-      });
-      if (takenByOther) {
-        return { ok: false, error: 'هذا الاسم مستخدم بالفعل من قبطان آخر.' };
+      const currentName = String(getEffectiveUsername() || username || '').replace(/\s+/g, ' ').trim();
+      const myEmail = String(currentAuthUser?.email || lastDbData.current?.email || '').toLowerCase().trim();
+      const myMigratedFrom = String(lastDbData.current?.migratedFromUid || '').trim();
+      const myAllowedIds = new Set(
+        [targetUid, currentAuthUser?.uid, myMigratedFrom, ...myAliasUids]
+          .map((id) => String(id || '').trim())
+          .filter(Boolean)
+      );
+
+      // Only check duplicates when actually changing to a different name
+      if (!currentName || cleanName.toLowerCase() !== currentName.toLowerCase()) {
+        const matchedDupes = await findUsersByUsername(cleanName, 5);
+        const takenByOther = matchedDupes.some((dData) => {
+          const dId = String(dData.id || dData.userId || '').trim();
+          const dUid = String(dData.userId || dId).trim();
+          const dMigratedFrom = String(dData.migratedFromUid || '').trim();
+          const dEmail = String(dData.email || '').toLowerCase().trim();
+          const isSameOwner =
+            myAllowedIds.has(dId) ||
+            myAllowedIds.has(dUid) ||
+            (Boolean(dMigratedFrom) && myAllowedIds.has(dMigratedFrom)) ||
+            (Boolean(myEmail) && Boolean(dEmail) && dEmail === myEmail);
+          return !isSameOwner;
+        });
+        if (takenByOther) {
+          return { ok: false, error: 'هذا الاسم مستخدم بالفعل من قبطان آخر.' };
+        }
       }
 
-      setUsername(cleanName);
-
-      await updateProfile(currentAuthUser, { displayName: cleanName }).catch(() => {});
       const nowIso = new Date().toISOString();
-      await upsertUserDoc(
-        currentAuthUser.uid,
-        {
+      const savedDoc = await runSerializedUserDocOp(targetUid, () =>
+        upsertUserDoc(
+          targetUid,
+          {
+            username: cleanName,
+            displayName: cleanName,
+            updatedAt: nowIso,
+          },
+          { mustExist: true }
+        )
+      );
+
+      setUsername(cleanName);
+      if (lastDbData.current) {
+        lastDbData.current = {
+          ...lastDbData.current,
+          ...(savedDoc && typeof savedDoc === 'object' ? savedDoc : {}),
           username: cleanName,
           displayName: cleanName,
           updatedAt: nowIso,
-        },
-        { mustExist: true }
+        };
+      }
+      lastDbUpdatedAtRef.current = nowIso;
+      invalidateUsersCache();
+      setRealPlayers((prev) =>
+        prev.map((p) => {
+          const pId = String(p.id || p.userId || '').trim();
+          return myAllowedIds.has(pId) ? { ...p, username: cleanName, updatedAt: nowIso } : p;
+        })
       );
+
+      if (currentAuthUser) {
+        await updateProfile(currentAuthUser, { displayName: cleanName }).catch(() => {});
+      }
 
       if (tribeId) {
         const activeT = tribes.find((t) => t.id === tribeId);
-        if (activeT && (activeT.leaderId === currentAuthUser.uid || myAllowedIds.has(activeT.leaderId))) {
+        if (activeT && (activeT.leaderId === targetUid || myAllowedIds.has(activeT.leaderId))) {
           updateTribeDoc(tribeId, { leaderName: cleanName, lastUpdated: nowIso }).catch((err) => {
             console.error('[Supabase Tribe LeaderName Update Error]:', err);
           });
@@ -11077,7 +11246,7 @@ export default function App() {
     const fishInfo = getFishRewardForShip(randomFishName, (isCargo || isAlliance) ? undefined : selectedShip.level);
 
     // حساب نسبة الوقت المنقضي من الرحلة لإعطاء كمية صيد متناسبة بدون أي تسريع أو خصم جواهر
-    const evalTime = typeof nowMs === 'number' ? nowMs : Date.now();
+    const evalTime = typeof nowMs === 'number' ? nowMs : getServerNowMs();
     const timerState = getShipFishingTimerState(selectedShip, evalTime);
     let catchRatio = 1;
     if (timerState.hasTimer && timerState.totalMs > 0 && timerState.remainingMs > 0) {
@@ -11168,7 +11337,13 @@ export default function App() {
       sailOutDuration = Math.floor(sailOutDuration * 0.5);
     }
 
-    const now = Date.now();
+    if (!isNetworkOnline() && !isServerTimeSynced()) {
+      if (!isAuto) {
+        showToast('⚠️ يجب الاتصال بالإنترنت للتحقق من الوقت الفعلي قبل بدء الصيد.', 'warning');
+      }
+      return;
+    }
+    const now = getServerNowMs();
     const fishingDurationMs = selectedShip ? getShipFishingDurationMs(selectedShip) : 120000;
     notifiedReadyShipsRef.current.delete(targetShipId);
     collectingAutoShipsRef.current.delete(targetShipId);
@@ -11222,12 +11397,31 @@ export default function App() {
     const selectedShip = shipsRef.current.find(s => s.id === targetShipId) || ships.find(s => s.id === targetShipId);
     if (!selectedShip || selectedShip.status !== 'fishing' || selectedShip.scaleX < 0) return;
 
-    const returnRequestedAt = Date.now();
-    if (isAuto && !bypassTimer) {
-      const timerState = getShipFishingTimerState(selectedShip, returnRequestedAt);
-      if (timerState.remainingMs > 0) {
+    if (!isServerTimeSynced()) {
+      if (!isNetworkOnline()) {
+        if (!isAuto) {
+          showToast('⚠️ يجب الاتصال بالإنترنت للتحقق من الوقت الفعلي قبل جمع الصيد.', 'warning');
+        }
         return;
       }
+      void ensureServerTimeSynced(120_000).then((ok) => {
+        if (ok) {
+          collectShipFishRef.current(targetShipId, isAuto, bypassTimer);
+        } else if (!isAuto) {
+          showToast('⚠️ تعذر التحقق من توقيت الخادم الآن، حاول مرة أخرى.', 'warning');
+        }
+      });
+      return;
+    }
+
+    const returnRequestedAt = getServerNowMs();
+    const timerCheck = getShipFishingTimerState(selectedShip, returnRequestedAt);
+    if (isAuto && !bypassTimer && timerCheck.remainingMs > 0) {
+      return;
+    }
+    if (!isAuto && !bypassTimer && timerCheck.hasTimer && typeof selectedShip.fishingStartTime === 'number' && selectedShip.fishingStartTime > returnRequestedAt + 60_000) {
+      showToast('⚠️ تم رصد توقيت غير صالح لهذه الرحلة، انتظر حتى تكتمل حسب توقيت الخادم.', 'warning');
+      return;
     }
 
     returningShipsRef.current.add(targetShipId);
@@ -11306,8 +11500,8 @@ export default function App() {
         notifiedReadyShipsRef.current.delete(targetShipId);
         collectingAutoShipsRef.current.delete(targetShipId);
         returningShipsRef.current.delete(targetShipId);
-        autoDockReadyAtRef.current[targetShipId] = Date.now() + 1500;
-        lastActiveTimeRef.current = Date.now();
+        autoDockReadyAtRef.current[targetShipId] = getServerNowMs() + 1500;
+        lastActiveTimeRef.current = getServerNowMs();
 
         const liveReturningShip = shipsRef.current.find(s => s.id === targetShipId) || selectedShip;
         const isAllianceShip = isAllianceShipRecord(liveReturningShip);
@@ -11498,11 +11692,12 @@ export default function App() {
 
   // --- Offline Auto-Fishing & Gathering Progress Catch-Up Engine ---
   const processOfflineAutoHarvest = useCallback(() => {
+    if (!isServerTimeSynced()) return;
     const lastActive = lastActiveTimeRef.current;
-    const now = Date.now();
+    const now = getServerNowMs();
     lastActiveTimeRef.current = now;
 
-    if (!lastActive || isNaN(lastActive)) return;
+    if (!lastActive || isNaN(lastActive) || lastActive > now + 60_000) return;
 
     const elapsedSeconds = Math.floor((now - lastActive) / 1000);
     // If less than 4 seconds elapsed, normal online loop handles it
@@ -11702,16 +11897,20 @@ export default function App() {
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        processOfflineAutoHarvest();
+        void ensureServerTimeSynced(5_000).then((ok) => {
+          if (ok) {
+            processOfflineAutoHarvest();
+          }
+        });
         // Unfreeze any ship that got throttled while tab was in background
         setShips(prev => prev.map(s => ({ ...s, moving: false, lastMoveTime: 0 })));
       } else {
-        lastActiveTimeRef.current = Date.now();
+        if (isServerTimeSynced()) lastActiveTimeRef.current = getServerNowMs();
       }
     };
 
     const handleBeforeUnload = () => {
-      lastActiveTimeRef.current = Date.now();
+      if (isServerTimeSynced()) lastActiveTimeRef.current = getServerNowMs();
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -11754,7 +11953,7 @@ export default function App() {
     if (!hasAnyFishingShip && !hasEligibleAutoShips) return;
 
     const tick = () => {
-      const now = Date.now();
+      const now = getServerNowMs();
       if (
         activeTabRef.current === 'harbor' ||
         activeTabRef.current === 'inventory' ||
@@ -11802,7 +12001,7 @@ export default function App() {
     }
 
     const tickSteals = () => {
-      const now = Date.now();
+      const now = getServerNowMs();
       if (activeTabRef.current === 'harbor' || Boolean(shipDetailsModalShipIdRef.current) || Boolean(stealControlShipIdRef.current)) {
         syncTimerNow(now);
       }
@@ -12190,9 +12389,9 @@ export default function App() {
   const hasIncomingSteals = incomingStealingRaids.length > 0;
   useEffect(() => {
     if (!hasIncomingSteals) return;
-    syncTimerNow(Date.now());
+    syncTimerNow(getServerNowMs());
     const interval = setInterval(() => {
-      syncTimerNow(Date.now());
+      syncTimerNow(getServerNowMs());
     }, 1000);
     return () => clearInterval(interval);
   }, [hasIncomingSteals, syncTimerNow]);
@@ -12242,7 +12441,7 @@ export default function App() {
     }
 
     catchingStealKeysRef.current.add(raid.catchKey);
-    const now = Date.now();
+    const now = getServerNowMs();
     const expiry = Math.max(raid.endTime + 60_000, now + 5 * 60_000);
 
     // Hide caught ship immediately and persist locally so refreshes don't resurrect it while attacker syncs
@@ -12322,13 +12521,13 @@ export default function App() {
 
   // Live 1-second ticker for per-ship 5-minute steal cooldowns
   const hasAnyActiveStealCooldown = Object.values(stealCooldownsMap).some(
-    (readyAt) => typeof readyAt === 'number' && readyAt > Date.now()
+    (readyAt) => typeof readyAt === 'number' && readyAt > getServerNowMs()
   );
   useEffect(() => {
     if (!hasAnyActiveStealCooldown) return;
 
     const tickStealCooldown = () => {
-      const now = Date.now();
+      const now = getServerNowMs();
       if (activeTabRef.current === 'harbor') {
         syncTimerNow(now);
       }
@@ -12360,7 +12559,7 @@ export default function App() {
     if (!isLoggedIn || !hasTimedCrewActive) return;
 
     const checkAndTickCrew = () => {
-      const now = Date.now();
+      const now = getServerNowMs();
       const tab = activeTabRef.current;
       if (tab === 'inventory' || tab === 'shop' || crewModalRef.current || shipDetailsModalShipIdRef.current) {
         syncTimerNow(now);
@@ -12436,7 +12635,7 @@ export default function App() {
     const completeIfReady = async () => {
       const activeUpgrade = shipTowerUpgradeRef.current;
       if (!activeUpgrade) return;
-      const now = Date.now();
+      const now = getServerNowMs();
 
       if (now < activeUpgrade.endTime || completingTowerUpgradeRef.current) return;
       completingTowerUpgradeRef.current = true;
@@ -12523,7 +12722,7 @@ export default function App() {
     const completeIfReady = async () => {
       const activeUpgrade = fishStorageUpgradeRef.current;
       if (!activeUpgrade) return;
-      const now = Date.now();
+      const now = getServerNowMs();
 
       if (now < activeUpgrade.endTime || completingFishUpgradeRef.current) return;
       completingFishUpgradeRef.current = true;
@@ -12669,7 +12868,7 @@ export default function App() {
       );
       if (currentStored >= storageCap) return;
 
-      const now = Date.now();
+      const now = getServerNowMs();
       const activeAutoShips = shipsRef.current.filter(
         s =>
           s.exists &&
@@ -18578,7 +18777,7 @@ export default function App() {
 
           const attackerName = getEffectiveUsername() || username || 'قبطان';
           const nowIso = new Date().toISOString();
-          const hitId = `mhit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          const hitId = `mhit_${getServerNowMs()}_${Math.random().toString(36).slice(2, 8)}`;
           const preHitTribe = (tribesRef.current || []).find((t) => t.id === activeTribeId);
 
           const {
@@ -18602,7 +18801,7 @@ export default function App() {
             hitId,
           });
 
-          const killNow = Date.now();
+          const killNow = getServerNowMs();
           const killLockInfo: TribeMonsterLockInfo | null = isKill
             ? {
                 raidAt: killNow,
@@ -18636,7 +18835,7 @@ export default function App() {
               killerPointsEarned,
               defeatMemberPoints,
               monsterLevel,
-              sentAt: Date.now(),
+              sentAt: getServerNowMs(),
             },
           });
 

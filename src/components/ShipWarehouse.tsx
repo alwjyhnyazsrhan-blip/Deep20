@@ -13,6 +13,7 @@ import {
   getShipFishingTimerState,
   formatFishingCountdown,
 } from '../utils/fishingTimer';
+import { getServerNowMs } from '../utils/serverTime';
 import { getAllianceShipUpgradeSpec, normalizeAllianceUpgradeTier } from '../utils/allianceShipAssets';
 import { getAllianceShipRosterItem } from '../utils/tribeProgression';
 import {
@@ -122,10 +123,10 @@ export default function ShipWarehouse({
 
   useEffect(() => {
     if (!hasAnyFishingShip && !hasActiveTowerUpgrade) return;
-    setTimerNow(Date.now());
+    setTimerNow(getServerNowMs());
     const interval = setInterval(() => {
       if (!document.hidden) {
-        setTimerNow(Date.now());
+        setTimerNow(getServerNowMs());
       }
     }, 1000);
     return () => clearInterval(interval);
@@ -1072,7 +1073,7 @@ export default function ShipWarehouse({
                           <div style={{ color: '#f1f5f9', fontSize: '15.5px', fontWeight: '700' }}>معدل الصيد</div>
                           <div style={{ color: '#38bdf8', fontWeight: '900', fontSize: '17.5px', marginTop: '2px' }}>
                             {isCargo
-                              ? '30,000 / ساعة (60,000 مع الحظ)'
+                              ? '50د (بدون بحار) / 25د (بحار)'
                               : shipData ? `${shipData.withoutCrewFill} (بدون طاقم) / ${shipData.sailor} (بحار)` : `${spec.hook.toLocaleString('en-US')} سمكة`}
                           </div>
                         </div>
@@ -1091,16 +1092,16 @@ export default function ShipWarehouse({
                       {isCargo ? (
                         <div style={{ background: '#1c1007', border: '1px solid #4a2a12', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px', gridColumn: '1 / -1' }}>
                           <div style={{ color: '#facc15', fontSize: '17px', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span>⏱️</span> عائد الصيد خلال 24 ساعة:
+                            <span>⏱️</span> توقيتات رحلة الصيد والامتلاء:
                           </div>
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
                             <div style={{ background: 'rgba(0,0,0,0.4)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(56,189,248,0.25)' }}>
-                              <div style={{ fontSize: '15px', color: '#f1f5f9', fontWeight: '600' }}>بدون الحظ (24 ساعة):</div>
-                              <div style={{ fontSize: '17.5px', color: '#7dd3fc', fontWeight: '900', marginTop: '2px' }}>720,000 سمكة (10,080,000 🪙)</div>
+                              <div style={{ fontSize: '15px', color: '#f1f5f9', fontWeight: '600' }}>بدون بحار:</div>
+                              <div style={{ fontSize: '17.5px', color: '#7dd3fc', fontWeight: '900', marginTop: '2px' }}>50 دقيقة</div>
                             </div>
-                            <div style={{ background: 'rgba(0,0,0,0.4)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(52,211,153,0.3)' }}>
-                              <div style={{ fontSize: '15px', color: '#f1f5f9', fontWeight: '600' }}>مع الحظ (24 ساعة):</div>
-                              <div style={{ fontSize: '17.5px', color: '#6ee7b7', fontWeight: '900', marginTop: '2px' }}>1,440,000 سمكة (20,160,000 🪙)</div>
+                            <div style={{ background: 'rgba(0,0,0,0.4)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(167,139,250,0.3)' }}>
+                              <div style={{ fontSize: '15px', color: '#f1f5f9', fontWeight: '600' }}>مع البحار:</div>
+                              <div style={{ fontSize: '17.5px', color: '#c4b5fd', fontWeight: '900', marginTop: '2px' }}>25 دقيقة</div>
                             </div>
                           </div>
                         </div>

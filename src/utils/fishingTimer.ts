@@ -61,11 +61,8 @@ export function getShipFishingDurationMs(
   }
 
   if (ship.isCargoShip) {
-    let cargoDurationMs = parseDurationStrToMs(ship.durationStr || '1س', level);
-    if (hasSailor) {
-      cargoDurationMs *= 0.5;
-    }
-    return Math.max(5000, Math.round(cargoDurationMs));
+    const minutes = hasSailor ? 25 : 50;
+    return Math.max(5000, Math.round(minutes * 60 * 1000));
   }
 
   // Exact fishing times for Levels 1-31 (without sailor / accelerated with sailor)
@@ -111,11 +108,23 @@ export function getShipFishingTimerState(ship: ShipState, now: number): ShipFish
     typeof ship.fishingDurationMs === 'number' && ship.fishingDurationMs > 0
       ? ship.fishingDurationMs
       : getShipFishingDurationMs(ship);
-  const remainingMs = hasTimer ? Math.max(0, (ship.fishingEndTime as number) - now) : 0;
-  const elapsedMs = hasTimer ? Math.max(0, totalMs - remainingMs) : isFishing ? totalMs : 0;
+  const isFutureTampered =
+    hasTimer && typeof ship.fishingStartTime === 'number' && ship.fishingStartTime > now + 60_000;
+  const remainingMs = hasTimer
+    ? isFutureTampered
+      ? totalMs
+      : Math.max(0, (ship.fishingEndTime as number) - now)
+    : 0;
+  const elapsedMs = hasTimer
+    ? isFutureTampered
+      ? 0
+      : Math.max(0, totalMs - remainingMs)
+    : isFishing
+      ? totalMs
+      : 0;
   const progressPct =
     totalMs > 0 ? Math.min(100, Math.max(0, Math.round((elapsedMs / totalMs) * 100))) : isFishing ? 100 : 0;
-  const isReady = isFishing && !isAutoFishing && remainingMs <= 0;
+  const isReady = isFishing && !isAutoFishing && !isFutureTampered && remainingMs <= 0;
 
   return {
     isFishing,

@@ -20,6 +20,7 @@ import {
   TribeMonsterState,
 } from '../utils/tribeProgression';
 import { resolveMonotonicBuildingLevel } from '../shared/progressionRules';
+import { getServerNowMs } from '../utils/serverTime';
 
 /**
  * Generates a valid UUID v4 string (compatible with both PostgreSQL `uuid` and `text` columns).
@@ -314,12 +315,33 @@ export async function findUsersByUsername(username: string, max = 5): Promise<Re
   const cleanName = String(username || '').trim();
   if (!cleanName) return [];
 
-  const { data, error } = await supabase
-    .from('users')
-    .select('*')
-    .eq('name', cleanName)
-    .limit(max);
+  const selectCols = [
+    'id',
+    'name',
+    'email',
+    'avatar',
+    'gold',
+    'gems',
+    'level',
+    'tribe_id',
+    'updated_at',
+    'd_userId:data->userId',
+    'd_username:data->username',
+    'd_migratedFromUid:data->migratedFromUid',
+  ].join(',');
 
+  const runEqQuery = async (col: 'name' | 'data->>username') => {
+    const projected =
+      col === 'name'
+        ? await supabase.from('users').select(selectCols).eq('name', cleanName).limit(max)
+        : await supabase.from('users').select(selectCols).filter('data->>username', 'eq', cleanName).limit(max);
+    if (!projected.error) return projected;
+    return col === 'name'
+      ? await supabase.from('users').select('*').eq('name', cleanName).limit(max)
+      : await supabase.from('users').select('*').filter('data->>username', 'eq', cleanName).limit(max);
+  };
+
+  const { data, error } = await runEqQuery('name');
   if (error) {
     handleSupabaseError(error, OperationType.LIST, 'users');
     throw error;
@@ -327,11 +349,7 @@ export async function findUsersByUsername(username: string, max = 5): Promise<Re
 
   let rows = data || [];
   if (rows.length === 0) {
-    const { data: jsonRows, error: jsonErr } = await supabase
-      .from('users')
-      .select('*')
-      .filter('data->>username', 'eq', cleanName)
-      .limit(max);
+    const { data: jsonRows, error: jsonErr } = await runEqQuery('data->>username');
     if (jsonErr) {
       handleSupabaseError(jsonErr, OperationType.LIST, 'users');
     } else if (Array.isArray(jsonRows)) {
@@ -339,13 +357,18 @@ export async function findUsersByUsername(username: string, max = 5): Promise<Re
     }
   }
 
-  return rows.map((r) => rowToUserDoc(r)).filter(Boolean) as Record<string, any>[];
+  return rows.map((r) => projectedRowToUserDoc(r)).filter(Boolean) as Record<string, any>[];
 }
 
 let inFlightListAllUsers: Promise<Record<string, any>[]> | null = null;
 let cachedAllUsers: Record<string, any>[] | null = null;
 let cachedAllUsersAt = 0;
 const LIST_ALL_USERS_CACHE_TTL_MS = 15000;
+
+export function invalidateUsersCache(): void {
+  cachedAllUsers = null;
+  cachedAllUsersAt = 0;
+}
 
 const LIGHTWEIGHT_USERS_SELECT = [
   'id',
@@ -2273,7 +2296,7 @@ export async function recordTribeMonsterHitsBatchInDb(params: {
       dbExistingLock &&
         dbExistingLock.raidAt > 0 &&
         dbExistingLock.lockReason !== 'solo_defeat' &&
-        Date.now() - dbExistingLock.raidAt < 86_400_000
+        getServerNowMs() - dbExistingLock.raidAt < 86_400_000
     );
     const batchMatchesDbLock = Boolean(
       dbExistingLock?.raidId &&

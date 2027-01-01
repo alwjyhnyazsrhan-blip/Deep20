@@ -32,6 +32,7 @@ import {
   notifyOfflineBlocked,
   runSerializedUserDocOp,
 } from '../services/financialTransaction';
+import { getServerNowMs } from '../utils/serverTime';
 import {
   FIXER_LARGE_ICON,
   FIXER_LEGENDARY_ICON,
@@ -1079,7 +1080,7 @@ export default function TribeView({
   const [isClaimingMonsterGift, setIsClaimingMonsterGift] = useState<boolean>(false);
   const [claimedMonsterGiftKeys, setClaimedMonsterGiftKeys] = useState<string[]>([]);
   const [localGoldDonateByTribe, setLocalGoldDonateByTribe] = useState<Record<string, number>>({});
-  const [donationClockNow, setDonationClockNow] = useState<number>(() => Date.now());
+  const [donationClockNow, setDonationClockNow] = useState<number>(() => getServerNowMs());
   const [selectedMemberActionTarget, setSelectedMemberActionTarget] = useState<{
     id: string;
     name: string;
@@ -1102,9 +1103,9 @@ export default function TribeView({
 
   useEffect(() => {
     if (screenMode !== 'donations') return;
-    setDonationClockNow(Date.now());
+    setDonationClockNow(getServerNowMs());
     const timer = window.setInterval(() => {
-      setDonationClockNow(Date.now());
+      setDonationClockNow(getServerNowMs());
     }, 30000);
     return () => window.clearInterval(timer);
   }, [screenMode]);
@@ -1383,10 +1384,10 @@ export default function TribeView({
     if (tribeMonsterCooldown) return tribeMonsterCooldown;
     const lastAt = Number(currentTribe?.lastTribeMonsterRaidAt || 0) || 0;
     if (!lastAt) return null;
-    const elapsed = Date.now() - lastAt;
+    const elapsed = getServerNowMs() - lastAt;
     const cooldownMs = 24 * 60 * 60 * 1000;
     if (elapsed >= cooldownMs) return null;
-    const remainingMs = cooldownMs - elapsed;
+    const remainingMs = Math.min(cooldownMs, Math.max(0, cooldownMs - elapsed));
     return {
       remainingMs,
       hours: Math.floor(remainingMs / (60 * 60 * 1000)),
@@ -1395,7 +1396,7 @@ export default function TribeView({
       leaderName: String(currentTribe?.lastTribeMonsterRaidLeader || '').trim(),
       reason: lockReason,
     };
-  }, [tribeMonsterCooldown, currentTribe?.lastTribeMonsterRaidAt, currentTribe?.lastTribeMonsterLockReason, currentTribe?.name, currentTribe?.lastTribeMonsterRaidLeader, tribeName]);
+  }, [tribeMonsterCooldown, currentTribe?.lastTribeMonsterRaidAt, currentTribe?.lastTribeMonsterLockReason, currentTribe?.name, currentTribe?.lastTribeMonsterRaidLeader, tribeName, donationClockNow]);
   const currentTribeRank = useMemo(() => {
     if (!currentTribe || tribes.length === 0) return 50;
     const sorted = [...tribes].sort((a, b) => (b.power || 0) - (a.power || 0));
@@ -1769,7 +1770,7 @@ export default function TribeView({
 
     const activeTid = String(currentTribe.id).trim();
     const lastDonate = getMyTribeGoldDonateAt(currentTribe);
-    const now = Date.now();
+    const now = getServerNowMs();
     const twentyFourHours = 24 * 60 * 60 * 1000;
     if (lastDonate > 0 && now - lastDonate < twentyFourHours) {
       const remainingMs = twentyFourHours - (now - lastDonate);
@@ -7641,7 +7642,7 @@ export default function TribeView({
                 </div>
                 {(() => {
                   const lastDonate = getMyTribeGoldDonateAt(currentTribe);
-                  const now = donationClockNow || Date.now();
+                  const now = donationClockNow || getServerNowMs();
                   const twentyFourHours = 24 * 60 * 60 * 1000;
                   const inCooldown = lastDonate > 0 && now - lastDonate < twentyFourHours;
                   const remainingMs = Math.max(0, twentyFourHours - (now - lastDonate));

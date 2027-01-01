@@ -139,6 +139,7 @@ function isOriginAllowedForAdmin(requestOrigin: string, req: express.Request): b
 function isStandaloneAdminCorsPath(pathname: string): boolean {
   return (
     pathname === "/api/health" ||
+    pathname === "/api/time" ||
     pathname === "/api/transfer-config" ||
     pathname === "/api/admin" ||
     pathname.startsWith("/api/admin/")
@@ -354,6 +355,19 @@ export function createApiApp(): express.Express {
     res.json({
       status: "ok",
       supabaseConfigured: sb.ok,
+    });
+  });
+
+  // Authoritative server clock endpoint (zero DB calls, uncacheable)
+  app.get("/api/time", (_req, res) => {
+    const nowMs = Date.now();
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.json({
+      success: true,
+      nowMs,
+      iso: new Date(nowMs).toISOString(),
     });
   });
 
@@ -1071,6 +1085,274 @@ export function createApiApp(): express.Express {
       return res.status(500).json({
         success: false,
         error: error?.message || "حدث خطأ غير متوقع أثناء إرسال الرسالة.",
+      });
+    }
+  });
+
+  const TRIBE_MONSTER_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+  async function verifyUserInTribe(
+    supabase: any,
+    uid: string,
+    tribeId: string,
+    tribeRow: any
+  ): Promise<boolean> {
+    if (!uid || !tribeId) return false;
+    if (String(tribeRow?.leader_id || "").trim() === uid) return true;
+    const membersArr = Array.isArray(tribeRow?.data?.members) ? tribeRow.data.members : [];
+    if (membersArr.some((m: any) => String(m || "").trim() === uid)) return true;
+
+    const { data: memberRow } = await supabase
+      .from("tribe_members")
+      .select("user_id")
+      .eq("tribe_id", tribeId)
+      .eq("user_id", uid)
+      .maybeSingle();
+    if (memberRow?.user_id) return true;
+
+    const { data: userRow } = await supabase
+      .from("users")
+      .select("tribe_id, data")
+      .eq("id", uid)
+      .maybeSingle();
+    const userTribeId = String(userRow?.tribe_id || userRow?.data?.tribeId || "").trim();
+    return userTribeId === tribeId;
+  }
+
+  function extractAuthoritativeTribeLock(tribeRow: any, monsterEvRow: any): {
+    raidAt: number;
+    raidLeader: string;
+    raidId: string;
+    lockReason: string;
+  } | null {
+    const rowData = tribeRow?.data && typeof tribeRow.data === "object" ? tribeRow.data : {};
+    const rowAt = Number(rowData.lastTribeMonsterRaidAt || 0) || 0;
+    const rowLock =
+      rowAt > 0
+        ? {
+            raidAt: rowAt,
+            raidLeader: String(rowData.lastTribeMonsterRaidLeader || "").trim(),
+            raidId: String(rowData.activeTribeMonsterRaidId || "").trim(),
+            lockReason: String(rowData.lastTribeMonsterLockReason || "").trim(),
+          }
+        : null;
+
+    const evLockRaw = monsterEvRow?.data?.lockInfo;
+    const evAt =
+      evLockRaw && typeof evLockRaw === "object" ? Number(evLockRaw.raidAt || 0) || 0 : 0;
+    const evCreatedAt = String(monsterEvRow?.data?.tribeCreatedAt || "").trim();
+    const tribeCreatedAt = String(tribeRow?.created_at || "").trim();
+    let evCompatible = true;
+    if (evCreatedAt && tribeCreatedAt) {
+      const evMs = Date.parse(evCreatedAt);
+      const trMs = Date.parse(tribeCreatedAt);
+      if (Number.isFinite(evMs) && Number.isFinite(trMs) && Math.abs(evMs - trMs) > 60_000) {
+        evCompatible = false;
+      }
+    }
+    const evLock =
+      evAt > 0 && evCompatible
+        ? {
+            raidAt: evAt,
+            raidLeader: String(evLockRaw.raidLeader || "").trim(),
+            raidId: String(evLockRaw.raidId || "").trim(),
+            lockReason: String(evLockRaw.lockReason || "").trim(),
+          }
+        : null;
+
+    const candidates = [rowLock, evLock].filter((c): c is NonNullable<typeof c> => Boolean(c && c.raidAt > 0));
+    if (candidates.length === 0) return null;
+    return candidates.reduce((best, cur) => (cur.raidAt > best.raidAt ? cur : best));
+  }
+
+  // Server-authoritative 24h tribe monster cooldown check (immune to client clock tampering)
+  app.post("/api/tribe-monster/check-raid", requireAuth, async (req: AuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    const serverNowMs = Date.now();
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+
+    try {
+      const uid = req.user?.uid;
+      const tribeId = typeof req.body?.tribeId === "string" ? req.body.tribeId.trim().slice(0, 128) : "";
+      if (!uid || !tribeId) {
+        return res.status(400).json({
+          success: false,
+          error: "معرّف القبيلة مطلوب.",
+          serverNowMs,
+        });
+      }
+
+      const [{ data: tribeRow, error: tribeErr }, { data: monsterEvRow }] = await Promise.all([
+        supabase.from("tribes").select("id, name, leader_id, created_at, data").eq("id", tribeId).maybeSingle(),
+        supabase.from("harbor_events").select("id, data").eq("id", `tribe_monster_${tribeId}`).maybeSingle(),
+      ]);
+
+      if (tribeErr) {
+        return res.status(500).json({ success: false, error: tribeErr.message, serverNowMs });
+      }
+      if (!tribeRow) {
+        return res.status(404).json({ success: false, error: "لم يتم العثور على القبيلة.", serverNowMs });
+      }
+
+      const isMember = await verifyUserInTribe(supabase, uid, tribeId, tribeRow);
+      if (!isMember) {
+        return res.status(403).json({
+          success: false,
+          error: "لست عضواً في هذه القبيلة.",
+          serverNowMs,
+        });
+      }
+
+      const lock = extractAuthoritativeTribeLock(tribeRow, monsterEvRow);
+      if (lock && lock.lockReason !== "solo_defeat" && lock.raidAt > 0) {
+        const elapsedMs = serverNowMs - lock.raidAt;
+        if (elapsedMs < TRIBE_MONSTER_COOLDOWN_MS) {
+          const remainingMs = Math.min(TRIBE_MONSTER_COOLDOWN_MS, Math.max(1000, TRIBE_MONSTER_COOLDOWN_MS - elapsedMs));
+          return res.json({
+            success: true,
+            allowed: false,
+            remainingMs,
+            lastRaidAt: lock.raidAt,
+            lockLeader: lock.raidLeader,
+            lockReason: lock.lockReason,
+            raidId: lock.raidId,
+            tribeName: String(tribeRow.name || "القبيلة"),
+            serverNowMs,
+          });
+        }
+      }
+
+      return res.json({
+        success: true,
+        allowed: true,
+        remainingMs: 0,
+        lastRaidAt: lock?.raidAt || 0,
+        serverNowMs,
+      });
+    } catch (error: any) {
+      console.error("[POST /api/tribe-monster/check-raid] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "تعذر التحقق من قفل وحش القبيلة.",
+        serverNowMs,
+      });
+    }
+  });
+
+  // Server-authoritative 24h tribe monster lock (stamps server timestamp, never trusts client clock)
+  app.post("/api/tribe-monster/lock", requireAuth, async (req: AuthRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    const serverNowMs = Date.now();
+    const serverNowIso = new Date(serverNowMs).toISOString();
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+
+    try {
+      const uid = req.user?.uid;
+      const tribeId = typeof req.body?.tribeId === "string" ? req.body.tribeId.trim().slice(0, 128) : "";
+      const actorName = typeof req.body?.actorName === "string" ? req.body.actorName.trim().slice(0, 64) : "قبطان";
+      const reason = req.body?.reason === "solo_victory" ? "solo_victory" : "solo_victory";
+
+      if (!uid || !tribeId) {
+        return res.status(400).json({
+          success: false,
+          error: "معرّف القبيلة مطلوب.",
+          serverNowMs,
+        });
+      }
+
+      const [{ data: tribeRow, error: tribeErr }, { data: monsterEvRow }] = await Promise.all([
+        supabase.from("tribes").select("id, name, leader_id, created_at, data").eq("id", tribeId).maybeSingle(),
+        supabase.from("harbor_events").select("id, data").eq("id", `tribe_monster_${tribeId}`).maybeSingle(),
+      ]);
+
+      if (tribeErr) {
+        return res.status(500).json({ success: false, error: tribeErr.message, serverNowMs });
+      }
+      if (!tribeRow) {
+        return res.status(404).json({ success: false, error: "لم يتم العثور على القبيلة.", serverNowMs });
+      }
+
+      const isMember = await verifyUserInTribe(supabase, uid, tribeId, tribeRow);
+      if (!isMember) {
+        return res.status(403).json({
+          success: false,
+          error: "لست عضواً في هذه القبيلة.",
+          serverNowMs,
+        });
+      }
+
+      const existingLock = extractAuthoritativeTribeLock(tribeRow, monsterEvRow);
+      // Do not shorten or replace an already-active 24h lock
+      if (
+        existingLock &&
+        existingLock.lockReason !== "solo_defeat" &&
+        existingLock.raidAt > 0 &&
+        serverNowMs - existingLock.raidAt < TRIBE_MONSTER_COOLDOWN_MS
+      ) {
+        return res.json({
+          success: true,
+          alreadyLocked: true,
+          lockInfo: existingLock,
+          serverNowMs,
+        });
+      }
+
+      const lockId = `tribe_lock_${reason}_${serverNowMs}_${crypto.randomBytes(3).toString("hex")}`;
+      const lockInfo = {
+        raidAt: serverNowMs,
+        raidLeader: actorName || "قبطان",
+        raidId: lockId,
+        lockReason: reason,
+      };
+
+      const prevData = tribeRow.data && typeof tribeRow.data === "object" ? tribeRow.data : {};
+      const nextTribeData = {
+        ...prevData,
+        lastTribeMonsterRaidAt: serverNowMs,
+        lastTribeMonsterRaidLeader: lockInfo.raidLeader,
+        activeTribeMonsterRaidId: lockInfo.raidId,
+        lastTribeMonsterLockReason: lockInfo.lockReason,
+        lastUpdated: serverNowIso,
+      };
+
+      const prevEvData = monsterEvRow?.data && typeof monsterEvRow.data === "object" ? monsterEvRow.data : {};
+      const nextEvData = {
+        ...prevEvData,
+        updatedAt: serverNowIso,
+        ...(tribeRow.created_at ? { tribeCreatedAt: tribeRow.created_at } : {}),
+        lockInfo,
+      };
+
+      await Promise.all([
+        supabase.from("tribes").update({ data: nextTribeData, updated_at: serverNowIso }).eq("id", tribeId),
+        supabase.from("harbor_events").upsert(
+          {
+            id: `tribe_monster_${tribeId}`,
+            type: "TRIBE_MONSTER_STATE",
+            target_id: tribeId,
+            data: nextEvData,
+            created_at: serverNowIso,
+          },
+          { onConflict: "id" }
+        ),
+      ]);
+
+      return res.json({
+        success: true,
+        alreadyLocked: false,
+        lockInfo,
+        serverNowMs,
+      });
+    } catch (error: any) {
+      console.error("[POST /api/tribe-monster/lock] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "تعذر قفل وحش القبيلة على الخادم.",
+        serverNowMs,
       });
     }
   });

@@ -390,7 +390,7 @@ var CARGO_SHIPS_BUNDLE = {
       subtitle: "\u0633\u0641\u064A\u0646\u0629 \u0627\u0644\u0634\u062D\u0646 1",
       image: "/assets/aistudio/ship-1-right_5c558417.webp",
       cargo: 3e4,
-      durationStr: "1\u0633",
+      durationStr: "50\u062F",
       fishTypes: [CARGO_SHIP_FISH.name],
       fishUnitPrice: CARGO_SHIP_FISH.unitPrice,
       power: 1200,
@@ -403,7 +403,7 @@ var CARGO_SHIPS_BUNDLE = {
       subtitle: "\u0633\u0641\u064A\u0646\u0629 \u0627\u0644\u0634\u062D\u0646 2",
       image: "/assets/aistudio/ship-2-right_57b75ccb.webp",
       cargo: 3e4,
-      durationStr: "1\u0633",
+      durationStr: "50\u062F",
       fishTypes: [CARGO_SHIP_FISH.name],
       fishUnitPrice: CARGO_SHIP_FISH.unitPrice,
       power: 1200,
@@ -416,7 +416,7 @@ var CARGO_SHIPS_BUNDLE = {
       subtitle: "\u0633\u0641\u064A\u0646\u0629 \u0627\u0644\u0634\u062D\u0646 3",
       image: "/assets/aistudio/ship-3-right_783ecfa5.webp",
       cargo: 3e4,
-      durationStr: "1\u0633",
+      durationStr: "50\u062F",
       fishTypes: [CARGO_SHIP_FISH.name],
       fishUnitPrice: CARGO_SHIP_FISH.unitPrice,
       power: 1200,
@@ -1201,7 +1201,7 @@ async function creditPackageRewardsToPlayerInSupabase(supabase, userId, orderId,
         heart: cargoCap,
         maxHeart: cargoCap,
         energySyncedToCargo: true,
-        durationStr: cargoSpec.durationStr || "1\u0633",
+        durationStr: cargoSpec.durationStr || "50\u062F",
         power: Number(cargoSpec.power) || 1200,
         armor: Number(cargoSpec.armor) || 1200,
         fishTypes: Array.isArray(cargoSpec.fishTypes) && cargoSpec.fishTypes.length > 0 ? cargoSpec.fishTypes : [CARGO_SHIP_FISH.name],
@@ -2704,7 +2704,7 @@ function isOriginAllowedForAdmin(requestOrigin, req) {
   return false;
 }
 function isStandaloneAdminCorsPath(pathname) {
-  return pathname === "/api/health" || pathname === "/api/transfer-config" || pathname === "/api/admin" || pathname.startsWith("/api/admin/");
+  return pathname === "/api/health" || pathname === "/api/time" || pathname === "/api/transfer-config" || pathname === "/api/admin" || pathname.startsWith("/api/admin/");
 }
 async function resolveAdminIdentity(req) {
   const adminHeader = String(req.headers["x-admin-token"] || "").trim();
@@ -2874,6 +2874,17 @@ function createApiApp() {
     res.json({
       status: "ok",
       supabaseConfigured: sb.ok
+    });
+  });
+  app2.get("/api/time", (_req, res) => {
+    const nowMs = Date.now();
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.json({
+      success: true,
+      nowMs,
+      iso: new Date(nowMs).toISOString()
     });
   });
   app2.post("/api/auth/player-session", playerSessionLimiter, async (req, res) => {
@@ -3458,6 +3469,212 @@ function createApiApp() {
       return res.status(500).json({
         success: false,
         error: error?.message || "\u062D\u062F\u062B \u062E\u0637\u0623 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0639 \u0623\u062B\u0646\u0627\u0621 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629."
+      });
+    }
+  });
+  const TRIBE_MONSTER_COOLDOWN_MS = 24 * 60 * 60 * 1e3;
+  async function verifyUserInTribe(supabase, uid, tribeId, tribeRow) {
+    if (!uid || !tribeId) return false;
+    if (String(tribeRow?.leader_id || "").trim() === uid) return true;
+    const membersArr = Array.isArray(tribeRow?.data?.members) ? tribeRow.data.members : [];
+    if (membersArr.some((m) => String(m || "").trim() === uid)) return true;
+    const { data: memberRow } = await supabase.from("tribe_members").select("user_id").eq("tribe_id", tribeId).eq("user_id", uid).maybeSingle();
+    if (memberRow?.user_id) return true;
+    const { data: userRow } = await supabase.from("users").select("tribe_id, data").eq("id", uid).maybeSingle();
+    const userTribeId = String(userRow?.tribe_id || userRow?.data?.tribeId || "").trim();
+    return userTribeId === tribeId;
+  }
+  function extractAuthoritativeTribeLock(tribeRow, monsterEvRow) {
+    const rowData = tribeRow?.data && typeof tribeRow.data === "object" ? tribeRow.data : {};
+    const rowAt = Number(rowData.lastTribeMonsterRaidAt || 0) || 0;
+    const rowLock = rowAt > 0 ? {
+      raidAt: rowAt,
+      raidLeader: String(rowData.lastTribeMonsterRaidLeader || "").trim(),
+      raidId: String(rowData.activeTribeMonsterRaidId || "").trim(),
+      lockReason: String(rowData.lastTribeMonsterLockReason || "").trim()
+    } : null;
+    const evLockRaw = monsterEvRow?.data?.lockInfo;
+    const evAt = evLockRaw && typeof evLockRaw === "object" ? Number(evLockRaw.raidAt || 0) || 0 : 0;
+    const evCreatedAt = String(monsterEvRow?.data?.tribeCreatedAt || "").trim();
+    const tribeCreatedAt = String(tribeRow?.created_at || "").trim();
+    let evCompatible = true;
+    if (evCreatedAt && tribeCreatedAt) {
+      const evMs = Date.parse(evCreatedAt);
+      const trMs = Date.parse(tribeCreatedAt);
+      if (Number.isFinite(evMs) && Number.isFinite(trMs) && Math.abs(evMs - trMs) > 6e4) {
+        evCompatible = false;
+      }
+    }
+    const evLock = evAt > 0 && evCompatible ? {
+      raidAt: evAt,
+      raidLeader: String(evLockRaw.raidLeader || "").trim(),
+      raidId: String(evLockRaw.raidId || "").trim(),
+      lockReason: String(evLockRaw.lockReason || "").trim()
+    } : null;
+    const candidates = [rowLock, evLock].filter((c) => Boolean(c && c.raidAt > 0));
+    if (candidates.length === 0) return null;
+    return candidates.reduce((best, cur) => cur.raidAt > best.raidAt ? cur : best);
+  }
+  app2.post("/api/tribe-monster/check-raid", requireAuth, async (req, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+    const serverNowMs = Date.now();
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    try {
+      const uid = req.user?.uid;
+      const tribeId = typeof req.body?.tribeId === "string" ? req.body.tribeId.trim().slice(0, 128) : "";
+      if (!uid || !tribeId) {
+        return res.status(400).json({
+          success: false,
+          error: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0642\u0628\u064A\u0644\u0629 \u0645\u0637\u0644\u0648\u0628.",
+          serverNowMs
+        });
+      }
+      const [{ data: tribeRow, error: tribeErr }, { data: monsterEvRow }] = await Promise.all([
+        supabase.from("tribes").select("id, name, leader_id, created_at, data").eq("id", tribeId).maybeSingle(),
+        supabase.from("harbor_events").select("id, data").eq("id", `tribe_monster_${tribeId}`).maybeSingle()
+      ]);
+      if (tribeErr) {
+        return res.status(500).json({ success: false, error: tribeErr.message, serverNowMs });
+      }
+      if (!tribeRow) {
+        return res.status(404).json({ success: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0642\u0628\u064A\u0644\u0629.", serverNowMs });
+      }
+      const isMember = await verifyUserInTribe(supabase, uid, tribeId, tribeRow);
+      if (!isMember) {
+        return res.status(403).json({
+          success: false,
+          error: "\u0644\u0633\u062A \u0639\u0636\u0648\u0627\u064B \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0642\u0628\u064A\u0644\u0629.",
+          serverNowMs
+        });
+      }
+      const lock = extractAuthoritativeTribeLock(tribeRow, monsterEvRow);
+      if (lock && lock.lockReason !== "solo_defeat" && lock.raidAt > 0) {
+        const elapsedMs = serverNowMs - lock.raidAt;
+        if (elapsedMs < TRIBE_MONSTER_COOLDOWN_MS) {
+          const remainingMs = Math.min(TRIBE_MONSTER_COOLDOWN_MS, Math.max(1e3, TRIBE_MONSTER_COOLDOWN_MS - elapsedMs));
+          return res.json({
+            success: true,
+            allowed: false,
+            remainingMs,
+            lastRaidAt: lock.raidAt,
+            lockLeader: lock.raidLeader,
+            lockReason: lock.lockReason,
+            raidId: lock.raidId,
+            tribeName: String(tribeRow.name || "\u0627\u0644\u0642\u0628\u064A\u0644\u0629"),
+            serverNowMs
+          });
+        }
+      }
+      return res.json({
+        success: true,
+        allowed: true,
+        remainingMs: 0,
+        lastRaidAt: lock?.raidAt || 0,
+        serverNowMs
+      });
+    } catch (error) {
+      console.error("[POST /api/tribe-monster/check-raid] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0642\u0641\u0644 \u0648\u062D\u0634 \u0627\u0644\u0642\u0628\u064A\u0644\u0629.",
+        serverNowMs
+      });
+    }
+  });
+  app2.post("/api/tribe-monster/lock", requireAuth, async (req, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+    const serverNowMs = Date.now();
+    const serverNowIso = new Date(serverNowMs).toISOString();
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    try {
+      const uid = req.user?.uid;
+      const tribeId = typeof req.body?.tribeId === "string" ? req.body.tribeId.trim().slice(0, 128) : "";
+      const actorName = typeof req.body?.actorName === "string" ? req.body.actorName.trim().slice(0, 64) : "\u0642\u0628\u0637\u0627\u0646";
+      const reason = req.body?.reason === "solo_victory" ? "solo_victory" : "solo_victory";
+      if (!uid || !tribeId) {
+        return res.status(400).json({
+          success: false,
+          error: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0642\u0628\u064A\u0644\u0629 \u0645\u0637\u0644\u0648\u0628.",
+          serverNowMs
+        });
+      }
+      const [{ data: tribeRow, error: tribeErr }, { data: monsterEvRow }] = await Promise.all([
+        supabase.from("tribes").select("id, name, leader_id, created_at, data").eq("id", tribeId).maybeSingle(),
+        supabase.from("harbor_events").select("id, data").eq("id", `tribe_monster_${tribeId}`).maybeSingle()
+      ]);
+      if (tribeErr) {
+        return res.status(500).json({ success: false, error: tribeErr.message, serverNowMs });
+      }
+      if (!tribeRow) {
+        return res.status(404).json({ success: false, error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0642\u0628\u064A\u0644\u0629.", serverNowMs });
+      }
+      const isMember = await verifyUserInTribe(supabase, uid, tribeId, tribeRow);
+      if (!isMember) {
+        return res.status(403).json({
+          success: false,
+          error: "\u0644\u0633\u062A \u0639\u0636\u0648\u0627\u064B \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0642\u0628\u064A\u0644\u0629.",
+          serverNowMs
+        });
+      }
+      const existingLock = extractAuthoritativeTribeLock(tribeRow, monsterEvRow);
+      if (existingLock && existingLock.lockReason !== "solo_defeat" && existingLock.raidAt > 0 && serverNowMs - existingLock.raidAt < TRIBE_MONSTER_COOLDOWN_MS) {
+        return res.json({
+          success: true,
+          alreadyLocked: true,
+          lockInfo: existingLock,
+          serverNowMs
+        });
+      }
+      const lockId = `tribe_lock_${reason}_${serverNowMs}_${import_crypto3.default.randomBytes(3).toString("hex")}`;
+      const lockInfo = {
+        raidAt: serverNowMs,
+        raidLeader: actorName || "\u0642\u0628\u0637\u0627\u0646",
+        raidId: lockId,
+        lockReason: reason
+      };
+      const prevData = tribeRow.data && typeof tribeRow.data === "object" ? tribeRow.data : {};
+      const nextTribeData = {
+        ...prevData,
+        lastTribeMonsterRaidAt: serverNowMs,
+        lastTribeMonsterRaidLeader: lockInfo.raidLeader,
+        activeTribeMonsterRaidId: lockInfo.raidId,
+        lastTribeMonsterLockReason: lockInfo.lockReason,
+        lastUpdated: serverNowIso
+      };
+      const prevEvData = monsterEvRow?.data && typeof monsterEvRow.data === "object" ? monsterEvRow.data : {};
+      const nextEvData = {
+        ...prevEvData,
+        updatedAt: serverNowIso,
+        ...tribeRow.created_at ? { tribeCreatedAt: tribeRow.created_at } : {},
+        lockInfo
+      };
+      await Promise.all([
+        supabase.from("tribes").update({ data: nextTribeData, updated_at: serverNowIso }).eq("id", tribeId),
+        supabase.from("harbor_events").upsert(
+          {
+            id: `tribe_monster_${tribeId}`,
+            type: "TRIBE_MONSTER_STATE",
+            target_id: tribeId,
+            data: nextEvData,
+            created_at: serverNowIso
+          },
+          { onConflict: "id" }
+        )
+      ]);
+      return res.json({
+        success: true,
+        alreadyLocked: false,
+        lockInfo,
+        serverNowMs
+      });
+    } catch (error) {
+      console.error("[POST /api/tribe-monster/lock] error:", error);
+      return res.status(500).json({
+        success: false,
+        error: error?.message || "\u062A\u0639\u0630\u0631 \u0642\u0641\u0644 \u0648\u062D\u0634 \u0627\u0644\u0642\u0628\u064A\u0644\u0629 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645.",
+        serverNowMs
       });
     }
   });

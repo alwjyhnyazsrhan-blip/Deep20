@@ -245,3 +245,125 @@ export async function sendGlobalChatMessageViaServer(params: {
   }
 }
 
+export interface ServerTribeMonsterRaidCheckResult {
+  handled: boolean;
+  allowed: boolean;
+  remainingMs: number;
+  lastRaidAt: number;
+  lockLeader?: string;
+  lockReason?: string;
+  raidId?: string;
+  tribeName?: string;
+  serverNowMs?: number;
+  error?: string;
+}
+
+export async function checkTribeMonsterRaidOnServer(params: {
+  userId?: string | null;
+  email?: string | null;
+  name?: string | null;
+  tribeId: string;
+}): Promise<ServerTribeMonsterRaidCheckResult> {
+  const token = await getAuthenticatedPlayerToken(params);
+  if (!token) {
+    return { handled: false, allowed: true, remainingMs: 0, lastRaidAt: 0 };
+  }
+
+  try {
+    const resp = await fetch('/api/tribe-monster/check-raid', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ tribeId: params.tribeId }),
+    });
+
+    const data = await resp.json().catch(() => null);
+    if (resp.status === 503 && data?.code === 'SUPABASE_NOT_CONFIGURED') {
+      return { handled: false, allowed: true, remainingMs: 0, lastRaidAt: 0 };
+    }
+    if (!data || typeof data !== 'object') {
+      return { handled: false, allowed: true, remainingMs: 0, lastRaidAt: 0 };
+    }
+
+    return {
+      handled: true,
+      allowed: Boolean(resp.ok && data.success && data.allowed),
+      remainingMs: Math.max(0, Number(data.remainingMs) || 0),
+      lastRaidAt: Math.max(0, Number(data.lastRaidAt) || 0),
+      lockLeader: typeof data.lockLeader === 'string' ? data.lockLeader : undefined,
+      lockReason: typeof data.lockReason === 'string' ? data.lockReason : undefined,
+      raidId: typeof data.raidId === 'string' ? data.raidId : undefined,
+      tribeName: typeof data.tribeName === 'string' ? data.tribeName : undefined,
+      serverNowMs: typeof data.serverNowMs === 'number' ? data.serverNowMs : undefined,
+      error: typeof data.error === 'string' ? data.error : undefined,
+    };
+  } catch {
+    return { handled: false, allowed: true, remainingMs: 0, lastRaidAt: 0 };
+  }
+}
+
+export interface ServerTribeMonsterLockResult {
+  handled: boolean;
+  success: boolean;
+  alreadyLocked?: boolean;
+  lockInfo?: {
+    raidAt: number;
+    raidLeader: string;
+    raidId: string;
+    lockReason: string;
+  };
+  serverNowMs?: number;
+  error?: string;
+}
+
+export async function lockTribeMonsterOnServer(params: {
+  userId?: string | null;
+  email?: string | null;
+  name?: string | null;
+  tribeId: string;
+  actorName: string;
+  reason: 'solo_victory';
+}): Promise<ServerTribeMonsterLockResult> {
+  const token = await getAuthenticatedPlayerToken(params);
+  if (!token) {
+    return { handled: false, success: false };
+  }
+
+  try {
+    const resp = await fetch('/api/tribe-monster/lock', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        tribeId: params.tribeId,
+        actorName: params.actorName,
+        reason: params.reason,
+      }),
+    });
+
+    const data = await resp.json().catch(() => null);
+    if (resp.status === 503 && data?.code === 'SUPABASE_NOT_CONFIGURED') {
+      return { handled: false, success: false };
+    }
+    if (!data || typeof data !== 'object') {
+      return { handled: false, success: false };
+    }
+
+    return {
+      handled: true,
+      success: Boolean(resp.ok && data.success),
+      alreadyLocked: Boolean(data.alreadyLocked),
+      lockInfo: data.lockInfo && typeof data.lockInfo === 'object' ? data.lockInfo : undefined,
+      serverNowMs: typeof data.serverNowMs === 'number' ? data.serverNowMs : undefined,
+      error: typeof data.error === 'string' ? data.error : undefined,
+    };
+  } catch {
+    return { handled: false, success: false };
+  }
+}
