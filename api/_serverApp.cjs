@@ -3683,7 +3683,16 @@ function createApiApp() {
           error: "\u0646\u0635 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0641\u0627\u0631\u063A."
         });
       }
-      const { data: userRow, error: userErr } = await supabase.from("users").select("id, name, avatar, data").eq("id", uid).maybeSingle();
+      let userRow = null;
+      let userErr = null;
+      const projRes = await supabase.from("users").select("id, name, avatar, chatBan:data->chatBan, username:data->>username, dataAvatar:data->>avatar").eq("id", uid).maybeSingle();
+      if (projRes.error) {
+        const fallbackRes = await supabase.from("users").select("id, name, avatar, data").eq("id", uid).maybeSingle();
+        userRow = fallbackRes.data;
+        userErr = fallbackRes.error;
+      } else {
+        userRow = projRes.data;
+      }
       if (userErr) {
         console.error("[POST /api/chat/global] User lookup error:", userErr);
         return res.status(500).json({
@@ -3698,7 +3707,8 @@ function createApiApp() {
         });
       }
       const rowData = userRow.data && typeof userRow.data === "object" ? userRow.data : {};
-      const activeBan = normalizeChatBan(rowData.chatBan, Date.now());
+      const rawBan = "chatBan" in userRow ? userRow.chatBan : rowData.chatBan;
+      const activeBan = normalizeChatBan(rawBan, Date.now());
       if (activeBan) {
         return res.status(403).json({
           success: false,
@@ -3708,9 +3718,11 @@ function createApiApp() {
         });
       }
       const rawUserName = typeof req.body?.userName === "string" ? req.body.userName : "";
-      const cleanUserName = (rawUserName.replace(/[\u0000-\u001f\u007f]/g, "").trim() || String(rowData.username || userRow.name || req.user?.name || "\u0642\u0628\u0637\u0627\u0646").trim()).slice(0, 64);
+      const dbUserName = "username" in userRow ? userRow.username : rowData.username;
+      const cleanUserName = (rawUserName.replace(/[\u0000-\u001f\u007f]/g, "").trim() || String(dbUserName || userRow.name || req.user?.name || "\u0642\u0628\u0637\u0627\u0646").trim()).slice(0, 64);
       const rawAvatar = typeof req.body?.userAvatar === "string" ? req.body.userAvatar.trim() : "";
-      let safeAvatar = String(rowData.avatar || userRow.avatar || "\u2693").trim();
+      const dbAvatar = "dataAvatar" in userRow ? userRow.dataAvatar : rowData.avatar;
+      let safeAvatar = String(dbAvatar || userRow.avatar || "\u2693").trim();
       if (rawAvatar && rawAvatar.length <= 500 && !rawAvatar.toLowerCase().startsWith("javascript:")) {
         safeAvatar = rawAvatar;
       }
@@ -3719,17 +3731,16 @@ function createApiApp() {
       }
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const chatId = import_crypto3.default.randomUUID();
-      const { data: inserted, error: insertErr } = await supabase.from("chats").insert([
-        {
-          id: chatId,
-          user_id: uid,
-          user_name: cleanUserName,
-          user_avatar: safeAvatar,
-          message: cleanMessage,
-          channel: "global",
-          created_at: nowIso
-        }
-      ]).select().single();
+      const inserted = {
+        id: chatId,
+        user_id: uid,
+        user_name: cleanUserName,
+        user_avatar: safeAvatar,
+        message: cleanMessage,
+        channel: "global",
+        created_at: nowIso
+      };
+      const { error: insertErr } = await supabase.from("chats").insert([inserted]);
       if (insertErr) {
         console.error("[POST /api/chat/global] Supabase insert error:", insertErr);
         return res.status(500).json({

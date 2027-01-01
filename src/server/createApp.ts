@@ -1051,11 +1051,25 @@ export function createApiApp(): express.Express {
         });
       }
 
-      const { data: userRow, error: userErr } = await supabase
+      let userRow: any = null;
+      let userErr: any = null;
+      const projRes = await supabase
         .from("users")
-        .select("id, name, avatar, data")
+        .select("id, name, avatar, chatBan:data->chatBan, username:data->>username, dataAvatar:data->>avatar")
         .eq("id", uid)
         .maybeSingle();
+      if (projRes.error) {
+        // Fallback only if PostgREST rejects JSON arrow alias syntax
+        const fallbackRes = await supabase
+          .from("users")
+          .select("id, name, avatar, data")
+          .eq("id", uid)
+          .maybeSingle();
+        userRow = fallbackRes.data;
+        userErr = fallbackRes.error;
+      } else {
+        userRow = projRes.data;
+      }
 
       if (userErr) {
         console.error("[POST /api/chat/global] User lookup error:", userErr);
@@ -1073,7 +1087,8 @@ export function createApiApp(): express.Express {
       }
 
       const rowData = userRow.data && typeof userRow.data === "object" ? userRow.data : {};
-      const activeBan = normalizeChatBan(rowData.chatBan, Date.now());
+      const rawBan = "chatBan" in userRow ? userRow.chatBan : rowData.chatBan;
+      const activeBan = normalizeChatBan(rawBan, Date.now());
       if (activeBan) {
         return res.status(403).json({
           success: false,
@@ -1084,13 +1099,15 @@ export function createApiApp(): express.Express {
       }
 
       const rawUserName = typeof req.body?.userName === "string" ? req.body.userName : "";
+      const dbUserName = "username" in userRow ? userRow.username : rowData.username;
       const cleanUserName = (
         rawUserName.replace(/[\u0000-\u001f\u007f]/g, "").trim() ||
-        String(rowData.username || userRow.name || req.user?.name || "قبطان").trim()
+        String(dbUserName || userRow.name || req.user?.name || "قبطان").trim()
       ).slice(0, 64);
 
       const rawAvatar = typeof req.body?.userAvatar === "string" ? req.body.userAvatar.trim() : "";
-      let safeAvatar = String(rowData.avatar || userRow.avatar || "⚓").trim();
+      const dbAvatar = "dataAvatar" in userRow ? userRow.dataAvatar : rowData.avatar;
+      let safeAvatar = String(dbAvatar || userRow.avatar || "⚓").trim();
       if (rawAvatar && rawAvatar.length <= 500 && !rawAvatar.toLowerCase().startsWith("javascript:")) {
         safeAvatar = rawAvatar;
       }
@@ -1100,21 +1117,18 @@ export function createApiApp(): express.Express {
 
       const nowIso = new Date().toISOString();
       const chatId = crypto.randomUUID();
-      const { data: inserted, error: insertErr } = await supabase
+      const inserted = {
+        id: chatId,
+        user_id: uid,
+        user_name: cleanUserName,
+        user_avatar: safeAvatar,
+        message: cleanMessage,
+        channel: "global",
+        created_at: nowIso,
+      };
+      const { error: insertErr } = await supabase
         .from("chats")
-        .insert([
-          {
-            id: chatId,
-            user_id: uid,
-            user_name: cleanUserName,
-            user_avatar: safeAvatar,
-            message: cleanMessage,
-            channel: "global",
-            created_at: nowIso,
-          },
-        ])
-        .select()
-        .single();
+        .insert([inserted]);
 
       if (insertErr) {
         console.error("[POST /api/chat/global] Supabase insert error:", insertErr);

@@ -20,6 +20,8 @@ import {
   transferTribeLeadershipInDb,
   upsertUserDoc,
   insertChatMessage,
+  broadcastChatEvent,
+  generateUuid,
   insertHarborEvent,
   subscribeToChats,
   isTransientRealtimeError,
@@ -1234,8 +1236,21 @@ export default function TribeView({
       }
     );
 
+    const handleResumeSync = () => {
+      if (document.visibilityState === 'visible') {
+        void loadTribeChats();
+      }
+    };
+    const handleOnlineSync = () => {
+      void loadTribeChats();
+    };
+    document.addEventListener('visibilitychange', handleResumeSync);
+    window.addEventListener('online', handleOnlineSync);
+
     return () => {
       isMounted = false;
+      document.removeEventListener('visibilitychange', handleResumeSync);
+      window.removeEventListener('online', handleOnlineSync);
       if (tribeChatRetryTimer) {
         clearTimeout(tribeChatRetryTimer);
         tribeChatRetryTimer = null;
@@ -2895,12 +2910,14 @@ export default function TribeView({
           status: 'PENDING',
         }).catch(() => {}),
         insertChatMessage({
+          id: generateUuid(),
           channel: `tribe_${cleanTribeId}`,
           userId: currentUid,
           userName: 'إدارة القبيلة',
           userAvatar: currentTribe.emblem || '👑',
           message: announceText,
-        }).catch(() => {}),
+          skipReturnSelect: true,
+        }).then((row) => broadcastChatEvent('INSERT', row)).catch(() => {}),
         listTribes().then((fresh) => setTribes?.(fresh)).catch(() => {}),
       ]);
 
@@ -2993,12 +3010,14 @@ export default function TribeView({
           status: 'PENDING',
         }).catch(() => {}),
         insertChatMessage({
+          id: generateUuid(),
           channel: `tribe_${cleanTribeId}`,
           userId: currentUid,
           userName: 'إدارة القبيلة',
           userAvatar: currentTribe.emblem || '⚔️',
           message: announceText,
-        }).catch(() => {}),
+          skipReturnSelect: true,
+        }).then((row) => broadcastChatEvent('INSERT', row)).catch(() => {}),
         listTribes().then((fresh) => setTribes?.(fresh)).catch(() => {}),
       ]);
 
@@ -6759,32 +6778,50 @@ export default function TribeView({
                 const msg = tribeMessageInput.trim();
                 if (!msg || !currentTribe?.id) return;
                 const senderName = resolveRealUsername(username, currentUser?.displayName, extractEmailUsername(currentUser?.email));
+                const senderUid = currentUser?.uid || 'anon';
+                const senderAvatar = currentTribe.emblem || '👑';
+                const tribeChannel = `tribe_${currentTribe.id}`;
+                const chatId = generateUuid();
+                const nowIso = new Date().toISOString();
+                const timeStr = new Date(nowIso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+                const rowPayload = {
+                  id: chatId,
+                  user_id: senderUid,
+                  user_name: senderName,
+                  user_avatar: senderAvatar,
+                  message: msg,
+                  channel: tribeChannel,
+                  created_at: nowIso,
+                };
+
+                // 1. Instant optimistic render + immediate WebSocket broadcast to online tribe members
                 setTribeMessageInput('');
+                setTribeAnnouncements((prev) =>
+                  prev.some((p) => p.id === chatId)
+                    ? prev
+                    : [{ id: chatId, sender: senderName, text: msg, time: timeStr }, ...prev].slice(0, 50)
+                );
+                broadcastChatEvent('INSERT', rowPayload);
+
+                // 2. Persist to Supabase in parallel with the exact same ID (no return SELECT wait)
                 try {
-                  const inserted = await insertChatMessage({
-                    userId: currentUser?.uid || 'anon',
+                  await insertChatMessage({
+                    id: chatId,
+                    userId: senderUid,
                     userName: senderName,
-                    userAvatar: currentTribe.emblem || '👑',
+                    userAvatar: senderAvatar,
                     message: msg,
-                    channel: `tribe_${currentTribe.id}`,
+                    channel: tribeChannel,
+                    createdAt: nowIso,
+                    skipReturnSelect: true,
                   });
-                  if (inserted) {
-                    const entry = {
-                      id: String(inserted.id),
-                      sender: senderName,
-                      text: msg,
-                      time: new Date(inserted.created_at || Date.now()).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-                    };
-                    setTribeAnnouncements((prev) =>
-                      prev.some((p) => p.id === entry.id) ? prev : [entry, ...prev].slice(0, 50)
-                    );
-                  }
                 } catch (err) {
                   console.error('[Supabase Tribe Chat Send Error]:', err);
+                  setTribeAnnouncements((prev) => prev.filter((item) => item.id !== chatId));
+                  broadcastChatEvent('DELETE', undefined, { id: chatId, channel: tribeChannel });
                   if (showToast) showToast('⚠️ تعذر إرسال رسالة القبيلة إلى الخادم!', 'error');
-                  return;
                 }
-                if (showToast) showToast('📣 تم إرسال رسالة القبيلة بنجاح!', 'success');
               };
 
               return (

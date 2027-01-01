@@ -56,8 +56,8 @@ export interface ChatMessage {
 interface ChatViewProps {
   chatMessages: ChatMessage[];
   privateChatMessages?: ChatMessage[];
-  sendChatMessage: (e: React.FormEvent) => void;
-  sendPrivateChatMessage?: (recipientUid: string, recipientName: string, text: string) => void | Promise<void> | Promise<boolean>;
+  sendChatMessage: (e: React.FormEvent, overrideText?: string) => void;
+  sendPrivateChatMessage?: (recipientUid: string, recipientName: string, text: string, options?: { clearMainChatInput?: boolean }) => void | Promise<void> | Promise<boolean>;
   chatInput: string;
   setChatInput: (val: string) => void;
   currentUser: any;
@@ -117,6 +117,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
 }) => {
   // 3 Top Tabs: العام | الخاص | الأصدقاء
   const [activeTab, setActiveTab] = useState<'general' | 'private' | 'friends'>(initialTab);
+  // Keep typing state local so keystrokes never trigger full App.tsx re-renders
+  const [localChatInput, setLocalChatInput] = useState<string>(chatInput || '');
+  useEffect(() => {
+    if (chatInput && chatInput !== localChatInput) {
+      setLocalChatInput(chatInput);
+    }
+  }, [chatInput]);
   const [banTickNow, setBanTickNow] = useState<number>(() => Date.now());
   const activeGlobalBan = useMemo(
     () => normalizeChatBan(chatBan, banTickNow),
@@ -341,18 +348,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleBroadcastMegaphone = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!megaphoneText.trim()) return;
+    const cleaned = megaphoneText.trim();
+    if (!cleaned) return;
+    if (activeGlobalBan) {
+      showToast?.(buildChatBanBlockedMessageAr(activeGlobalBan, Date.now()), 'error');
+      return;
+    }
     setActiveTab('general');
-    setChatInput(`📢 [إعلان عالمي] ${megaphoneText.trim()}`);
     setShowMegaphoneModal(false);
     setMegaphoneText('');
-    setTimeout(() => {
-      // Trigger submission with announcement format
-      const form = document.getElementById('chat-form') as HTMLFormElement;
-      if (form) {
-        form.requestSubmit();
-      }
-    }, 50);
+    setLocalChatInput('');
+    setChatInput('');
+    sendChatMessage(e, `📢 [إعلان عالمي] ${cleaned}`);
   };
 
   const handleSubmitReport = (e: React.FormEvent) => {
@@ -533,61 +540,66 @@ export const ChatView: React.FC<ChatViewProps> = ({
       ? buildPrivateChannel(currentUid, activeTargetUid)
       : '';
 
-  // Filter messages based on active tab
-  const filteredMessages = baseMessages.filter(msg => {
-    // Attack messages and tribe chat messages are never shown in general chat
-    if (isAttackChatMessage(msg) || isTribeChatMessage(msg)) return false;
+  // Filter messages based on active tab (memoized so typing never re-filters)
+  const filteredMessages = useMemo(() => {
+    return baseMessages.filter(msg => {
+      // Attack messages and tribe chat messages are never shown in general chat
+      if (isAttackChatMessage(msg) || isTribeChatMessage(msg)) return false;
 
-    // Check block list
-    if (blockedUsers.some(b => msg.sender.includes(b))) return false;
+      // Check block list
+      if (blockedUsers.some(b => msg.sender.includes(b))) return false;
 
-    if (activeTab === 'private') {
-      // Strictly real private messages only
-      if (msg.channel !== 'private' || !msg.dmChannel) return false;
-      if (activeTargetUid) {
-        const canonicalTarget = normalizeUid(activeTargetUid);
-        const msgSenderCanonical = normalizeUid(msg.senderId || msg.userId);
-        const msgRecipientCanonical = normalizeUid(msg.recipientId);
-        if (msgSenderCanonical === canonicalTarget || msgRecipientCanonical === canonicalTarget) {
-          return true;
+      if (activeTab === 'private') {
+        // Strictly real private messages only
+        if (msg.channel !== 'private' || !msg.dmChannel) return false;
+        if (activeTargetUid) {
+          const canonicalTarget = normalizeUid(activeTargetUid);
+          const msgSenderCanonical = normalizeUid(msg.senderId || msg.userId);
+          const msgRecipientCanonical = normalizeUid(msg.recipientId);
+          if (msgSenderCanonical === canonicalTarget || msgRecipientCanonical === canonicalTarget) {
+            return true;
+          }
+          if (selectedDmChannel && msg.dmChannel === selectedDmChannel) return true;
+          return false;
         }
-        if (selectedDmChannel && msg.dmChannel === selectedDmChannel) return true;
-        return false;
+        return true;
       }
-      return true;
-    }
 
-    // General tab: Strictly player-typed chat messages in general channel
-    const ch = String(msg.channel || 'general').toLowerCase();
-    if (ch && ch !== 'general') return false;
-    if (shouldHideFromGeneralChat(msg)) return false;
+      // General tab: Strictly player-typed chat messages in general channel
+      const ch = String(msg.channel || 'general').toLowerCase();
+      if (ch && ch !== 'general') return false;
+      if (shouldHideFromGeneralChat(msg)) return false;
 
-    const text = String(msg.text || '').trim();
-    if (!text) return false;
+      const text = String(msg.text || '').trim();
+      if (!text) return false;
 
-    return true; // Genuine player messages only
-  });
+      return true; // Genuine player messages only
+    });
+  }, [baseMessages, blockedUsers, activeTab, activeTargetUid, selectedDmChannel, normalizeUid]);
 
   const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = localChatInput.trim();
+    if (!trimmed) return;
     if (activeTab === 'private') {
-      e.preventDefault();
-      const trimmed = chatInput.trim();
-      if (!trimmed) return;
       if (!selectedWhisperTarget) {
         showToast?.('يرجى اختيار قبطان من القائمة لبدء محادثة خاصة', 'error');
         return;
       }
+      setLocalChatInput('');
       if (sendPrivateChatMessage) {
-        void sendPrivateChatMessage(selectedWhisperTarget.uid, selectedWhisperTarget.name, trimmed);
+        void sendPrivateChatMessage(selectedWhisperTarget.uid, selectedWhisperTarget.name, trimmed, {
+          clearMainChatInput: false,
+        });
       }
       return;
     }
     if (activeGlobalBan) {
-      e.preventDefault();
       showToast?.(buildChatBanBlockedMessageAr(activeGlobalBan, Date.now()), 'error');
       return;
     }
-    sendChatMessage(e);
+    setLocalChatInput('');
+    sendChatMessage(e, trimmed);
   };
 
   useEffect(() => {
@@ -1795,8 +1807,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   key={emoji}
                   type="button"
                   onClick={() => {
-                    setChatInput(chatInput + emoji);
+                    setLocalChatInput((prev) => prev + emoji);
                     setShowEmojiPicker(false);
+                    chatInputRef.current?.focus();
                   }}
                   style={{
                     background: 'rgba(14, 42, 78, 0.8)',
@@ -2061,8 +2074,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     : 'اكتب رسالتك الخاصة هنا...'
                   : 'اكتب رسالتك هنا ...'
               }
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
+              value={localChatInput}
+              onChange={(e) => setLocalChatInput(e.target.value)}
               onFocus={() => {
                 setShowEmojiPicker(false);
                 setShowActionMenu(false);
@@ -2109,7 +2122,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             {/* Right: Tall Golden Send Button with Black Paper Airplane */}
             <button
               type="submit"
-              disabled={!chatInput.trim()}
+              disabled={!localChatInput.trim()}
               title="إرسال"
               style={{
                 width: '78px',
@@ -2120,11 +2133,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                cursor: chatInput.trim() ? 'pointer' : 'not-allowed',
-                opacity: chatInput.trim() ? 1 : 0.85,
+                cursor: localChatInput.trim() ? 'pointer' : 'not-allowed',
+                opacity: localChatInput.trim() ? 1 : 0.85,
                 flexShrink: 0,
                 boxShadow: '0 0 14px rgba(250, 204, 21, 0.45), inset 0 1px 0 rgba(255,255,255,0.65)',
-                transition: 'all 0.15s ease',
               }}
             >
               <Send
@@ -2614,4 +2626,5 @@ export const ChatView: React.FC<ChatViewProps> = ({
   );
 };
 
-export default ChatView;
+export const MemoChatView = React.memo(ChatView);
+export default MemoChatView;

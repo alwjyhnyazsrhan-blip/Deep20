@@ -3053,28 +3053,39 @@ export function subscribeToHarborEvents(
 // ============================================================================
 
 export async function insertChatMessage(params: {
+  id?: string;
   userId: string;
   userName: string;
   userAvatar: string;
   message: string;
   channel?: string;
   createdAt?: string;
+  skipReturnSelect?: boolean;
 }) {
   const nowIso = params.createdAt || new Date().toISOString();
-  const chatId = generateUuid();
+  const chatId = params.id ? String(params.id).trim() : generateUuid();
+  const rowPayload = {
+    id: chatId,
+    user_id: params.userId,
+    user_name: params.userName,
+    user_avatar: params.userAvatar,
+    message: params.message,
+    channel: params.channel || 'global',
+    created_at: nowIso,
+  };
+
+  if (params.skipReturnSelect) {
+    const { error } = await supabase.from('chats').insert([rowPayload]);
+    if (error) {
+      console.error('[Supabase Chat Insert Error]:', error);
+      throw error;
+    }
+    return rowPayload;
+  }
+
   const { data, error } = await supabase
     .from('chats')
-    .insert([
-      {
-        id: chatId,
-        user_id: params.userId,
-        user_name: params.userName,
-        user_avatar: params.userAvatar,
-        message: params.message,
-        channel: params.channel || 'global',
-        created_at: nowIso,
-      },
-    ])
+    .insert([rowPayload])
     .select()
     .single();
 
@@ -3094,30 +3105,77 @@ interface ChatsSubscriber {
   onReconnect?: () => void;
 }
 
+interface ChatBroadcastPacket {
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE';
+  newRow?: any;
+  oldRow?: any;
+}
+
+const CHATS_LIVE_TOPIC = 'chats-live-v1';
 const chatsSubscribers = new Map<string, ChatsSubscriber>();
 let chatsChannel: ReturnType<typeof supabase.channel> | null = null;
+let chatsChannelSubscribed = false;
 let chatsHadDisconnect = false;
-let chatsChannelSeq = 0;
+const pendingChatBroadcasts: ChatBroadcastPacket[] = [];
+
+function dispatchChatEventToSubscribers(
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE',
+  newRow: any,
+  oldRow?: any
+) {
+  if (chatsSubscribers.size === 0) return;
+  chatsSubscribers.forEach((sub) => {
+    try {
+      sub.onChange(eventType, newRow, oldRow);
+    } catch (cbErr) {
+      console.error(`[Supabase Chats Listener Error] (${sub.channelName}):`, cbErr);
+    }
+  });
+}
+
+function flushPendingChatBroadcasts() {
+  if (!chatsChannel || !chatsChannelSubscribed || pendingChatBroadcasts.length === 0) return;
+  const activeChannel = chatsChannel;
+  const batch = pendingChatBroadcasts.splice(0, pendingChatBroadcasts.length);
+  batch.forEach((packet) => {
+    void activeChannel
+      .send({
+        type: 'broadcast',
+        event: 'chat_event',
+        payload: packet,
+      })
+      .catch(() => {});
+  });
+}
 
 function ensureChatsChannel() {
   if (chatsChannel) return;
   chatsHadDisconnect = false;
-  chatsChannelSeq += 1;
+  chatsChannelSubscribed = false;
   const activeChannel = supabase
-    .channel(`chats-hub-${chatsChannelSeq}-${Math.random().toString(36).slice(2, 8)}`)
+    .channel(CHATS_LIVE_TOPIC, {
+      config: {
+        broadcast: { self: false, ack: false },
+      },
+    })
+    .on('broadcast', { event: 'chat_event' }, ({ payload }) => {
+      if (!payload || typeof payload !== 'object') return;
+      const ev = (payload as ChatBroadcastPacket).eventType;
+      if (ev !== 'INSERT' && ev !== 'UPDATE' && ev !== 'DELETE') return;
+      dispatchChatEventToSubscribers(ev, (payload as ChatBroadcastPacket).newRow, (payload as ChatBroadcastPacket).oldRow);
+    })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, (payload) => {
-      if (chatsSubscribers.size === 0) return;
-      chatsSubscribers.forEach((sub) => {
-        try {
-          sub.onChange(payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE', payload.new, payload.old);
-        } catch (cbErr) {
-          console.error(`[Supabase Chats Listener Error] (${sub.channelName}):`, cbErr);
-        }
-      });
+      dispatchChatEventToSubscribers(
+        payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE',
+        payload.new,
+        payload.old
+      );
     })
     .subscribe((status, err) => {
       if (chatsChannel !== activeChannel) return;
       if (status === 'SUBSCRIBED') {
+        chatsChannelSubscribed = true;
+        flushPendingChatBroadcasts();
         if (chatsHadDisconnect) {
           chatsHadDisconnect = false;
           chatsSubscribers.forEach((sub) => {
@@ -3131,6 +3189,7 @@ function ensureChatsChannel() {
         return;
       }
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        chatsChannelSubscribed = false;
         chatsHadDisconnect = true;
         console.debug(`[Supabase Chats Realtime Info] Status: ${status}`, err);
         if (!isTransientRealtimeError(err, status)) {
@@ -3141,6 +3200,38 @@ function ensureChatsChannel() {
       }
     });
   chatsChannel = activeChannel;
+}
+
+/**
+ * Broadcasts a chat message/event instantly over Supabase Realtime Broadcast
+ * (WebSocket fan-out without waiting for Postgres WAL replication).
+ * Safe to call fire-and-forget; never throws.
+ */
+export function broadcastChatEvent(
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE',
+  newRow?: any,
+  oldRow?: any
+): void {
+  try {
+    const packet: ChatBroadcastPacket = { eventType, newRow, oldRow };
+    ensureChatsChannel();
+    if (!chatsChannel || !chatsChannelSubscribed) {
+      if (pendingChatBroadcasts.length >= 20) {
+        pendingChatBroadcasts.shift();
+      }
+      pendingChatBroadcasts.push(packet);
+      return;
+    }
+    void chatsChannel
+      .send({
+        type: 'broadcast',
+        event: 'chat_event',
+        payload: packet,
+      })
+      .catch(() => {});
+  } catch {
+    // Non-critical optimization path; postgres_changes + DB insert remain authoritative.
+  }
 }
 
 export function subscribeToChats(
@@ -3164,7 +3255,9 @@ export function subscribeToChats(
     if (chatsSubscribers.size === 0 && chatsChannel) {
       const ch = chatsChannel;
       chatsChannel = null;
+      chatsChannelSubscribed = false;
       chatsHadDisconnect = false;
+      pendingChatBroadcasts.length = 0;
       supabase.removeChannel(ch);
     }
   };

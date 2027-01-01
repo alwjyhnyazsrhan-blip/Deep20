@@ -38,6 +38,7 @@ import {
   listHarborEventsByTypes,
   subscribeToHarborEvents,
   insertChatMessage,
+  broadcastChatEvent,
   subscribeToChats,
   isTransientRealtimeError,
   isUserDeletedError,
@@ -153,7 +154,7 @@ import { normalizeLocalImageUrl, preloadImage, preloadImageBatch } from './utils
 import ShipCrewMember, { CREW_VISUAL_MAP, sanitizeShipCrew } from './components/ShipCrewMember';
 import { SettingsView, GraphicsQuality } from './components/SettingsView';
 import { LeaderboardView } from './components/LeaderboardView';
-import { ChatView } from './components/ChatView';
+import ChatView from './components/ChatView';
 import TribeView from './components/TribeView';
 import { TribePublicDetailsView } from './components/TribePublicDetailsView';
 import WarLogModal from './components/WarLogModal';
@@ -2172,18 +2173,22 @@ export default function App() {
           chatBanRef.current = nextBan;
           setChatBan(nextBan);
           showToast(serverResp.error || 'تم منعك من الكتابة في الشات العام.', 'error');
+        } else if (serverResp.success && serverResp.message) {
+          broadcastChatEvent('INSERT', serverResp.message);
         }
         return;
       }
 
-      await insertChatMessage({
+      const inserted = await insertChatMessage({
         userId: activeUser.uid,
         userName: safeSender,
         userAvatar: safeAvatar,
         message: safeText,
         channel: 'global',
         createdAt: now.toISOString(),
+        skipReturnSelect: true,
       });
+      broadcastChatEvent('INSERT', inserted);
     } catch (err: any) {
       console.error('[Supabase Chat Notification Error]:', err);
     }
@@ -7938,7 +7943,21 @@ export default function App() {
           const idx = prev.findIndex(m => m.id === mapped.id);
           if (idx >= 0) {
             const next = [...prev];
-            next[idx] = mapped;
+            next[idx] = { ...mapped, status: 'sent' as const };
+            return sortChatsChronologically(next);
+          }
+          // Replace matching optimistic temp message from the same sender instead of flashing a duplicate
+          const pendingTempIdx = mapped.isMe
+            ? prev.findIndex(
+                (m) =>
+                  m.status === 'pending' &&
+                  m.id.startsWith('temp_') &&
+                  m.text === mapped.text
+              )
+            : -1;
+          if (pendingTempIdx >= 0) {
+            const next = [...prev];
+            next[pendingTempIdx] = { ...mapped, status: 'sent' as const };
             return sortChatsChronologically(next);
           }
           return sortChatsChronologically([...prev, mapped]);
@@ -7956,8 +7975,21 @@ export default function App() {
       }
     );
 
+    const handleChatVisibilityResume = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchChats();
+      }
+    };
+    const handleChatOnlineResume = () => {
+      void fetchChats();
+    };
+    document.addEventListener('visibilitychange', handleChatVisibilityResume);
+    window.addEventListener('online', handleChatOnlineResume);
+
     return () => {
       isMounted = false;
+      document.removeEventListener('visibilitychange', handleChatVisibilityResume);
+      window.removeEventListener('online', handleChatOnlineResume);
       if (chatRetryTimer) {
         clearTimeout(chatRetryTimer);
         chatRetryTimer = null;
@@ -7969,11 +8001,12 @@ export default function App() {
   // --- Auto-scroll Chat to bottom when new messages arrive or when chat tab opens ---
   useEffect(() => {
     if (activeTab === 'chat' && chatScrollRef.current) {
-      setTimeout(() => {
+      const rafId = requestAnimationFrame(() => {
         if (chatScrollRef.current) {
           chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
         }
-      }, 50);
+      });
+      return () => cancelAnimationFrame(rafId);
     }
   }, [chatMessages.length, activeTab]);
 
@@ -16020,9 +16053,10 @@ export default function App() {
   };
 
   // --- Send Chat Message ---
-  const sendChatMessage = async (e: React.FormEvent) => {
+  const sendChatMessage = async (e: React.FormEvent, overrideText?: string) => {
     e.preventDefault();
-    const msgText = chatInput.trim().slice(0, 1000);
+    const rawSource = typeof overrideText === 'string' ? overrideText : chatInput;
+    const msgText = rawSource.trim().slice(0, 1000);
     if (!msgText) return;
 
     const localActiveBan = normalizeChatBan(chatBanRef.current, Date.now());
@@ -16063,7 +16097,7 @@ export default function App() {
       status: 'pending'
     };
     setChatMessages(prev => [...prev, optimisticMsg]);
-    setChatInput('');
+    if (chatInput) setChatInput('');
 
     // 2. Persist via server-enforced global chat endpoint (checks admin chatBan before insert)
     try {
@@ -16097,8 +16131,13 @@ export default function App() {
           userAvatar: safeAvatarForDb,
           message: msgText,
           channel: 'global',
-          createdAt: createdAtIso
+          createdAt: createdAtIso,
+          skipReturnSelect: true,
         });
+      }
+
+      if (data?.id) {
+        broadcastChatEvent('INSERT', data);
       }
 
       const realId = data?.id ? String(data.id) : ('msg_' + Date.now());
@@ -16159,13 +16198,23 @@ export default function App() {
     const now = new Date();
     const createdAtIso = now.toISOString();
     const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-    const tempId = 'temp_dm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    const chatId = generateUuid();
     const myDisplayName = String(getEffectiveUsername() || '').slice(0, 64);
     const rawAvatar = String(avatar || '⚓');
     const safeAvatarForDb = rawAvatar.length <= 500 ? rawAvatar : '⚓';
 
+    const rowPayload = {
+      id: chatId,
+      user_id: activeUid,
+      user_name: myDisplayName,
+      user_avatar: safeAvatarForDb,
+      message: msgText,
+      channel: dmChannel,
+      created_at: createdAtIso,
+    };
+
     const optimisticMsg: ChatMessage = {
-      id: tempId,
+      id: chatId,
       sender: myDisplayName,
       senderId: activeUid,
       avatar: rawAvatar,
@@ -16180,35 +16229,36 @@ export default function App() {
       recipientName,
       status: 'pending',
     };
-    setPrivateChatMessages(prev => [...prev, optimisticMsg]);
-    if (options?.clearMainChatInput !== false) {
+    setPrivateChatMessages(prev => (prev.some(m => m.id === chatId) ? prev : [...prev, optimisticMsg]));
+    if (options?.clearMainChatInput !== false && chatInput) {
       setChatInput('');
     }
+    // Instant WebSocket broadcast to recipient (sub-100ms, idempotent by chatId)
+    broadcastChatEvent('INSERT', rowPayload);
 
     try {
-      const data = await insertChatMessage({
+      await insertChatMessage({
+        id: chatId,
         userId: activeUid,
         userName: myDisplayName,
         userAvatar: safeAvatarForDb,
         message: msgText,
         channel: dmChannel,
         createdAt: createdAtIso,
+        skipReturnSelect: true,
       });
 
-      const realId = data?.id ? String(data.id) : ('dm_' + Date.now());
-      setPrivateChatMessages(prev => {
-        const alreadyHasRealDoc = prev.some(m => m.id === realId);
-        return alreadyHasRealDoc
-          ? prev.filter(m => m.id !== tempId).map(m => (m.id === realId ? { ...m, status: 'sent' as const } : m))
-          : prev.map(m => (m.id === tempId ? { ...m, id: realId, status: 'sent' as const } : m));
-      });
+      setPrivateChatMessages(prev =>
+        prev.map(m => (m.id === chatId ? { ...m, status: 'sent' as const } : m))
+      );
       return true;
     } catch (err: any) {
       console.error('[Private Chat Send Error]:', err);
       const readableError = err?.message || 'تعذر الاتصال بقاعدة بيانات Supabase';
+      broadcastChatEvent('DELETE', undefined, { id: chatId, channel: dmChannel });
       setPrivateChatMessages(prev =>
         prev.map(m =>
-          m.id === tempId
+          m.id === chatId
             ? { ...m, status: 'failed', errorMsg: readableError }
             : m
         )
@@ -28659,27 +28709,20 @@ export default function App() {
             </div>
 
             <form
-              onSubmit={async (e) => {
+              onSubmit={(e) => {
                 e.preventDefault();
                 const trimmed = directMessageText.trim();
                 if (!trimmed || isSendingDirectMessage) return;
-                setIsSendingDirectMessage(true);
-                try {
-                  const ok = await sendPrivateChatMessage(
-                    directMessageTarget.uid,
-                    directMessageTarget.name,
-                    trimmed,
-                    { clearMainChatInput: false }
-                  );
-                  if (ok) {
-                    const targetName = directMessageTarget.name;
-                    setDirectMessageText('');
-                    setDirectMessageTarget(null);
-                    showToast(`✉️ تم إرسال رسالتك الخاصة إلى @${targetName} بنجاح!`, 'success');
-                  }
-                } finally {
-                  setIsSendingDirectMessage(false);
-                }
+                const target = directMessageTarget;
+                setDirectMessageText('');
+                setDirectMessageTarget(null);
+                showToast(`✉️ تم إرسال رسالتك الخاصة إلى @${target.name}!`, 'success');
+                void sendPrivateChatMessage(
+                  target.uid,
+                  target.name,
+                  trimmed,
+                  { clearMainChatInput: false }
+                );
               }}
             >
               <textarea
