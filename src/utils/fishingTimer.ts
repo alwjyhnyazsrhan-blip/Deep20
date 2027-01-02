@@ -46,7 +46,7 @@ export function parseDurationStrToMs(durationStr?: string, level = 1): number {
 }
 
 export function getShipFishingDurationMs(
-  ship: Pick<ShipState, 'durationStr' | 'level' | 'assignedCrew' | 'hasEngineUpgrade' | 'speedLevel' | 'isCargoShip' | 'isAllianceShip' | 'allianceUpgradeTier'>
+  ship: Pick<ShipState, 'durationStr' | 'level' | 'assignedCrew' | 'hasEngineUpgrade' | 'speedLevel' | 'isCargoShip' | 'isAllianceShip' | 'allianceUpgradeTier' | 'customImage'>
 ): number {
   const level = typeof ship.level === 'number' && ship.level > 0 ? ship.level : 1;
   const crew = ship.assignedCrew || [];
@@ -60,7 +60,9 @@ export function getShipFishingDurationMs(
     return Math.max(5000, Math.round(minutes * 60 * 1000));
   }
 
-  if (ship.isCargoShip) {
+  const isLegacyCargo =
+    typeof ship.customImage === 'string' && ship.customImage.includes('/assets/aistudio/ship-');
+  if (ship.isCargoShip || isLegacyCargo) {
     const minutes = hasSailor ? 25 : 50;
     return Math.max(5000, Math.round(minutes * 60 * 1000));
   }

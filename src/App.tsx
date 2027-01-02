@@ -39,6 +39,7 @@ import {
   subscribeToHarborEvents,
   insertChatMessage,
   broadcastChatEvent,
+  forceReconnectChatsChannel,
   subscribeToChats,
   isTransientRealtimeError,
   isUserDeletedError,
@@ -1377,8 +1378,15 @@ export default function App() {
   const [unreadPrivateCount, setUnreadPrivateCount] = useState<number>(0);
   const isChatTabOpenRef = useRef<boolean>(false);
   isChatTabOpenRef.current = activeTab === 'chat';
+  const fetchChatsRef = useRef<((forceFull?: boolean) => Promise<void>) | null>(null);
   const handlePrivateTabViewed = useCallback(() => {
     setUnreadPrivateCount(0);
+  }, []);
+  const handleRefreshChats = useCallback(async () => {
+    forceReconnectChatsChannel();
+    if (fetchChatsRef.current) {
+      await fetchChatsRef.current(true);
+    }
   }, []);
   const [incomingTribeJoinRequests, setIncomingTribeJoinRequests] = useState<TribeJoinRequest[]>([]);
   const [outgoingTribeJoinRequests, setOutgoingTribeJoinRequests] = useState<TribeJoinRequest[]>([]);
@@ -5159,14 +5167,19 @@ export default function App() {
         if (shipLevel === 31) shipLevel = 30;
         const spec = SHOP_SHIPS.find(spec => spec.level === shipLevel) || SHOP_SHIPS[0];
 
-        const expectedDurationMs =
-          s.status === 'fishing' && shipLevel >= 32 && shipLevel <= 37
-            ? getShipFishingDurationMs({ ...s, level: shipLevel })
-            : s.fishingDurationMs;
+        if (isAllianceShipRecord(s)) {
+          return syncShipMetadata({ ...s, exists: s.exists !== false });
+        }
+
+        const isCargo = isCargoShipRecord(s);
+        const normalizedCargoLevel = isCargo ? (shipLevel >= 32 ? 1 : shipLevel) : shipLevel;
+        const shouldSyncFishingTimer =
+          s.status === 'fishing' && (isCargo || (shipLevel >= 32 && shipLevel <= 37));
+        const expectedDurationMs = shouldSyncFishingTimer
+          ? getShipFishingDurationMs({ ...s, level: normalizedCargoLevel, isCargoShip: isCargo })
+          : s.fishingDurationMs;
         const syncedFishingTimers =
-          s.status === 'fishing' &&
-          shipLevel >= 32 &&
-          shipLevel <= 37 &&
+          shouldSyncFishingTimer &&
           typeof s.fishingStartTime === 'number' &&
           typeof expectedDurationMs === 'number'
             ? {
@@ -5175,10 +5188,6 @@ export default function App() {
               }
             : {};
 
-        if (isAllianceShipRecord(s)) {
-          return syncShipMetadata({ ...s, exists: s.exists !== false });
-        }
-        const isCargo = isCargoShipRecord(s);
         const cargoSpec = isCargo ? resolveCargoShipSpec(s) : null;
         const regularShipNames = isCargo ? new Set(SHOP_SHIPS.map((sp) => sp.name)) : null;
         const cargoName = isCargo
@@ -7788,38 +7797,82 @@ export default function App() {
 
     const sortChatsChronologically = (list: ChatMessage[]) =>
       [...list].sort((a, b) => {
-        const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        if (tA !== tB) return tA - tB;
+        const sA = a.createdAt || '';
+        const sB = b.createdAt || '';
+        if (sA && sB && sA !== sB) return sA < sB ? -1 : 1;
+        if (sA !== sB) return sA ? 1 : -1;
         return a.id.localeCompare(b.id);
       });
 
     let chatRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    let isFetchingChats = false;
+    let lastGlobalCreatedAt = '';
+    let lastPrivateCreatedAt = '';
 
-    const fetchChats = async () => {
+    const mergeIncomingMessages = (prev: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] => {
+      if (incoming.length === 0) return prev;
+      const byId = new Map<string, ChatMessage>();
+      for (const m of prev) {
+        byId.set(m.id, m);
+      }
+      let changed = false;
+      for (const m of incoming) {
+        const existing = byId.get(m.id);
+        if (!existing || existing.text !== m.text || existing.status !== m.status) {
+          // Drop matching optimistic temp row from the same sender when the DB row arrives
+          if (m.isMe) {
+            for (const [k, v] of byId.entries()) {
+              if (v.status === 'pending' && k.startsWith('temp_') && v.text === m.text) {
+                byId.delete(k);
+                break;
+              }
+            }
+          }
+          byId.set(m.id, m);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      return sortChatsChronologically(Array.from(byId.values()));
+    };
+
+    const fetchChats = async (forceFull = true) => {
+      if (!isMounted || isFetchingChats) return;
+      isFetchingChats = true;
       const myUidList = getMyUidList();
       const myUidSet = new Set(myUidList);
       const dmOrFilter = myUidList
         .filter((uid) => typeof uid === 'string' && /^[A-Za-z0-9._-]+$/.test(uid))
         .flatMap((uid) => [`channel.like.dm_${uid}__%`, `channel.like.dm_%__${uid}`])
         .join(',');
+      const useGlobalDelta = !forceFull && Boolean(lastGlobalCreatedAt);
+      const usePrivateDelta = !forceFull && Boolean(lastPrivateCreatedAt);
       try {
-        const [globalRes, privateRes] = await Promise.all([
-          supabase
+        let globalQuery = supabase
+          .from('chats')
+          .select('id,user_id,user_name,user_avatar,message,channel,created_at')
+          .or('channel.eq.global,channel.is.null')
+          .order('created_at', { ascending: false })
+          .limit(useGlobalDelta ? 30 : 50);
+        if (useGlobalDelta) {
+          globalQuery = globalQuery.gt('created_at', lastGlobalCreatedAt);
+        }
+
+        let privatePromise: PromiseLike<any> = Promise.resolve({ data: [], error: null });
+        if (dmOrFilter) {
+          let privQuery = supabase
             .from('chats')
-            .select('*')
-            .or('channel.eq.global,channel.is.null')
+            .select('id,user_id,user_name,user_avatar,message,channel,created_at')
+            .or(dmOrFilter)
             .order('created_at', { ascending: false })
-            .limit(50),
-          dmOrFilter
-            ? supabase
-                .from('chats')
-                .select('*')
-                .or(dmOrFilter)
-                .order('created_at', { ascending: false })
-                .limit(120)
-            : Promise.resolve({ data: [], error: null }),
-        ]);
+            .limit(usePrivateDelta ? 40 : 120);
+          if (usePrivateDelta) {
+            privQuery = privQuery.gt('created_at', lastPrivateCreatedAt);
+          }
+          privatePromise = privQuery;
+        }
+
+        const [globalRes, privateRes] = await Promise.all([globalQuery, privatePromise]);
 
         if (globalRes.error) {
           if (isTransientNetworkError(globalRes.error)) {
@@ -7827,28 +7880,43 @@ export default function App() {
             if (isMounted && !chatRetryTimer) {
               chatRetryTimer = setTimeout(() => {
                 chatRetryTimer = null;
-                if (isMounted) void fetchChats();
-              }, 4000);
+                if (isMounted) void fetchChats(true);
+              }, 3000);
             }
             return;
           }
           console.error('[Supabase Chat Fetch Error]:', globalRes.error);
-          showToast('⚠️ تعذر جلب رسائل الدردشة من Supabase: ' + globalRes.error.message, 'error');
+          if (forceFull) {
+            showToast('⚠️ تعذر جلب رسائل الدردشة من Supabase: ' + globalRes.error.message, 'error');
+          }
           return;
         }
 
         if (!isMounted) return;
-        if (globalRes.data) {
-          setChatMessages(
-            sortChatsChronologically(
-              globalRes.data
-                .map(mapRowToChatMessage)
-                .filter((m) => !shouldHideFromGeneralChat(m))
-            )
-          );
+        if (Array.isArray(globalRes.data) && globalRes.data.length > 0) {
+          const newestGlobal = String(globalRes.data[0]?.created_at || '');
+          if (newestGlobal && newestGlobal > lastGlobalCreatedAt) {
+            lastGlobalCreatedAt = newestGlobal;
+          }
+          const mappedGlobal = globalRes.data
+            .map(mapRowToChatMessage)
+            .filter((m) => !shouldHideFromGeneralChat(m));
+          if (useGlobalDelta) {
+            setChatMessages((prev) => mergeIncomingMessages(prev, mappedGlobal));
+          } else {
+            setChatMessages(sortChatsChronologically(mappedGlobal));
+          }
+        } else if (!useGlobalDelta && Array.isArray(globalRes.data)) {
+          setChatMessages([]);
         }
 
         if (!privateRes.error && Array.isArray(privateRes.data) && myUidList.length > 0) {
+          if (privateRes.data.length > 0) {
+            const newestPrivate = String(privateRes.data[0]?.created_at || '');
+            if (newestPrivate && newestPrivate > lastPrivateCreatedAt) {
+              lastPrivateCreatedAt = newestPrivate;
+            }
+          }
           const validPrivateRows = privateRes.data.filter((row: any) => {
             const peers = parsePrivateChannel(row?.channel);
             if (!peers) return false;
@@ -7859,13 +7927,16 @@ export default function App() {
               myUidSet.has(resolveCanonicalUid(peers[1]))
             );
           });
-          setPrivateChatMessages(
-            sortChatsChronologically(
-              validPrivateRows
-                .map(mapRowToChatMessage)
-                .filter((m) => !isAttackChatMessage(m.sender, m.text))
-            )
-          );
+          const mappedPrivateList: ChatMessage[] = validPrivateRows
+            .map(mapRowToChatMessage)
+            .filter((m: ChatMessage) => !isAttackChatMessage(m.sender, m.text));
+          if (usePrivateDelta) {
+            if (mappedPrivateList.length > 0) {
+              setPrivateChatMessages((prev) => mergeIncomingMessages(prev, mappedPrivateList));
+            }
+          } else {
+            setPrivateChatMessages(sortChatsChronologically(mappedPrivateList));
+          }
         } else if (privateRes.error && !isTransientNetworkError(privateRes.error)) {
           console.error('[Supabase Private Chat Fetch Error]:', privateRes.error);
         }
@@ -7875,18 +7946,27 @@ export default function App() {
           if (isMounted && !chatRetryTimer) {
             chatRetryTimer = setTimeout(() => {
               chatRetryTimer = null;
-              if (isMounted) void fetchChats();
-            }, 4000);
+              if (isMounted) void fetchChats(true);
+            }, 3000);
           }
         } else {
           console.error('[Supabase Chat Fetch Error]:', err);
         }
+      } finally {
+        isFetchingChats = false;
       }
     };
 
-    void fetchChats();
+    fetchChatsRef.current = fetchChats;
+    void fetchChats(true);
 
-    // Direct Supabase Realtime subscription for INSERT, UPDATE, DELETE on chats
+    // Lightweight incremental catch-up only while chat tab is open and visible
+    const chatDeltaInterval = window.setInterval(() => {
+      if (!isMounted || !isChatTabOpenRef.current || document.visibilityState !== 'visible') return;
+      void fetchChats(false);
+    }, 4000);
+
+    // Direct Supabase Realtime subscription (Broadcast + postgres_changes) on chats
     const unsubscribeChats = subscribeToChats(
       'global-chats',
       (eventType, newRow, oldRow) => {
@@ -7988,6 +8068,8 @@ export default function App() {
 
     return () => {
       isMounted = false;
+      fetchChatsRef.current = null;
+      window.clearInterval(chatDeltaInterval);
       document.removeEventListener('visibilitychange', handleChatVisibilityResume);
       window.removeEventListener('online', handleChatOnlineResume);
       if (chatRetryTimer) {
@@ -7997,6 +8079,13 @@ export default function App() {
       unsubscribeChats();
     };
   }, [isLoggedIn, currentUser?.uid, myAliasUids, showToast]);
+
+  // --- Immediately sync fresh chat messages whenever the Chat tab is opened ---
+  useEffect(() => {
+    if (activeTab === 'chat' && isLoggedIn && currentUser?.uid) {
+      void fetchChatsRef.current?.(false);
+    }
+  }, [activeTab, isLoggedIn, currentUser?.uid]);
 
   // --- Auto-scroll Chat to bottom when new messages arrive or when chat tab opens ---
   useEffect(() => {
@@ -20796,6 +20885,7 @@ export default function App() {
           onPrivateTabViewed={handlePrivateTabViewed}
           resolveCanonicalUid={resolveCanonicalUid}
           chatBan={chatBan}
+          onRefreshChats={handleRefreshChats}
           />
       )}
 
@@ -27464,9 +27554,13 @@ export default function App() {
               .catch(() => {})
           );
 
+          if (activeUid) {
+            tasks.push(handleRefreshChats().catch(() => {}));
+          }
+
           try {
             await Promise.all(tasks);
-            showToast('✅ تم تحديث بيانات اللعبة مباشرة!', 'success');
+            showToast('✅ تم تحديث بيانات اللعبة والرسائل مباشرة!', 'success');
           } catch {
             showToast('⚠️ تعذر تحديث بعض البيانات، يرجى المحاولة مجدداً.', 'warning');
           }

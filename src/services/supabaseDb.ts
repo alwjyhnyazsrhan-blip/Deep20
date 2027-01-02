@@ -3111,11 +3111,15 @@ interface ChatBroadcastPacket {
   oldRow?: any;
 }
 
-const CHATS_LIVE_TOPIC = 'chats-live-v1';
+const CHATS_BROADCAST_TOPIC = 'chats-broadcast-v1';
+const CHATS_PG_TOPIC = 'chats-pg-v1';
 const chatsSubscribers = new Map<string, ChatsSubscriber>();
-let chatsChannel: ReturnType<typeof supabase.channel> | null = null;
-let chatsChannelSubscribed = false;
+let chatsBroadcastChannel: ReturnType<typeof supabase.channel> | null = null;
+let chatsBroadcastSubscribed = false;
+let chatsPgChannel: ReturnType<typeof supabase.channel> | null = null;
 let chatsHadDisconnect = false;
+let chatsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let chatsReconnectAttempts = 0;
 const pendingChatBroadcasts: ChatBroadcastPacket[] = [];
 
 function dispatchChatEventToSubscribers(
@@ -3134,8 +3138,8 @@ function dispatchChatEventToSubscribers(
 }
 
 function flushPendingChatBroadcasts() {
-  if (!chatsChannel || !chatsChannelSubscribed || pendingChatBroadcasts.length === 0) return;
-  const activeChannel = chatsChannel;
+  if (!chatsBroadcastChannel || !chatsBroadcastSubscribed || pendingChatBroadcasts.length === 0) return;
+  const activeChannel = chatsBroadcastChannel;
   const batch = pendingChatBroadcasts.splice(0, pendingChatBroadcasts.length);
   batch.forEach((packet) => {
     void activeChannel
@@ -3148,12 +3152,34 @@ function flushPendingChatBroadcasts() {
   });
 }
 
-function ensureChatsChannel() {
-  if (chatsChannel) return;
-  chatsHadDisconnect = false;
-  chatsChannelSubscribed = false;
+function clearChatsReconnectTimer() {
+  if (chatsReconnectTimer) {
+    clearTimeout(chatsReconnectTimer);
+    chatsReconnectTimer = null;
+  }
+}
+
+function scheduleChatsAutoReconnect() {
+  if (chatsSubscribers.size === 0 || chatsReconnectTimer) return;
+  const delays = [1200, 2500, 5000, 8000];
+  const delay = delays[Math.min(chatsReconnectAttempts, delays.length - 1)];
+  chatsReconnectAttempts += 1;
+  chatsReconnectTimer = setTimeout(() => {
+    chatsReconnectTimer = null;
+    if (chatsSubscribers.size === 0) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      scheduleChatsAutoReconnect();
+      return;
+    }
+    forceReconnectChatsChannel();
+  }, delay);
+}
+
+function ensureChatsBroadcastChannel() {
+  if (chatsBroadcastChannel) return;
+  chatsBroadcastSubscribed = false;
   const activeChannel = supabase
-    .channel(CHATS_LIVE_TOPIC, {
+    .channel(CHATS_BROADCAST_TOPIC, {
       config: {
         broadcast: { self: false, ack: false },
       },
@@ -3162,19 +3188,18 @@ function ensureChatsChannel() {
       if (!payload || typeof payload !== 'object') return;
       const ev = (payload as ChatBroadcastPacket).eventType;
       if (ev !== 'INSERT' && ev !== 'UPDATE' && ev !== 'DELETE') return;
-      dispatchChatEventToSubscribers(ev, (payload as ChatBroadcastPacket).newRow, (payload as ChatBroadcastPacket).oldRow);
-    })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, (payload) => {
       dispatchChatEventToSubscribers(
-        payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE',
-        payload.new,
-        payload.old
+        ev,
+        (payload as ChatBroadcastPacket).newRow,
+        (payload as ChatBroadcastPacket).oldRow
       );
     })
     .subscribe((status, err) => {
-      if (chatsChannel !== activeChannel) return;
+      if (chatsBroadcastChannel !== activeChannel) return;
       if (status === 'SUBSCRIBED') {
-        chatsChannelSubscribed = true;
+        chatsBroadcastSubscribed = true;
+        chatsReconnectAttempts = 0;
+        clearChatsReconnectTimer();
         flushPendingChatBroadcasts();
         if (chatsHadDisconnect) {
           chatsHadDisconnect = false;
@@ -3189,17 +3214,91 @@ function ensureChatsChannel() {
         return;
       }
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        chatsChannelSubscribed = false;
+        chatsBroadcastSubscribed = false;
         chatsHadDisconnect = true;
-        console.debug(`[Supabase Chats Realtime Info] Status: ${status}`, err);
+        console.debug(`[Supabase Chats Broadcast Realtime Info] Status: ${status}`, err);
+        scheduleChatsAutoReconnect();
+      }
+    });
+  chatsBroadcastChannel = activeChannel;
+}
+
+function ensureChatsPgChannel() {
+  if (chatsPgChannel) return;
+  const activeChannel = supabase
+    .channel(CHATS_PG_TOPIC)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, (payload) => {
+      dispatchChatEventToSubscribers(
+        payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE',
+        payload.new,
+        payload.old
+      );
+    })
+    .subscribe((status, err) => {
+      if (chatsPgChannel !== activeChannel) return;
+      if (status === 'SUBSCRIBED') {
+        if (chatsHadDisconnect) {
+          chatsHadDisconnect = false;
+          chatsSubscribers.forEach((sub) => {
+            try {
+              sub.onReconnect?.();
+            } catch (reconnectErr) {
+              console.debug(`[Supabase Chats PG Reconnect Info] (${sub.channelName}):`, reconnectErr);
+            }
+          });
+        }
+        return;
+      }
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        chatsHadDisconnect = true;
+        console.debug(`[Supabase Chats PG Realtime Info] Status: ${status}`, err);
         if (!isTransientRealtimeError(err, status)) {
           chatsSubscribers.forEach((sub) => {
             sub.onError?.(err || new Error(`Chats realtime ${status}`));
           });
         }
+        if (status === 'CLOSED') {
+          scheduleChatsAutoReconnect();
+        }
       }
     });
-  chatsChannel = activeChannel;
+  chatsPgChannel = activeChannel;
+}
+
+function ensureChatsChannel() {
+  ensureChatsBroadcastChannel();
+  ensureChatsPgChannel();
+}
+
+/**
+ * Tears down and rebuilds both chat Realtime channels immediately
+ * (useful when clicking Refresh or recovering from a stalled mobile WebSocket).
+ */
+export function forceReconnectChatsChannel(): void {
+  clearChatsReconnectTimer();
+  const prevBroadcast = chatsBroadcastChannel;
+  const prevPg = chatsPgChannel;
+  chatsBroadcastChannel = null;
+  chatsBroadcastSubscribed = false;
+  chatsPgChannel = null;
+  chatsHadDisconnect = true;
+  if (prevBroadcast) {
+    try {
+      void supabase.removeChannel(prevBroadcast);
+    } catch {
+      // ignore
+    }
+  }
+  if (prevPg) {
+    try {
+      void supabase.removeChannel(prevPg);
+    } catch {
+      // ignore
+    }
+  }
+  if (chatsSubscribers.size > 0) {
+    ensureChatsChannel();
+  }
 }
 
 /**
@@ -3214,15 +3313,15 @@ export function broadcastChatEvent(
 ): void {
   try {
     const packet: ChatBroadcastPacket = { eventType, newRow, oldRow };
-    ensureChatsChannel();
-    if (!chatsChannel || !chatsChannelSubscribed) {
+    ensureChatsBroadcastChannel();
+    if (!chatsBroadcastChannel || !chatsBroadcastSubscribed) {
       if (pendingChatBroadcasts.length >= 20) {
         pendingChatBroadcasts.shift();
       }
       pendingChatBroadcasts.push(packet);
       return;
     }
-    void chatsChannel
+    void chatsBroadcastChannel
       .send({
         type: 'broadcast',
         event: 'chat_event',
@@ -3252,13 +3351,18 @@ export function subscribeToChats(
 
   return () => {
     chatsSubscribers.delete(subId);
-    if (chatsSubscribers.size === 0 && chatsChannel) {
-      const ch = chatsChannel;
-      chatsChannel = null;
-      chatsChannelSubscribed = false;
+    if (chatsSubscribers.size === 0) {
+      clearChatsReconnectTimer();
+      chatsReconnectAttempts = 0;
       chatsHadDisconnect = false;
+      chatsBroadcastSubscribed = false;
       pendingChatBroadcasts.length = 0;
-      supabase.removeChannel(ch);
+      const bCh = chatsBroadcastChannel;
+      const pCh = chatsPgChannel;
+      chatsBroadcastChannel = null;
+      chatsPgChannel = null;
+      if (bCh) void supabase.removeChannel(bCh);
+      if (pCh) void supabase.removeChannel(pCh);
     }
   };
 }

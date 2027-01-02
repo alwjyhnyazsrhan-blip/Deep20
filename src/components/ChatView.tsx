@@ -20,7 +20,8 @@ import {
   Flame, 
   Radio, 
   Crown, 
-  Gift 
+  Gift,
+  RefreshCw,
 } from 'lucide-react';
 import { isAttackChatMessage, isTribeChatMessage, shouldHideFromGeneralChat, buildPrivateChannel } from '../utils/chatFilter';
 import {
@@ -84,6 +85,7 @@ interface ChatViewProps {
   onPrivateTabViewed?: () => void;
   resolveCanonicalUid?: (rawUid?: string) => string;
   chatBan?: ChatBanState | null;
+  onRefreshChats?: () => void | Promise<void>;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -114,9 +116,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onPrivateTabViewed,
   resolveCanonicalUid,
   chatBan = null,
+  onRefreshChats,
 }) => {
   // 3 Top Tabs: العام | الخاص | الأصدقاء
   const [activeTab, setActiveTab] = useState<'general' | 'private' | 'friends'>(initialTab);
+  const [isRefreshingChats, setIsRefreshingChats] = useState(false);
   // Keep typing state local so keystrokes never trigger full App.tsx re-renders
   const [localChatInput, setLocalChatInput] = useState<string>(chatInput || '');
   useEffect(() => {
@@ -380,69 +384,87 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }, 1200);
   };
 
-  const getPlayerDetails = (userId?: string, senderName?: string, fallbackLevel?: number | string, fallbackVip?: boolean) => {
+  const normalizeUid = useCallback((raw?: string): string => {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    const resolver = resolveCanonicalUidRef.current;
+    return (resolver ? resolver(clean) : clean) || clean;
+  }, []);
+
+  // O(1) lookup index for player levels & VIP badges (eliminates O(N*M) linear scans on every render)
+  const playerDetailsIndex = useMemo(() => {
+    const byId = new Map<string, { level: number; isVip: boolean }>();
+    const byName = new Map<string, { level: number; isVip: boolean }>();
+    for (const p of Array.isArray(realPlayers) ? realPlayers : []) {
+      const lvl = p.shipTowerLevel || Math.min(99, Math.max(1, Math.floor(Math.sqrt((p.exp || 0) / 100)) + 1));
+      const isVip = (p.gold || 0) > 100000000 || (p.power || 0) > 1000000000 || false;
+      const entry = { level: lvl, isVip };
+      if (p.userId) byId.set(String(p.userId), entry);
+      if (p.id) byId.set(String(p.id), entry);
+      if (p.username) byName.set(String(p.username), entry);
+      if (p.displayName) byName.set(String(p.displayName), entry);
+    }
+    return { byId, byName };
+  }, [realPlayers]);
+
+  const getPlayerDetails = useCallback((userId?: string, senderName?: string, fallbackLevel?: number | string, fallbackVip?: boolean) => {
     if (fallbackLevel !== undefined && fallbackLevel !== null) {
       return { level: fallbackLevel, isVip: !!fallbackVip };
     }
     if (!userId && !senderName) {
       return { level: null, isVip: false };
     }
-    const found = realPlayers?.find(p => 
-      (userId && (p.userId === userId || p.id === userId)) || 
-      (senderName && (p.username === senderName || p.displayName === senderName))
-    );
+    const found =
+      (userId ? playerDetailsIndex.byId.get(String(userId)) : undefined) ||
+      (senderName ? playerDetailsIndex.byName.get(String(senderName)) : undefined);
     if (!found) {
       return { level: null, isVip: fallbackVip ?? false };
     }
-    
-    const lvl = found.shipTowerLevel || Math.min(99, Math.max(1, Math.floor(Math.sqrt((found.exp || 0) / 100)) + 1));
-    const isVip = (found.gold || 0) > 100000000 || (found.power || 0) > 1000000000 || false;
-    return { level: lvl, isVip };
-  };
+    return found;
+  }, [playerDetailsIndex]);
 
-  const normalizeUid = (raw?: string): string => {
-    const clean = String(raw || '').trim();
-    if (!clean) return '';
-    return (resolveCanonicalUid ? resolveCanonicalUid(clean) : clean) || clean;
-  };
+  const currentUid = useMemo(() => normalizeUid(currentUser?.uid || ''), [currentUser?.uid, normalizeUid]);
 
-  const currentUid = normalizeUid(currentUser?.uid || '');
+  // Strictly real other players only (memoized so typing/ticks never rebuild maps)
+  const validWhisperTargets = useMemo(() => {
+    const targetMap = new Map<string, { uid: string; name: string }>();
+    for (const p of Array.isArray(realPlayers) ? realPlayers : []) {
+      const uid = normalizeUid(p?.userId || p?.id || '');
+      const name = String(p?.username || p?.displayName || '').trim();
+      if (!uid || !name || uid.startsWith('rival_') || (currentUid && uid === currentUid)) continue;
+      if (!targetMap.has(uid)) {
+        targetMap.set(uid, { uid, name });
+      }
+    }
+    for (const msg of Array.isArray(privateChatMessages) ? privateChatMessages : []) {
+      const isMsgMe = Boolean(msg.isMe || (currentUid && normalizeUid(msg.userId || msg.senderId) === currentUid));
+      const peerUid = normalizeUid(isMsgMe ? msg.recipientId : (msg.senderId || msg.userId));
+      const peerName = String(isMsgMe ? (msg.recipientName || '') : (msg.sender || '')).trim();
+      if (!peerUid || !peerName || peerUid.startsWith('rival_') || (currentUid && peerUid === currentUid)) continue;
+      if (!targetMap.has(peerUid)) {
+        targetMap.set(peerUid, { uid: peerUid, name: peerName });
+      }
+    }
+    if (initialPrivatePlayerId && initialPrivatePlayerName) {
+      const initUid = normalizeUid(initialPrivatePlayerId);
+      const initName = String(initialPrivatePlayerName).trim();
+      if (initUid && initName && !initUid.startsWith('rival_') && (!currentUid || initUid !== currentUid) && !targetMap.has(initUid)) {
+        targetMap.set(initUid, { uid: initUid, name: initName });
+      }
+    }
+    return Array.from(targetMap.values());
+  }, [realPlayers, privateChatMessages, initialPrivatePlayerId, initialPrivatePlayerName, currentUid, normalizeUid]);
 
-  // Strictly real other players only (exclude self, rival_ bots, and nameless entries),
-  // merged with any real conversation partners from privateChatMessages so incoming senders are always replyable.
-  const targetMap = new Map<string, { uid: string; name: string }>();
-  for (const p of Array.isArray(realPlayers) ? realPlayers : []) {
-    const uid = normalizeUid(p?.userId || p?.id || '');
-    const name = String(p?.username || p?.displayName || '').trim();
-    if (!uid || !name || uid.startsWith('rival_') || (currentUid && uid === currentUid)) continue;
-    if (!targetMap.has(uid)) {
-      targetMap.set(uid, { uid, name });
-    }
-  }
-  for (const msg of Array.isArray(privateChatMessages) ? privateChatMessages : []) {
-    const isMsgMe = Boolean(msg.isMe || (currentUid && normalizeUid(msg.userId || msg.senderId) === currentUid));
-    const peerUid = normalizeUid(isMsgMe ? msg.recipientId : (msg.senderId || msg.userId));
-    const peerName = String(isMsgMe ? (msg.recipientName || '') : (msg.sender || '')).trim();
-    if (!peerUid || !peerName || peerUid.startsWith('rival_') || (currentUid && peerUid === currentUid)) continue;
-    if (!targetMap.has(peerUid)) {
-      targetMap.set(peerUid, { uid: peerUid, name: peerName });
-    }
-  }
-  if (initialPrivatePlayerId && initialPrivatePlayerName) {
-    const initUid = normalizeUid(initialPrivatePlayerId);
-    const initName = String(initialPrivatePlayerName).trim();
-    if (initUid && initName && !initUid.startsWith('rival_') && (!currentUid || initUid !== currentUid) && !targetMap.has(initUid)) {
-      targetMap.set(initUid, { uid: initUid, name: initName });
-    }
-  }
-  const normalizedFriendSet = new Set(
-    (Array.isArray(friends) ? friends : [])
-      .map((f) => normalizeUid(f))
-      .filter((id) => Boolean(id) && !id.startsWith('rival_') && (!currentUid || id !== currentUid))
-  );
+  const normalizedFriendSet = useMemo(() => {
+    return new Set(
+      (Array.isArray(friends) ? friends : [])
+        .map((f) => normalizeUid(f))
+        .filter((id) => Boolean(id) && !id.startsWith('rival_') && (!currentUid || id !== currentUid))
+    );
+  }, [friends, currentUid, normalizeUid]);
 
   // Real friends list resolved strictly from realPlayers (zero fake/demo/default entries)
-  const realFriendPlayers = (() => {
+  const realFriendPlayers = useMemo(() => {
     const byUid = new Map<string, any>();
     for (const p of Array.isArray(realPlayers) ? realPlayers : []) {
       const uid = normalizeUid(p?.userId || p?.id || '');
@@ -454,7 +476,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
     }
     return Array.from(byUid.values());
-  })();
+  }, [realPlayers, normalizedFriendSet, currentUid, normalizeUid]);
 
   // Extract all distinct recent conversation partners in order of most recent message
   const recentConversationPartners = useMemo(() => {
@@ -493,9 +515,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
 
     return list;
-  }, [privateChatMessages, currentUid, realFriendPlayers]);
-
-  const validWhisperTargets = Array.from(targetMap.values());
+  }, [privateChatMessages, currentUid, realFriendPlayers, normalizeUid]);
 
   const normalizedSelectedWhisperId = normalizeUid(selectedWhisperPlayerId);
 
@@ -873,6 +893,47 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </button>
 
           </div>
+
+          {/* Manual Live Refresh Button (reconnects Realtime + pulls latest messages) */}
+          {onRefreshChats && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (isRefreshingChats) return;
+                setIsRefreshingChats(true);
+                try {
+                  await onRefreshChats();
+                } finally {
+                  window.setTimeout(() => setIsRefreshingChats(false), 350);
+                }
+              }}
+              title="تحديث الرسائل"
+              aria-label="تحديث الرسائل"
+              style={{
+                width: '56px',
+                height: '56px',
+                borderRadius: '10px',
+                background: 'linear-gradient(180deg, #0b4a6f 0%, #062b47 100%)',
+                border: '2px solid #38bdf8',
+                color: '#e0f2fe',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: isRefreshingChats ? 'wait' : 'pointer',
+                flexShrink: 0,
+                boxShadow: '0 2px 10px rgba(0,0,0,0.45), inset 0 1px 0 rgba(147,197,253,0.3)',
+              }}
+            >
+              <RefreshCw
+                style={{
+                  width: '26px',
+                  height: '26px',
+                  transform: isRefreshingChats ? 'rotate(360deg)' : 'none',
+                  transition: isRefreshingChats ? 'transform 0.55s linear' : 'none',
+                }}
+              />
+            </button>
+          )}
 
           {/* Close / Return to Harbor Button (Far Left) */}
           <button
@@ -1454,6 +1515,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             display: 'flex',
             flexDirection: 'column',
             gap: '7px',
+            contain: 'layout style',
           }}
         >
           {filteredMessages.length === 0 ? (
@@ -1550,6 +1612,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <img
                         src={avatarSrc}
                         alt={msg.sender}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         style={{
                           width: '100%',
